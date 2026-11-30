@@ -52,6 +52,13 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
   .hs-extracted .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-ok); flex: none; }
   .hs-card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); display: grid; gap: var(--cds-gap-md); min-width: 0; }
   #mix-oct { align-content: start; }
+  .mix-fc { display: grid; gap: var(--cds-gap-sm); border-top: 1px solid var(--color-border-line); padding-top: var(--cds-gap-md); }
+  .mix-fc[hidden] { display: none; }
+  .mix-fc .fc-grid { display: grid; gap: var(--cds-gap-sm); grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); }
+  .mix-fc .fc-item { display: grid; gap: 2px; font-size: var(--cds-font-size-caption); }
+  .mix-fc .fc-item .lab { color: var(--color-fg-muted); }
+  .mix-fc .fc-item .big { font-family: var(--font-anthropic-serif); font-size: var(--cds-font-size-heading); font-variant-numeric: tabular-nums; }
+  .mix-fc .fc-item .sub { color: var(--color-fg-muted); font-variant-numeric: tabular-nums; }
   .hs-card h2 { margin: 0; font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); }
   .hs-note { margin: 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); max-width: 80ch; }
   .hs-grid2 { display: grid; gap: var(--cds-gap-md); grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); }
@@ -325,6 +332,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         <div class="mix-bar dash-skeleton" id="bar-oct"></div>
         <div class="mix-legend" id="leg-oct"></div>
       </div>
+      <div class="mix-fc" id="mix-oct-fc" hidden></div>
     </div>
     <div class="hs-card" id="mix-lt">
       <h2>Long-term outlook by horizon</h2>
@@ -2088,8 +2096,49 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       ? 'Share of portfolio value in each group for ' + monthName(MC.m) + ', with the number of holdings. Later months cannot use the daily indicators, so each holding is graded from its price-range outlook for that month (the month-by-month model: TradingView\'s technical ratings for near months, analyst price targets for later ones): the chance of ending above the likely range minus the chance of ending below it, measured against a typical market drift of 5% a year. Neutral is in line with that; 3 points or more above it is Mildly bullish, 10 or more Bullish, and 3 or 10 points below it Mildly bearish or Bearish. So Bearish here means a weaker outlook than the typical drift, not necessarily a falling price. The further out the month, the less it tells you.'
       : 'Share of portfolio value in each group, with the number of holdings.';
   }
+  // ---- predicted change of the whole portfolio up to the picked month-end, and where it peaks ----
+  const fcLongDate = (iso) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const fcSigned = (v, f) => (v > 0 ? '+' : v < 0 ? '−' : '') + f(Math.abs(v));
+  function fcPortfolioPath(upTo) {
+    const hd = dash.data('holdings'), md = dash.data('monthly');
+    if (hd.status !== 'ok' || md.status !== 'ok') return null;
+    const rows = hd.data, total = rows.reduce((a, r) => a + Number(r.value_sek), 0);
+    const months = laterMonths().filter((k) => k <= upTo);
+    const path = months.map((k) => {
+      let chg = 0, n = 0; const dates = {};
+      rows.forEach((r) => {
+        const o = outlookOf(r.sym, k), px = Number(r.price);
+        if (!o || !(px > 0) || !(o.row.most_likely > 0)) return;
+        chg += Number(r.value_sek) * (o.row.most_likely / px - 1);   // today's value in SEK times the holding's predicted change to that month-end
+        n++; dates[o.row.date] = (dates[o.row.date] || 0) + 1;
+      });
+      const date = Object.keys(dates).sort((a, b) => dates[b] - dates[a])[0] || null;
+      return { k, date, chg, pct: total ? chg / total : 0, n };
+    });
+    return { total, path, count: rows.length };
+  }
+  function drawOctFc() {
+    const box = document.getElementById('mix-oct-fc'); if (!box) return;
+    const pp = MC.m ? fcPortfolioPath(MC.m) : null;
+    if (!pp || !pp.path.length) { box.hidden = true; box.replaceChildren(); return; }
+    const last = pp.path[pp.path.length - 1];
+    const hi = pp.path.reduce((a, x) => (x.chg > a.chg ? x : a)), lo = pp.path.reduce((a, x) => (x.chg < a.chg ? x : a));
+    const item = (lab, big, sub, cls) => { const d = document.createElement('div'); d.className = 'fc-item'; const l = document.createElement('div'); l.className = 'lab'; l.textContent = lab; const b = document.createElement('div'); b.className = 'big' + (cls ? ' ' + cls : ''); b.textContent = big; const u = document.createElement('div'); u.className = 'sub'; u.textContent = sub; d.append(l, b, u); return d; };
+    const cls = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : '');
+    const pct1 = (v) => fcSigned(v, (x) => (x * 100).toFixed(1) + '%'), sek = (v) => fcSigned(v, (x) => fmtSek(x) + ' SEK');
+    const grid = document.createElement('div'); grid.className = 'fc-grid';
+    grid.appendChild(item('Predicted change by ' + monthName(last.k) + (last.date ? ' (' + fcLongDate(last.date) + ')' : ''), pct1(last.pct), sek(last.chg) + ' on today’s ' + fmtSek(pp.total) + ' SEK', cls(last.pct)));
+    if (hi.chg > 0) grid.appendChild(item('Highest point' + (hi.k === last.k ? ' (the picked month-end)' : ''), pct1(hi.pct), sek(hi.chg) + (hi.date ? ' · ' + fcLongDate(hi.date) : ''), 'pos'));
+    else grid.appendChild(item('Highest point', 'No gain', 'The predicted change is below zero at every month-end up to ' + monthName(last.k) + '.', ''));
+    if (lo.chg < 0) grid.appendChild(item('Lowest point' + (lo.k === last.k ? ' (the picked month-end)' : ''), pct1(lo.pct), sek(lo.chg) + (lo.date ? ' · ' + fcLongDate(lo.date) : ''), 'neg'));
+    const note = document.createElement('p'); note.className = 'hs-note';
+    const short = pp.path.reduce((a, x) => Math.min(a, x.n), pp.count);
+    note.textContent = 'The sum, over your holdings, of each holding’s value in SEK times its predicted change from today’s price to the middle (“most likely”) price of the month-by-month model, as a share of today’s portfolio value' + (short < pp.count ? ' (' + short + ' of ' + pp.count + ' holdings have a prediction; the rest count as unchanged)' : '') + '. The highest and lowest points can only fall on a month-end, because the model gives one price per month-end. It ignores currency moves, dividends and any trades, and the middle prices are only slightly better than a no-signal guess, so read it as a rough direction, not a forecast of what the portfolio will be worth.';
+    box.replaceChildren(grid, note); box.hidden = false;
+  }
   function drawOctMix() {
     syncMixMonth();
+    drawOctFc();
     const bar = document.getElementById('bar-oct'), leg = document.getElementById('leg-oct');
     const hd = dash.data('holdings');
     if (!MC.m || hd.status !== 'ok') { drawMix('oct_counts', OCT, bar, leg); return; }
