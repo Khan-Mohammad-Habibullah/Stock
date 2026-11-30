@@ -43,8 +43,8 @@ NEW = r"""  // the path inside each month from history (scripts/holdings_month_p
       grid.appendChild(item('Highest and lowest point', 'Not enough history', 'Fewer than ' + ((j.rules && j.rules.min_years) || 5) + ' past ' + plural(m.k) + ' with prices for most of your holdings.', ''));
     } else {
       const yrs = ' · in past ' + plural(m.k) + ' ' + p.from_ + '–' + p.to + ' (' + p.years + ' years)';
-      grid.appendChild(item('Highest point in ' + monthName(m.k), fcDay(p.hi.date), pct1(p.hi.pct) + ' · ' + sek(p.hi.pct * m.start) + ' since the end of ' + prevName(m.k) + ' (trading day ' + p.hi.day + ' of ' + p.n_days + ')' + yrs, cls(p.hi.pct)));
-      grid.appendChild(item('Lowest point in ' + monthName(m.k), fcDay(p.lo.date), pct1(p.lo.pct) + ' · ' + sek(p.lo.pct * m.start) + ' since the end of ' + prevName(m.k) + ' (trading day ' + p.lo.day + ' of ' + p.n_days + ')' + yrs, cls(p.lo.pct)));
+      grid.appendChild(item('Highest point in ' + monthName(m.k), fcDay(p.hi.date), pct1(p.hi.pct) + ' · ' + sek(p.hi.pct * m.start) + '\nsince the end of ' + prevName(m.k) + ' (trading day ' + p.hi.day + ' of ' + p.n_days + ')' + yrs, cls(p.hi.pct)));
+      grid.appendChild(item('Lowest point in ' + monthName(m.k), fcDay(p.lo.date), pct1(p.lo.pct) + ' · ' + sek(p.lo.pct * m.start) + '\nsince the end of ' + prevName(m.k) + ' (trading day ' + p.lo.day + ' of ' + p.n_days + ')' + yrs, cls(p.lo.pct)));
       const ck = j.check;
       if (ck) {
         const h = ck.high, l = ck.low;
