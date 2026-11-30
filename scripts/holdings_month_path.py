@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""Path within each month for the signal card at the top of the page ("<month> signal", month dropdown) -> data/holdings_month_path.json (a NEW file).
+
+The month-by-month model gives one price per month-end, so it cannot say on which day inside a month the portfolio is highest or lowest.
+This file gives that from history instead: the current holdings (today's quantities, weights by today's value in SEK) are run through
+about ten years of daily prices, converted to SEK with the daily exchange rates. For each past month the portfolio's change since the
+previous month-end is followed day by day; for each calendar month (all past Marches, say) the day-by-day median across the years is taken.
+Its highest and lowest points, mapped onto the trading days of the coming month, are the "highest point" and "lowest point" shown on the card.
+
+Check: for each month of the last five years, the same pattern built only from the years before it is compared with where that month
+actually peaked and bottomed, against two plain guesses (the last trading day for the high, the first for the low, and mid-month).
+
+  python3 scripts/holdings_month_path.py [--out data/holdings_month_path.json] [--test PICKLE]
+"""
+import argparse
+import concurrent.futures
+import datetime as dt
+import json
+import os
+import sys
+import threading
+import time
+
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, os.path.dirname(__file__))
+import board_lib as L
+import exchange_calendar as XC
+import setups_data as SD
+
+PORT = "data/portfolio.json"
+OUT = "data/holdings_month_path.json"
+YEARS = 11
+FX_T = {"USD": "USDSEK=X", "EUR": "EURSEK=X", "DKK": "DKKSEK=X", "NOK": "NOKSEK=X", "CAD": "CADSEK=X", "GBP": "GBPSEK=X", "CHF": "CHFSEK=X"}
+MIN_COVER = 0.5      # a past month is used only if holdings with prices then make up at least half of today's value
+MIN_YEARS = 5        # a calendar-month pattern needs at least five past years
+CHECK_YEARS = 5      # the check covers the months of the last five years
+CALS = ("USA", "Sweden")   # the coming month's trading days: days when the US or the Swedish market is open (most of the value trades there)
+
+
+def to_series(B, tz):
+    """Yahoo bars (t, o, h, l, c, v) -> close by session date."""
+    idx = pd.to_datetime([b[0] for b in B], unit="s", utc=True).tz_convert(tz or "UTC").tz_localize(None).normalize()
+    s = pd.Series([b[4] for b in B], index=idx, dtype=float)
+    return s[~s.index.duplicated(keep="last")].sort_index()
+
+
+def fetch(yt):
+    B, cur, tz = L.retry(SD.fetch_adj, yt, YEARS)
+    return to_series(B, tz), cur
+
+
+def load_live(positions):
+    """-> ({sym: SEK close series}, {sym: reason it is missing})."""
+    curs = sorted({p.get("cur") or "SEK" for p in positions} - {"SEK"})
+    fx, miss = {}, {}
+    for c in curs:
+        if c not in FX_T:
+            continue
+        try:
+            fx[c] = fetch(FX_T[c])[0]
+        except Exception as e:
+            print("fx %s failed: %s" % (c, e))
+    out, lock = {}, threading.Lock()
+
+    def one(p):
+        sym, cur = p["sym"], p.get("cur") or "SEK"
+        last = None
+        for yt in L.yahoo_candidates(sym, p.get("country")):
+            try:
+                s, ycur = fetch(yt)
+            except Exception as e:
+                last = str(e)[:120]
+                continue
+            if len(s) < 60:
+                last = "only %d days of prices" % len(s)
+                continue
+            if ycur and cur and ycur.upper() != cur.upper():
+                last = "%s is quoted in %s, the holding in %s" % (yt, ycur, cur)
+                continue
+            if cur != "SEK":
+                if cur not in fx:
+                    last = "no %s/SEK exchange rate" % cur
+                    break
+                r = fx[cur].reindex(fx[cur].index.union(s.index)).ffill().reindex(s.index)
+                s = (s * r).dropna()
+            with lock:
+                out[sym] = s
+            return
+        with lock:
+            miss[sym] = last or "no Yahoo ticker for %s" % sym.split(":")[0]
+        time.sleep(0.05)
+
+    with concurrent.futures.ThreadPoolExecutor(6) as ex:
+        list(ex.map(one, positions))
+    return out, miss
+
+
+def month_paths(P, w):
+    """P: SEK closes (dates x holdings, forward-filled a few days); w: today's value per holding.
+    -> list of dict(ym, year, month, dates, path) for every complete past month with enough coverage."""
+    total = float(w.sum())
+    first = P.apply(lambda c: c.first_valid_index())
+    out = []
+    months = pd.PeriodIndex(P.index, freq="M").unique().sort_values()
+    today = pd.Timestamp(dt.date.today())
+    for per in months[1:]:
+        if per >= today.to_period("M"):
+            break
+        start = per.start_time
+        before = P.index[P.index < start]
+        if not len(before):
+            continue
+        b_date = before[-1]
+        inm = P.index[(P.index >= start) & (P.index <= per.end_time)]
+        if len(inm) < 15:
+            continue
+        base = P.loc[b_date]
+        ok = base.notna() & (first <= b_date) & P.loc[inm].notna().all()
+        cover = float(w[ok].sum() / total) if total else 0
+        if cover < MIN_COVER:
+            continue
+        ww = w[ok] / w[ok].sum()
+        rel = P.loc[inm, ok.index[ok]].div(base[ok]) - 1
+        path = (rel * ww).sum(axis=1).values
+        out.append(dict(ym=str(per), year=per.year, month=per.month, dates=[d.date().isoformat() for d in inm], path=path, cover=cover))
+    return out
+
+
+def resample(path, n):
+    """A past month's path (its own trading days) -> n points by position in the month."""
+    k = len(path)
+    idx = np.clip(np.round(np.arange(1, n + 1) / n * k).astype(int) - 1, 0, k - 1)
+    return np.asarray(path)[idx]
+
+
+def pattern(paths, n):
+    R = np.vstack([resample(p["path"], n) for p in paths])
+    return np.median(R, axis=0), np.percentile(R, 25, axis=0), np.percentile(R, 75, axis=0)
+
+
+def trading_days(y, m):
+    d = dt.date(y, m, 1)
+    out = []
+    while d.month == m:
+        if any(XC.is_open(c, d) for c in CALS):
+            out.append(d)
+        d += dt.timedelta(days=1)
+    return out
+
+
+def check(MP):
+    """Out-of-sample: patterns built only from earlier years, judged on each month of the last CHECK_YEARS years."""
+    if not MP:
+        return None
+    last_year = max(p["year"] for p in MP)
+    rows = []
+    for p in MP:
+        if p["year"] <= last_year - CHECK_YEARS:
+            continue
+        prior = [q for q in MP if q["month"] == p["month"] and q["year"] < p["year"]]
+        if len(prior) < MIN_YEARS:
+            continue
+        n = len(p["path"])
+        med, _, _ = pattern(prior, n)
+        ph, pl = int(np.argmax(med)), int(np.argmin(med))
+        ah, al = int(np.argmax(p["path"])), int(np.argmin(p["path"]))
+        f = lambda i: (i + 1) / n
+        rows.append(dict(ym=p["ym"], n=n, eh=abs(f(ph) - f(ah)), el=abs(f(pl) - f(al)),
+                         eh_last=abs(1 - f(ah)), el_first=abs(f(0) - f(al)), eh_mid=abs(0.5 - f(ah)), el_mid=abs(0.5 - f(al)),
+                         dh=abs(ph - ah), dl=abs(pl - al),
+                         gap_h=float(p["path"][ah] - p["path"][ph]), gap_l=float(p["path"][pl] - p["path"][al]), act_h=float(p["path"][ah]), act_l=float(p["path"][al])))
+    if not rows:
+        return None
+    R = pd.DataFrame(rows)
+    m = lambda c: float(R[c].mean())
+    out = dict(months=int(len(R)), first=R.ym.min(), last=R.ym.max(),
+               high=dict(err=m("eh"), err_last_day=m("eh_last"), err_mid=m("eh_mid"), within3=float((R.dh <= 3).mean()), days_off=float(R.dh.mean()),
+                         missed_by=float(R.gap_h.median()), actual=float(R.act_h.median())),
+               low=dict(err=m("el"), err_first_day=m("el_first"), err_mid=m("el_mid"), within3=float((R.dl <= 3).mean()), days_off=float(R.dl.mean()),
+                        missed_by=float(R.gap_l.median()), actual=float(R.act_l.median())))
+    out["high"]["beats_plain"] = out["high"]["err"] < min(out["high"]["err_last_day"], out["high"]["err_mid"])
+    out["low"]["beats_plain"] = out["low"]["err"] < min(out["low"]["err_first_day"], out["low"]["err_mid"])
+    return out
+
+
+def build(S, qty, names, miss, positions):
+    syms = [s for s in S if qty.get(s)]
+    P = pd.DataFrame({s: S[s] for s in syms}).sort_index()
+    P = P.ffill(limit=5)
+    last = P.ffill().iloc[-1]
+    w = pd.Series({s: qty[s] * float(last[s]) for s in syms})
+    w = w[w > 0]
+    P = P[w.index]
+    MP = month_paths(P, w)
+    today = dt.date.today()
+    y, m = today.year, today.month
+    nxt = {}
+    for i in range(1, 13):
+        mm = (m - 1 + i) % 12 + 1
+        yy = y + (m - 1 + i) // 12
+        past = [p for p in MP if p["month"] == mm]
+        days = trading_days(yy, mm)
+        key = "%d-%02d" % (yy, mm)
+        if len(past) < MIN_YEARS or not days:
+            nxt[key] = dict(years=len(past), enough=False)
+            continue
+        med, p25, p75 = pattern(past, len(days))
+        hi, lo = int(np.argmax(med)), int(np.argmin(med))
+        nxt[key] = dict(years=len(past), enough=True, from_=min(p["year"] for p in past), to=max(p["year"] for p in past),
+                        dates=[d.isoformat() for d in days], med=[round(float(x), 5) for x in med], p25=[round(float(x), 5) for x in p25], p75=[round(float(x), 5) for x in p75],
+                        hi=dict(i=hi, date=days[hi].isoformat(), day=hi + 1, pct=round(float(med[hi]), 5)),
+                        lo=dict(i=lo, date=days[lo].isoformat(), day=lo + 1, pct=round(float(med[lo]), 5)),
+                        end=round(float(med[-1]), 5), n_days=len(days))
+    total = float(w.sum())
+    return dict(built=dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes"), data_to=P.index.max().date().isoformat(),
+                holdings=len(positions), used=int(len(w)), value_sek=round(total),
+                missing=[dict(sym=s, name=names.get(s, s), why=miss[s]) for s in sorted(miss)],
+                past_months=len(MP), first_month=(MP[0]["ym"] if MP else None), months=nxt, check=check(MP),
+                rules=dict(min_cover=MIN_COVER, min_years=MIN_YEARS, check_years=CHECK_YEARS, calendars=list(CALS), years=YEARS))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=OUT)
+    ap.add_argument("--test", help="pickle with columns sym, date, c (local test without the network)")
+    a = ap.parse_args()
+    PF = json.load(open(PORT))
+    positions = PF["positions"]
+    names = {p["sym"]: p["name"] for p in positions}
+    if a.test:
+        A = pd.read_pickle(a.test)[["sym", "date", "c"]]
+        S = {s: g.set_index("date").c.astype(float) for s, g in A.groupby("sym") if s in names}
+        miss = {p["sym"]: "not in the test file" for p in positions if p["sym"] not in S}
+    else:
+        S, miss = load_live(positions)
+    qty = {p["sym"]: float(p.get("qty") or 0) for p in positions}
+    if not a.test and len(S) < 0.5 * len(positions):
+        raise SystemExit("prices for only %d of %d holdings; keeping the last good file" % (len(S), len(positions)))
+    out = build(S, qty, names, miss, positions)
+    json.dump(out, open(a.out, "w"), separators=(",", ":"))
+    ck = out["check"]
+    print("holdings used %d of %d, past months %d from %s" % (out["used"], out["holdings"], out["past_months"], out["first_month"]))
+    for k, v in out["months"].items():
+        if v.get("enough"):
+            print(k, "years %d" % v["years"], "high day %d (%s) %+.2f%%" % (v["hi"]["day"], v["hi"]["date"], v["hi"]["pct"] * 100),
+                  "low day %d (%s) %+.2f%%" % (v["lo"]["day"], v["lo"]["date"], v["lo"]["pct"] * 100), "end %+.2f%%" % (v["end"] * 100))
+        else:
+            print(k, "not enough years", v["years"])
+    print("check:", json.dumps(ck))
+
+
+if __name__ == "__main__":
+    main()

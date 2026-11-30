@@ -1,0 +1,46 @@
+name: Update month path for the signal card
+
+# Rebuilds data/holdings_month_path.json (the highest and lowest point inside each coming month on the signal card at the top of the page):
+# the current holdings run through ~10 years of daily prices in SEK. Writes ONLY that file.
+#   * after every run of "Update stock board" (weekday mornings and whenever a new holdings export arrives)
+#   * on demand (Actions tab -> Update month path for the signal card -> Run workflow)
+on:
+  workflow_run:
+    workflows: ["Update stock board"]
+    types: [completed]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: holdings-month-path
+  cancel-in-progress: false
+
+jobs:
+  rebuild:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy pandas
+      - name: Build the month paths
+        run: python3 scripts/holdings_month_path.py
+      - name: Commit and push
+        run: |
+          git config user.name "holdings-month-path-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/holdings_month_path.json
+          if git diff --cached --quiet; then echo "Nothing changed."; exit 0; fi
+          git commit -q -m "Rebuild month paths for the signal card ($(date -u +%F))"
+          for i in 1 2 3 4 5; do
+            git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0
+            sleep 10
+          done
+          exit 1
