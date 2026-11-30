@@ -1,6 +1,6 @@
 {
- "updated": "2026-11-27 15:35",
- "source": "Nordnet export of 2026-11-27 15:35",
+ "updated": "2026-11-30 14:50",
+ "source": "Nordnet export of 2026-11-30 14:50",
  "positions": [
   {
    "sym": "NYSE:BMNR",
@@ -11,7 +11,7 @@
   },
   {
    "sym": "OMXSTO:HEM",
-   "qty": 393,
+   "qty": 408,
    "name": "Hemnet Group",
    "market": "Sweden",
    "cur": "SEK"
@@ -1160,34 +1160,24 @@
   "Advanced Micro Devices": "XETR:AMD"
  },
  "last_inbox": {
-  "file": "holdings-202611271535.json",
-  "exported": "2026-11-27 15:35",
+  "file": "holdings-202611301450.json",
+  "exported": "2026-11-30 14:50",
   "read": 118,
-  "added": [
-   "Cameco",
-   "Micron Technology",
-   "Arista Networks",
-   "Advanced Micro Devices"
-  ],
+  "added": [],
   "sold": [],
   "back": [],
-  "changed": 6,
-  "auto_matched": [
-   "Cameco -> TSX:CCO",
-   "Micron Technology -> XETR:MTE",
-   "Arista Networks -> XETR:1170",
-   "Advanced Micro Devices -> XETR:AMD"
-  ],
+  "changed": 1,
+  "auto_matched": [],
   "unmatched": [
-   "Revenio Group (several possible matches: XETR:R0V, OMXHEX:REG1V)",
-   "Emerson Electric (several possible matches: XETR:EMR, NYSE:EMR)",
-   "Norsk Hydro (several possible matches: OSL:NHY, OMXSTO:NHYO)",
-   "Röko B (no listed stock with that name has a matching price)",
    "Nordic Semiconductor (several possible matches: OSL:NOD, OMXSTO:NODO)",
-   "Borregaard (several possible matches: OMXSTO:BRGO, OSL:BRG)",
+   "Röko B (no listed stock with that name has a matching price)",
    "Union Pacific (several possible matches: NYSE:UNP, XETR:UNP)",
+   "Borregaard (several possible matches: OSL:BRG, OMXSTO:BRGO)",
    "Procter & Gamble (several possible matches: XETR:PRG, NYSE:PG)",
-   "Fortum (several possible matches: OMXHEX:FORTUM, XETR:FOT)",
+   "Norsk Hydro (several possible matches: OSL:NHY, OMXSTO:NHYO)",
+   "Fortum (several possible matches: XETR:FOT, OMXHEX:FORTUM)",
+   "Emerson Electric (several possible matches: NYSE:EMR, XETR:EMR)",
+   "Revenio Group (several possible matches: OMXHEX:REG1V, XETR:R0V)",
    "Palo Alto Networks (several possible matches: XETR:5AP, NASDAQ:PANW)"
   ],
   "refused": null
