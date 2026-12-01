@@ -29,6 +29,7 @@ def columns():
 
 
 def raw(df):
+    df = df.loc[:, ~df.columns.duplicated()]
     X = pd.DataFrame({c: pd.to_numeric(df[c], errors="coerce") if c in df else np.nan for c in EF.FEATURES}, index=df.index)
     X["lrv20"] = np.log(pd.to_numeric(df["rv20"], errors="coerce").clip(0.05, 3))
     X["latr"] = np.log(pd.to_numeric(df["atr"], errors="coerce").clip(0.003, 0.3))
@@ -59,6 +60,7 @@ def prepare(df, market):
     if HF.FALL_ORDER[0] not in df:
         df = HF.apply_fall_rules(df)
     df = EF.outcomes(df)
+    df = df.copy()
     df["market"] = market
     return df, pd.DataFrame({"date": df.date.values, "market": market, "r21": df.r21.values, "r63": df.r63.values})
 
