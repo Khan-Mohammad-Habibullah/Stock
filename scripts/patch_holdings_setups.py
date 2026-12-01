@@ -119,14 +119,14 @@ BLOCK = BEGIN + r'''
       function draw() {
         const cols = spec.cols();
         const tr = el('tr');
-        cols.forEach((c) => { const th = el('th', c.cls || null); th.dataset.k = c.k; if (c.tip) th.title = c.tip; const b = el('button', null, c.label); b.type = 'button'; b.addEventListener('click', () => { if (st.k === c.k) st.dir = -st.dir; else { st.k = c.k; st.dir = c.dir || 1; } draw(); }); th.appendChild(b); th.setAttribute('aria-sort', st.k === c.k ? (st.dir > 0 ? 'ascending' : 'descending') : 'none'); tr.appendChild(th); });
+        cols.forEach((c) => { const th = el('th', c.cls || null); if (c.w) th.classList.add('cw-' + c.w); th.dataset.k = c.k; if (c.tip) th.title = c.tip; const b = el('button', null, c.label); b.type = 'button'; b.addEventListener('click', () => { if (st.k === c.k) st.dir = -st.dir; else { st.k = c.k; st.dir = c.dir || 1; } draw(); }); th.appendChild(b); th.setAttribute('aria-sort', st.k === c.k ? (st.dir > 0 ? 'ascending' : 'descending') : 'none'); tr.appendChild(th); });
         head.replaceChildren(tr);
         const col = cols.find((c) => c.k === st.k) || cols[0];
         const rs = spec.rows().slice().sort((a, b) => cmp(col.val(a), col.val(b)) * (cols.includes(col) && col.k === st.k ? st.dir : 1));
         const out = [];
         rs.forEach((r) => {
           const x = el('tr'); if (r._cls) x.className = r._cls; x.style.cursor = 'pointer';
-          cols.forEach((c) => { const v = c.cell(r); x.appendChild(v instanceof HTMLElement ? v : el('td', c.cls || null, v)); });
+          cols.forEach((c) => { const v = c.cell(r); const cel = v instanceof HTMLElement ? v : el('td', c.cls || null, v); if (c.w) cel.classList.add('cw-' + c.w); x.appendChild(cel); });
           x.addEventListener('click', () => { st.open = st.open === r.sym ? null : r.sym; draw(); });
           out.push(x);
           if (st.open === r.sym) { const d = el('tr', 'scr-detail'); const c = el('td'); c.colSpan = cols.length; c.appendChild(spec.detail(r)); d.appendChild(c); out.push(d); }
@@ -256,7 +256,8 @@ BLOCK = BEGIN + r'''
       { k: 'inv', label: 'Invalidation level (distance)', cls: 'sm', val: (r) => r.levels.invalid, cell: (r) => (r.levels.invalid == null ? '—' : px(r.levels.invalid, r.cur) + ' (' + sg(nowPx(r) / r.levels.invalid - 1) + ')'), tip: 'The level of the highest-rate setup, set on its first day in the window. Below it the setup no longer holds; the row is flagged at once.' },
       { k: 'st', label: 'Status', val: (r) => r.status, cell: (r) => { const x = el('td'); x.appendChild(upStatus(r)); return x; } },
     ]);
-    const UP_COLS = arrange(UP_ALL, ['name', 'st', 'edge', 'px', 'tgt', 'since', 'sd', 'typ', 'dl'].concat(FCK, ['market', 'setups', 'rate', 'est', 'inv']));
+    const CW = { edge: 'wide', setups: 'list', rules: 'list', est: 'mid', e10: 'mid', rate: 'mid', tgt: 'mid' };   // column-width classes (CSS in patch_column_widths.py)
+    const UP_COLS = arrange(UP_ALL.map((c) => Object.assign(c, { w: c.w || CW[c.k] })), ['name', 'st', 'edge', 'px', 'tgt', 'since', 'sd', 'typ', 'dl'].concat(FCK, ['market', 'setups', 'rate', 'est', 'inv']));
     const upFoot = (c) => {
       if (c.k === 'name') { const x = el('td', null, 'All stocks, any day'); x.colSpan = 1; return x; }
       if (/^m\d$/.test(c.k) && HX.st) return monthCell(HX.st.base_paths.All, +c.k.slice(1), 'above');
@@ -308,7 +309,7 @@ BLOCK = BEGIN + r'''
       { k: 'inv', label: 'Invalidation level (distance)', cls: 'sm', val: (r) => r.level, cell: (r) => (r.level == null ? '—' : px(r.level, r.cur) + ' (' + sg(nowPx(r) / r.level - 1) + ')'), tip: 'The highest close of the 10 sessions up to the setup day. A close above it means the setup no longer holds; the row is flagged at once.' },
       { k: 'st', label: 'Status', val: (r) => r.status, cell: (r) => { const x = el('td'); const p = nowPx(r); x.appendChild(r.status === 'fell' ? chip('Fell 20%', 'e2', 'A close at least 20% under the setup-day close within 42 trading days.') : p > r.level ? chip('Above invalidation', 'n', 'The price is above the level where the setup no longer holds.') : r.status === 'still' ? chip('Still matching', 'e1', 'The latest close still meets every condition of at least one listed fall setup.') : chip('No longer matching', 'n', 'The latest close no longer meets every condition; the row stays in the table until its deadline (42 trading days after the setup day).')); return x; } },
     ]);
-    const FALL_COLS = arrange(FALL_ALL, ['name', 'st', 'edge', 'px', 'tgt', 'since', 'sd', 'typ', 'dl'].concat(FCK, ['market', 'rules', 'rate', 'est', 'inv']));
+    const FALL_COLS = arrange(FALL_ALL.map((c) => Object.assign(c, { w: c.w || CW[c.k] })), ['name', 'st', 'edge', 'px', 'tgt', 'since', 'sd', 'typ', 'dl'].concat(FCK, ['market', 'rules', 'rate', 'est', 'inv']));
     const fallFoot = (c) => (c.k === 'name' ? el('td', null, 'All stocks, any day') : /^m\d$/.test(c.k) && HX.st ? monthCell(HX.st.base_paths.All, +c.k.slice(1), 'below') : el('td'));
     const fallDetail = (r) => {
       const w = box();
