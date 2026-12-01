@@ -3030,7 +3030,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     let nb;
     if (lday && r.bar_date) nb = lday > r.bar_date;
     else { const pv = num(d.change) != null ? c / (1 + d.change / 100) : null; nb = pv != null && r.price > 0 && Math.abs(pv / r.price - 1) < 0.0005; }
-    const k = nb ? 0 : 1, lv = r.lv || null;
+    // the stored past-bar parts only fit the next session or the same one; a holding whose stored bars are older keeps those readings
+    const gap = lday && r.bar_date ? (Date.parse(lday) - Date.parse(r.bar_date)) / 86400000 : 0;
+    const k = nb ? 0 : 1, lv = gap > 5 ? null : (r.lv || null);
     const pick = (f) => (lv && Array.isArray(lv[f]) ? lv[f][k] : null);
     r.live_bar = lday;
     if (former) {
