@@ -3,7 +3,11 @@
 
   * "Rise setups in your holdings (+20% within 42 trading days)": which of my stock holdings had one of the twelve setups of "Setups before 20% rises"
     on one of their last 10 completed trading days, with the same levels, estimate, target, typical date and deadline as Table C.
-  * "Fall patterns in your holdings (−10% within a month, −20% within three)": the same for the fall rules that passed the test in data/holdings_study.json.
+  * "Fall patterns in your holdings (−20% within two months)": the same for the fall rules (all six; the page marks those that did not pass the test).
+  * "Finished setups in your holdings" -> data/holdings_setups_done.json: a row whose deadline has passed stays in its table while it still
+    matches; otherwise it moves to this list with everything it showed on its last day in the table (columns, setups or rules, conditions,
+    signal strength, estimates, levels and the forecast columns), which table it came from and whether it reached the goal by the deadline
+    (a close at least 20% above / below the setup-day close within the 42 trading days), judged on the same daily closes.
 
 Readings: TradingView's screener (type, latest close, RSI, MACD, averages, ATR, 52-week high, volume, market value, next earnings) for every
 holding; the history behind the rules from the same adjusted Yahoo daily bars as the rest of the board. A holding whose latest Yahoo close
@@ -37,6 +41,7 @@ import setups_model as SM
 STO = zoneinfo.ZoneInfo("Europe/Stockholm")
 OUT, LOG, STUDY, HSTUDY, PORT = "data/holdings_setups.json", "data/holdings_log.json", "data/setups_study.json", "data/holdings_study.json", "data/portfolio.json"
 SETUPS_CUR, CFC_OUT = "data/setups.json", "data/setups_forecast.json"
+DONE = "data/holdings_setups_done.json"   # finished rows (deadline passed, no longer matching) and the last snapshot of every listed row
 EDGE_FILE = "data/edge_model.json"   # the stronger rise/fall model (edge_model.py, written by holdings_study.py)   # Table C's candidates (read only) and their forecast (written)
 SCHEMA = 3
 TV_COLS = ["name", "description", "type", "exchange", "country", "currency", "close", "open", "high", "low", "volume", "RSI", "MACD.macd", "MACD.signal",
@@ -140,6 +145,25 @@ def fall_value(k, ck, r):
         return ""
 
 
+def outcome(df, snap):
+    """Did the row reach its goal by the deadline? Closes after the setup day up to and including the deadline (the same daily closes as the table)."""
+    if df is None:
+        return None
+    rise = snap["side"] == "rise"
+    c0 = float(snap["setup_close"])
+    w = df[(df.date > pd.Timestamp(snap["setup_day"])) & (df.date <= pd.Timestamp(snap["deadline"]))]
+    if not len(w):
+        return None
+    cl = w.c.astype(float).values
+    ds = w.date.dt.strftime("%Y-%m-%d").values
+    goal = c0 * (1 + SL.RISE) if rise else c0 * (1 - HF.FALL)
+    hit = np.where(cl >= goal)[0] if rise else np.where(cl <= goal)[0]
+    j = int(np.argmax(cl)) if rise else int(np.argmin(cl))
+    return dict(achieved=bool(len(hit)), hit_date=(ds[hit[0]] if len(hit) else None), hit_after=(int(hit[0]) + 1 if len(hit) else None),
+                goal=fmt(goal), best=fmt(cl[j] / c0 - 1), best_close=fmt(cl[j]), best_date=ds[j], end_close=fmt(cl[-1]), end_date=ds[-1],
+                end_chg=fmt(cl[-1] / c0 - 1), sessions=len(cl), complete=bool(ds[-1] >= snap["deadline"]))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dump")
@@ -147,6 +171,7 @@ def main():
     ap.add_argument("--now")
     ap.add_argument("--out", default=OUT)
     ap.add_argument("--log", default=LOG)
+    ap.add_argument("--done", default=DONE)
     ap.add_argument("--hstudy", default=HSTUDY)
     ap.add_argument("--cfc", default=CFC_OUT, help="forecasts for the current candidates of Table C (Strategy tab)")
     a = ap.parse_args()
@@ -157,7 +182,7 @@ def main():
     if not forced:
         if local.hour * 60 + local.minute < 6 * 60 + 15:
             print("before 06:15 Stockholm; a later run will do it"); return
-        if prev and prev.get("built_local", "")[:10] == local.date().isoformat():
+        if prev and prev.get("built_local", "")[:10] == local.date().isoformat() and prev.get("built_local", "")[11:16] >= "06:15":
             print("already rebuilt today"); return
     study = json.load(open(STUDY))
     hstudy = json.load(open(a.hstudy)) if os.path.exists(a.hstudy) else None
@@ -167,7 +192,18 @@ def main():
     PF = json.load(open(PORT))
     LOGD = json.load(open(a.log)) if os.path.exists(a.log) else []
     pos = {p["sym"]: p for p in PF["positions"]}
-    log_syms = sorted({e["sym"] for e in LOGD if e.get("status") == "open"} - set(pos))
+    if os.path.exists(a.done):
+        DS = json.load(open(a.done))
+    else:   # first run: the rows of the last rebuild are the starting snapshots, so the ones whose deadline has just passed are not lost
+        DS = dict(pending={}, done=[])
+        if prev and prev.get("schema") == SCHEMA:
+            pf = {h["sym"]: h for h in prev.get("stocks", [])}
+            for side_, key_ in (("rise", "up"), ("fall", "fall_all")):
+                for r in prev.get(key_) or []:
+                    h = pf.get(r["sym"])
+                    DS["pending"][side_ + "|" + r["sym"] + "|" + r["setup_day"]] = dict(r, side=side_, seen=prev.get("built_local", "")[:10],
+                        fc_snap=(dict(last_close=h["last_close"], last_date=h["last_date"], fc=h["fc"]) if h and h.get("fc") else None))
+    log_syms = sorted(({e["sym"] for e in LOGD if e.get("status") == "open"} | {v["sym"] for v in DS["pending"].values()}) - set(pos))
 
     # ---- TradingView readings
     if a.dump:
@@ -351,9 +387,7 @@ def main():
         dates = df.date.dt.strftime("%Y-%m-%d").values
 
         # ---- upside: the twelve setups
-        W = runs_in_window(df, SL.ORDER, W=SL.HORIZON)     # listed until the deadline: any setup that started within the last 42 trading days
-        if any(w["starts_in"] for w in W.values()):
-            sd = min(st for w in W.values() for st in w["starts_in"])
+        def make_up(W, sd):
             rsd = df.iloc[sd]
             ks = sorted(W, key=lambda k: (-(srate(k) if srate(k) is not None else -1), SL.ORDER.index(k)))
             best = ks[0]
@@ -371,23 +405,22 @@ def main():
                 setups.append(dict(setup=k, rate=srate(k), n=(stats.get((k, "All")) or {}).get("n"), run_start=dates[w["run_start"]], first=dates[w["first"]], last=dates[w["last"]],
                                    days=[dates[i] for i in w["days"]], today=w["today"], conds=cond_list(SL.SETUPS, k, r_now, SDLY.cond_value),
                                    levels={kk: fmt(vv) for kk, vv in SL.levels(k, df.iloc[w["first"]]).items()}))
-            rows_up.append(dict(common, setup_day=dates[sd], setup_close=fmt(rsd.c), days_since=int(n - 1 - sd), best=best, setups=setups,
-                                est=(dict(est, n=(stats.get((best, "All")) or {}).get("n"), setup=best) if est else None),
-                                target=fmt(target), typ=([XC.trading_days_after(mk, sd_date, max(1, int(round(q)))).isoformat() for q in dq] if dq else None),
-                                deadline=XC.trading_days_after(mk, sd_date, SL.HORIZON).isoformat(), since=fmt(r_now.c / rsd.c - 1), max_since=fmt(mx),
-                                levels={kk: fmt(vv) for kk, vv in lv.items()}, status=status, vb=(vbucket(edges, rsd.rv20) if edges else None),
-                                edge=edge_at(df, sd, "rise"), edge_now=edge_at(df, n - 1, "rise", now=True)))
+            return dict(common, setup_day=dates[sd], setup_close=fmt(rsd.c), days_since=int(n - 1 - sd), best=best, setups=setups,
+                        est=(dict(est, n=(stats.get((best, "All")) or {}).get("n"), setup=best) if est else None),
+                        target=fmt(target), typ=([XC.trading_days_after(mk, sd_date, max(1, int(round(q)))).isoformat() for q in dq] if dq else None),
+                        deadline=XC.trading_days_after(mk, sd_date, SL.HORIZON).isoformat(), since=fmt(r_now.c / rsd.c - 1), max_since=fmt(mx),
+                        levels={kk: fmt(vv) for kk, vv in lv.items()}, status=status, vb=(vbucket(edges, rsd.rv20) if edges else None),
+                        edge=edge_at(df, sd, "rise"), edge_now=edge_at(df, n - 1, "rise", now=True))
+        W = runs_in_window(df, SL.ORDER, W=SL.HORIZON)     # listed until the deadline: any setup that started within the last 42 trading days
+        if any(w["starts_in"] for w in W.values()):
+            rows_up.append(make_up(W, min(st for w in W.values() for st in w["starts_in"])))
 
         # ---- falls: the rules that passed the test (the table), and all six rules (shown only when asked for, marked as not passed)
         fres = lambda k: frules.get(k, {}).get("results", {}).get("all", {}).get("fall", {})
         rf = lambda k: fres(k).get("rate")
         # typical dates: the quartiles of the trading days past cases of the rule took to fall 20%, counted from this setup day
         fall_dates = lambda k, mk_, d0: ([XC.trading_days_after(mk_, d0, max(1, int(round(q)))).isoformat() for q in dq_] if (dq_ := frules.get(k, {}).get("days_q")) else None)
-        for allowed, sink in ((passed, rows_fall), (HF.FALL_ORDER if frules else [], rows_fall_all)):
-            Wf = runs_in_window(df, allowed, W=HF.M2) if allowed else {}     # listed until the deadline (42 trading days)
-            if not any(w["starts_in"] for w in Wf.values()):
-                continue
-            sd = min(st for w in Wf.values() for st in w["starts_in"])
+        def make_fall(Wf, sd):
             rsd = df.iloc[sd]
             ks = sorted(Wf, key=lambda k: (-(k in passed), -(rf(k) or -1), HF.FALL_ORDER.index(k)))
             best = ks[0]
@@ -397,15 +430,41 @@ def main():
             after = df.c.values[sd + 1:]
             mn1 = float(after[:HF.M2].min()) if len(after) else None
             status = ("fell" if mn1 and mn1 <= rsd.c * (1 - HF.FALL) else "above" if r_now.c > lvl else "still" if any(Wf[k]["today"] for k in ks) else "gone")
-            sink.append(dict(common, setup_day=dates[sd], setup_close=fmt(rsd.c), days_since=int(n - 1 - sd), best=best, any_passed=any(k in passed for k in ks),
-                             rules=[dict(rule=k, passed=k in passed, rate=rf(k), n=fres(k).get("n"),
-                                         run_start=dates[Wf[k]["run_start"]], days=[dates[i] for i in Wf[k]["days"]], today=Wf[k]["today"],
-                                         conds=cond_list(HF.FALL_RULES, k, r_now, fall_value)) for k in ks],
-                             typ=fall_dates(best, mk, sd_date),
-                             est=ef, level=fmt(lvl), deadline=XC.trading_days_after(mk, sd_date, HF.M2).isoformat(),
-                             since=fmt(r_now.c / rsd.c - 1), min_since=(fmt(float(after.min())) if len(after) else None), status=status,
-                             edge=edge_at(df, sd, "fall"), edge_now=edge_at(df, n - 1, "fall", now=True),
-                             vb=(vbucket(edges, rsd.rv20) if edges else None)))
+            return dict(common, setup_day=dates[sd], setup_close=fmt(rsd.c), days_since=int(n - 1 - sd), best=best, any_passed=any(k in passed for k in ks),
+                        rules=[dict(rule=k, passed=k in passed, rate=rf(k), n=fres(k).get("n"),
+                                    run_start=dates[Wf[k]["run_start"]], days=[dates[i] for i in Wf[k]["days"]], today=Wf[k]["today"],
+                                    conds=cond_list(HF.FALL_RULES, k, r_now, fall_value)) for k in ks],
+                        typ=fall_dates(best, mk, sd_date),
+                        est=ef, level=fmt(lvl), deadline=XC.trading_days_after(mk, sd_date, HF.M2).isoformat(),
+                        since=fmt(r_now.c / rsd.c - 1), min_since=(fmt(float(after.min())) if len(after) else None), status=status,
+                        edge=edge_at(df, sd, "fall"), edge_now=edge_at(df, n - 1, "fall", now=True),
+                        vb=(vbucket(edges, rsd.rv20) if edges else None))
+        for allowed, sink in ((passed, rows_fall), (HF.FALL_ORDER if frules else [], rows_fall_all)):
+            Wf = runs_in_window(df, allowed, W=HF.M2) if allowed else {}     # listed until the deadline (42 trading days)
+            if not any(w["starts_in"] for w in Wf.values()):
+                continue
+            sink.append(make_fall(Wf, min(st for w in Wf.values() for st in w["starts_in"])))
+
+        # ---- after the deadline a row stays in its table while it still matches (same setup day, same target); otherwise it moves to
+        # "Finished setups" (below). A stock listed again with a newer setup day finishes its older row.
+        for key_, snap in list(DS["pending"].items()):
+            if snap["sym"] != s or snap["deadline"] >= dates[-1]:
+                continue
+            side_ = snap["side"]
+            sink = rows_up if side_ == "rise" else rows_fall_all
+            if any(r["sym"] == s for r in sink) or (side_ == "fall" and not frules):
+                continue
+            idx = np.where(dates == snap["setup_day"])[0]
+            if not len(idx):
+                continue
+            sd_c = int(idx[0])
+            Wc = runs_in_window(df, SL.ORDER if side_ == "rise" else HF.FALL_ORDER, W=n - sd_c)
+            if not Wc:
+                continue
+            row = make_up(Wc, sd_c) if side_ == "rise" else make_fall(Wc, sd_c)
+            if row["status"] == "still":
+                row["carried"] = True
+                sink.append(row)
 
         # ---- how many of each setup's and each fall rule's conditions the latest close meets (for the "k conditions met" filter)
         def near(order, rules, valfn):
@@ -500,6 +559,37 @@ def main():
     link_groups(rows_up)
     link_groups(rows_fall_all)
 
+    # ---- finished rows: refresh the last snapshot of every listed row; a row that is no longer listed and whose deadline has passed is
+    # judged on the closes up to its deadline and moved to the finished list with everything it showed on its last day in the table
+    fc_of = {h["sym"]: h for h in held}
+    cur_keys = set()
+    for side_, rows_ in (("rise", rows_up), ("fall", rows_fall_all)):
+        for r in rows_:
+            k_ = side_ + "|" + r["sym"] + "|" + r["setup_day"]
+            cur_keys.add(k_)
+            h = fc_of.get(r["sym"])
+            DS["pending"][k_] = dict(r, side=side_, seen=local.date().isoformat(),
+                                     fc_snap=(dict(last_close=h["last_close"], last_date=h["last_date"], fc=h["fc"]) if h and h.get("fc") else (DS["pending"].get(k_) or {}).get("fc_snap")))
+    moved = 0
+    for k_, snap in list(DS["pending"].items()):
+        if k_ in cur_keys:
+            continue
+        df_ = frames.get(snap["sym"])
+        last = (df_.date.iloc[-1].strftime("%Y-%m-%d") if df_ is not None else
+                last_bar[snap["market"]].strftime("%Y-%m-%d") if snap.get("market") in last_bar else local.date().isoformat())
+        if snap["deadline"] > last:
+            continue   # not listed today (skipped, or sold) but the deadline is still ahead: it can come back
+        out_ = outcome(df_, snap)
+        if out_ is None:   # no daily bars any more: judged on what the table last showed
+            rise_ = snap["side"] == "rise"
+            out_ = dict(achieved=snap.get("status") == ("reached" if rise_ else "fell"), from_snapshot=True, complete=False,
+                        best=(fmt(snap["max_since"] / snap["setup_close"] - 1) if rise_ and snap.get("max_since") else
+                              fmt(snap["min_since"] / snap["setup_close"] - 1) if not rise_ and snap.get("min_since") else None))
+        DS["done"].append(dict(snap, outcome=out_, moved=local.date().isoformat(), end_status=snap.get("status"), held_now=snap["sym"] in pos))
+        del DS["pending"][k_]
+        moved += 1
+    DS["done"].sort(key=lambda e: (e["deadline"], e["sym"]), reverse=True)
+
     # ---- the log (one entry per stock, table and setup day) and the live records
     have = {(e["kind"], e["sym"], e["setup_day"]) for e in LOGD}
     for side_, rows_ in (("rise", rows_up), ("fall", rows_fall_all)):
@@ -575,8 +665,12 @@ def main():
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     json.dump(out, open(a.out, "w"), separators=(",", ":"))
     json.dump(LOGD, open(a.log, "w"), separators=(",", ":"))
+    json.dump(dict(built=now.isoformat(timespec="minutes"), built_local=local.isoformat(timespec="minutes"), done=DS["done"], pending=DS["pending"]),
+              open(a.done, "w"), separators=(",", ":"))
     print("holdings checked %d of %d; up rows %d, fall rows %d, mismatches %d, not covered %d; fall rules in use %s" % (
         out["checked"], len(pos), len(rows_up), len(rows_fall), len(mism), len(not_covered), passed))
+    print("finished rows: %d moved today, %d in all; %d listed rows kept past their deadline because they still match" % (
+        moved, len(DS["done"]), sum(1 for r in rows_up + rows_fall_all if r.get("carried"))))
 
 
 if __name__ == "__main__":

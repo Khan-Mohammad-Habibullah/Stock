@@ -1,7 +1,7 @@
 name: Update holdings setup tables
 
 # Rebuilds the two holdings tables on the My holdings tab ("Rise setups in your holdings (+20% within 42 trading days)" and
-# "Fall patterns in your holdings (−20% within two months)"). Writes ONLY data/holdings_setups.json, data/holdings_log.json and
+# "Fall patterns in your holdings (−20% within two months)", and the finished rows of both in data/holdings_setups_done.json). Writes ONLY data/holdings_setups.json, data/holdings_log.json, data/holdings_setups_done.json and
 # data/holdings_study.json, plus data/setups_forecast.json (the forecast columns of Table C on the Strategy tab); it reads the existing setups files and never writes to them.
 #   * daily, Tuesday to Saturday, after the "Setups before 20% rises" rebuild (06:00 Stockholm): runs at 04:20 and 05:20 UTC
 #     (06:20 Stockholm in summer and in winter); the script skips the run that is too early (before 06:15 local) or that comes
@@ -75,7 +75,7 @@ jobs:
         run: |
           git config user.name "holdings-setups-bot"
           git config user.email "actions@users.noreply.github.com"
-          for f in data/holdings_setups.json data/holdings_log.json data/holdings_study.json data/setups_forecast.json data/edge_model.json; do [ -f "$f" ] && git add "$f"; done
+          for f in data/holdings_setups.json data/holdings_log.json data/holdings_setups_done.json data/holdings_study.json data/setups_forecast.json data/edge_model.json; do [ -f "$f" ] && git add "$f"; done
           if git diff --cached --quiet; then
             echo "Nothing changed."
             exit 0

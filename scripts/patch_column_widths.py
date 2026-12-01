@@ -25,13 +25,13 @@ CSS = """<style id="colw">
   /* the fall-rule study table (under the fall table) scrolls inside its own box on narrow screens instead of widening the page */
   #hsx-fall-test, #hsx-up-cov, #hsx-fall-cov { overflow-x: auto; max-width: 100%; }
   /* the filter menus above the holdings tables wrap and never push the page wider than the screen */
-  :is(#hsx-up, #hsx-fall) { grid-template-columns: minmax(0, 1fr); }
-  :is(#hsx-up, #hsx-fall) .ctl { flex-wrap: wrap; }
-  :is(#hsx-up, #hsx-fall) .ctl select { max-width: 100%; min-width: 0; }
+  :is(#hsx-up, #hsx-fall, #hsx-dn) { grid-template-columns: minmax(0, 1fr); }
+  :is(#hsx-up, #hsx-fall, #hsx-dn) .ctl { flex-wrap: wrap; }
+  :is(#hsx-up, #hsx-fall, #hsx-dn) .ctl select { max-width: 100%; min-width: 0; }
   /* tables with multi-line rows read from the top of each row */
-  :is(#hsx-up-t, #hsx-fall-t, #su-c, #su-a, #su-b) > tbody > tr > td { vertical-align: top; }
+  :is(#hsx-up-t, #hsx-fall-t, #hsx-dn-t, #su-c, #su-a, #su-b) > tbody > tr > td { vertical-align: top; }
   /* the forecast cells stay on one line per row, no wider than they need */
-  :is(#hsx-up-t, #hsx-fall-t) td.hsx-mo, #su-c td.su-mo { min-width: 0; }
+  :is(#hsx-up-t, #hsx-fall-t, #hsx-dn-t) td.hsx-mo, #su-c td.su-mo { min-width: 0; }
 </style>
 """
 s = open(PATH, encoding="utf-8").read()
