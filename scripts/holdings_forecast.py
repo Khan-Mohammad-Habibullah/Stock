@@ -163,17 +163,25 @@ def fit_and_check(A, fall_order, cut):
         rec.update(m_abs=m_abs, loss_none_abs=float(lna), loss_B_abs=float(lBa), gain_none_abs=float(1 - lna / lb), gain_B_abs=float(1 - lBa / lb),
                    cover_B_abs=float(np.mean((yte >= ste * (bqc[0] + tB) + m_abs) & (yte <= ste * (bqc[2] + tB) + m_abs))),
                    side_right_B_abs=float(np.mean(np.sign(m_abs / ste + tB - bq[1]) == np.sign(yte / ste - bq[1]))))
-        # the lowest check-years loss among no signal and B, each with either drift; TradingView's ratings (C) only if they cut the loss
-        # by at least TV_MIN_GAIN more than that (a tie or a hair's breadth is noise, and then the simpler model is kept)
-        cand = {"none": lb, "B": lB, "none_abs": lna, "B_abs": lBa}
-        kind = min(cand, key=cand.get)
-        if "C" in losses and lC < cand[kind] * (1 - TV_MIN_GAIN):
-            kind = "C"
-        lch = losses.get("C") if kind == "C" else cand[kind]
-        side = {"B": dB, "C": rec.get("side_right_C"), "B_abs": rec["side_right_B_abs"]}.get(kind)
-        cov = {"none": cov_b, "B": cov_B, "C": rec.get("cover_C"), "B_abs": rec["cover_B_abs"]}.get(kind)
-        rec.update(kind=kind, use=kind not in ("none", "none_abs"), loss_chosen=float(lch), gain_chosen=float(1 - lch / lb), side_right_chosen=side, cover_chosen=cov)
+        rec.update(_cand={"none": lb, "B": lB, "none_abs": lna, "B_abs": lBa, **({"C": lC} if "C" in losses else {})},
+                   _side={"B": dB, "C": rec.get("side_right_C"), "B_abs": rec["side_right_B_abs"]},
+                   _cov={"none": cov_b, "B": cov_B, "C": rec.get("cover_C"), "B_abs": rec["cover_B_abs"]})
         out["h"][str(h)] = rec
+    # one drift for every horizon (mixing them would bend the month-by-month path): the volatility-scaled drift unless the other one
+    # has a lower check loss summed over the six horizons by at least TV_MIN_GAIN (a tie keeps the original)
+    tot_vol = sum(min(r["_cand"]["none"], r["_cand"]["B"]) for r in out["h"].values())
+    tot_abs = sum(min(r["_cand"]["none_abs"], r["_cand"]["B_abs"]) for r in out["h"].values())
+    fam_abs = tot_abs < tot_vol * (1 - TV_MIN_GAIN)
+    out["drift"] = dict(kind="same for every stock" if fam_abs else "scaled with volatility", loss_vol=float(tot_vol), loss_abs=float(tot_abs))
+    for r in out["h"].values():
+        c = r.pop("_cand"); sd = r.pop("_side"); cv = r.pop("_cov")
+        fam = ("none_abs", "B_abs") if fam_abs else ("none", "B")
+        kind = min(fam, key=lambda k: c[k])
+        # TradingView's ratings (C, volatility-scaled drift) only if they cut the loss by at least TV_MIN_GAIN more (a tie keeps the simpler model)
+        if not fam_abs and "C" in c and c["C"] < c[kind] * (1 - TV_MIN_GAIN):
+            kind = "C"
+        r.update(kind=kind, use=kind not in ("none", "none_abs"), loss_chosen=float(c[kind]), gain_chosen=float(1 - c[kind] / c["none"]),
+                 side_right_chosen=sd.get(kind), cover_chosen=cv.get(kind))
     return out
 
 
