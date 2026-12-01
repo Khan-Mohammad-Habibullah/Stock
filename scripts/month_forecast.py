@@ -70,9 +70,14 @@ def no_signal(sigma, model):
     """The no-signal forecast at 21..126 days for a stock with this yearly volatility (the build years' typical scaled change)."""
     out = []
     for h in FC.H:
-        b = model["h"][str(h)]["base_q"]
+        mh = model["h"][str(h)]
+        b = mh["base_q"]
         sc = sigma * np.sqrt(h / 252)
-        out.append(dict(q=[sc * x for x in b], base=[sc * x for x in b], kind="no_signal"))
+        if str(mh.get("kind", "")).endswith("_abs"):     # the model's drift does not grow with volatility: the same for the no-signal forecast
+            q = [sc * (x - b[1]) + mh["m_abs"] for x in b]
+        else:
+            q = [sc * x for x in b]
+        out.append(dict(q=q, base=q, kind="no_signal"))
     return out
 
 
@@ -168,11 +173,11 @@ def main():
             mrec["path_years"] = [pm_["from_"], pm_["to"], pm_["years"]]
         months[key] = mrec
     h21 = model["h"]["21"]
-    acc = dict(kind=h21.get("kind"), gain=(h21.get("gain_C") if h21.get("kind") == "C" else h21.get("gain_B") if h21.get("kind") == "B" else 0.0),
-               side_right=(h21.get("side_right_C") if h21.get("kind") == "C" else h21.get("side_right_B")), n_check=h21.get("n_check"),
-               cover=(h21.get("cover_C") if h21.get("kind") == "C" else h21.get("cover_B") if h21.get("kind") == "B" else h21.get("cover_base")),
+    acc = dict(kind=h21.get("kind"), gain=h21.get("gain_chosen", 0.0), side_right=h21.get("side_right_chosen"), n_check=h21.get("n_check"), cover=h21.get("cover_chosen"),
+               drift_abs={h: str(model["h"][h].get("kind", "")).endswith("_abs") for h in model["h"]},
                tv_used={h: model["h"][h].get("kind") == "C" for h in model["h"]}, tv_agreement=model.get("tv_agreement"), cut=model.get("cut"),
-               by_h={h: dict(kind=model["h"][h].get("kind"), gain_B=model["h"][h].get("gain_B"), gain_C=model["h"][h].get("gain_C")) for h in model["h"]})
+               by_h={h: dict(kind=model["h"][h].get("kind"), gain=model["h"][h].get("gain_chosen"), gain_B=model["h"][h].get("gain_B"), gain_C=model["h"][h].get("gain_C"),
+                             gain_B_abs=model["h"][h].get("gain_B_abs"), gain_none_abs=model["h"][h].get("gain_none_abs")) for h in model["h"]})
     tv_src = {}
     for r in rows:
         if r["src"] == "model":

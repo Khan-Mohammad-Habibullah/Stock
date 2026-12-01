@@ -153,12 +153,26 @@ def fit_and_check(A, fall_order, cut):
                        side_right_C=float(np.mean(np.sign(tC) == np.sign(yte / ste - bq[1]))),
                        tv_weight=[float(x) for x in wC[1 + len(NUM):1 + len(NUM) + len(NUM_TV)]])
             losses["C"] = lC
-        # the lowest check-years loss between no signal and B; TradingView's ratings (C) only if they cut the loss by at least
-        # TV_MIN_GAIN more than that (a tie or a hair's breadth is noise, and then the simpler model is kept)
-        kind = "B" if lB < lb else "none"
-        if "C" in losses and lC < min(lb, lB) * (1 - TV_MIN_GAIN):
+        # the same with a drift that does NOT grow with the stock's volatility ("_abs"): the middle is the build years' median h-day change
+        # of all stocks, and only the spread around it is scaled by the stock's volatility (in the older data the most volatile stocks did
+        # not gain more than calm ones, so a drift in volatility units overstates the volatile stocks' middle forecast)
+        m_abs = float(np.median(y[tr]))
+        bqc = [b - bq[1] for b in bq]
+        lna = np.mean([pinball(yte, ste * bqc[i] + m_abs, p) for i, p in enumerate(Q)])
+        lBa = np.mean([pinball(yte, ste * (bqc[i] + tB) + m_abs, p) for i, p in enumerate(Q)])
+        rec.update(m_abs=m_abs, loss_none_abs=float(lna), loss_B_abs=float(lBa), gain_none_abs=float(1 - lna / lb), gain_B_abs=float(1 - lBa / lb),
+                   cover_B_abs=float(np.mean((yte >= ste * (bqc[0] + tB) + m_abs) & (yte <= ste * (bqc[2] + tB) + m_abs))),
+                   side_right_B_abs=float(np.mean(np.sign(m_abs / ste + tB - bq[1]) == np.sign(yte / ste - bq[1]))))
+        # the lowest check-years loss among no signal and B, each with either drift; TradingView's ratings (C) only if they cut the loss
+        # by at least TV_MIN_GAIN more than that (a tie or a hair's breadth is noise, and then the simpler model is kept)
+        cand = {"none": lb, "B": lB, "none_abs": lna, "B_abs": lBa}
+        kind = min(cand, key=cand.get)
+        if "C" in losses and lC < cand[kind] * (1 - TV_MIN_GAIN):
             kind = "C"
-        rec.update(kind=kind, use=kind != "none")
+        lch = losses.get("C") if kind == "C" else cand[kind]
+        side = {"B": dB, "C": rec.get("side_right_C"), "B_abs": rec["side_right_B_abs"]}.get(kind)
+        cov = {"none": cov_b, "B": cov_B, "C": rec.get("cover_C"), "B_abs": rec["cover_B_abs"]}.get(kind)
+        rec.update(kind=kind, use=kind not in ("none", "none_abs"), loss_chosen=float(lch), gain_chosen=float(1 - lch / lb), side_right_chosen=side, cover_chosen=cov)
         out["h"][str(h)] = rec
     return out
 
@@ -176,10 +190,15 @@ def forecast(fc, row_df, fall_order):
         kind = m.get("kind", "B" if m["use"] else "none")
         if kind == "C" and XCr is not None:
             tilt = float(XCr[0] @ np.array(m["coefC"])) - m["tilt_mean_C"]
-        elif kind in ("B", "C"):
+        elif kind in ("B", "C", "B_abs"):
             tilt = float(X[0] @ np.array(m["coefB"])) - m["tilt_mean"]
         else:
             tilt = None
-        q = [sc * (b + tilt) for b in m["base_q"]] if tilt is not None else base
+        if kind.endswith("_abs"):    # drift independent of volatility, spread scaled by it
+            b1 = m["base_q"][1]
+            base = [sc * (b - b1) + m["m_abs"] for b in m["base_q"]]
+            q = [sc * (b - b1 + (tilt or 0.0)) + m["m_abs"] for b in m["base_q"]]
+        else:
+            q = [sc * (b + tilt) for b in m["base_q"]] if tilt is not None else base
         out.append(dict(q=[round(x, 4) for x in q], base=[round(x, 4) for x in base], kind="model" if tilt is not None else "no_signal", variant=kind))
     return out

@@ -200,8 +200,9 @@ def main():
             r["check"]["fall"]["rate"], r["check"]["fall"]["n"], r["check"]["fall"]["matched"], r["all"]["fall"]["rate"], "; ".join(rules[k]["why_not"])))
     print("fall models:", {c: (m["kind"], round(m["brier_model"], 4), round(m["brier_setup"], 4)) for c, m in models.items()})
     for h, m in fcast["h"].items():
-        print("forecast h=%s: chosen %s, loss none %.5f / B %.5f / C (with TradingView ratings) %s, side right C %s, TradingView weights %s" % (
-            h, m["kind"], m["loss_base"], m["loss_B"], ("%.5f" % m["loss_C"]) if "loss_C" in m else "-", ("%.1f%%" % (m["side_right_C"] * 100)) if "side_right_C" in m else "-", m.get("tv_weight")))
+        print("forecast h=%s: chosen %s, loss none %.5f / B %.5f / C (with TradingView ratings) %s / none_abs %.5f / B_abs %.5f, gain chosen %+.2f%%, side right C %s, TradingView weights %s" % (
+            h, m["kind"], m["loss_base"], m["loss_B"], ("%.5f" % m["loss_C"]) if "loss_C" in m else "-", m["loss_none_abs"], m["loss_B_abs"], m["gain_chosen"] * 100,
+            ("%.1f%%" % (m["side_right_C"] * 100)) if "side_right_C" in m else "-", m.get("tv_weight")))
         print("forecast h=%s: loss A %.5f / B %.5f vs no-signal %.5f (gain A %+.2f%%, B %+.2f%%), middle-half coverage A %.1f%% B %.1f%% none %.1f%%, side right A %.1f%% B %.1f%%, n %d/%d" % (
             h, m["loss_model"], m["loss_B"], m["loss_base"], m["gain"] * 100, m["gain_B"] * 100, m["cover_model"] * 100, m["cover_B"] * 100, m["cover_base"] * 100, m["side_right"] * 100, m["side_right_B"] * 100, m["n_build"], m["n_check"]))
     print("up paths month 6 median:", {k: up[k]["All"]["all"][5].get("med") for k in SL.ORDER})
