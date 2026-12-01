@@ -23,6 +23,7 @@ import pandas as pd
 sys.path.insert(0, os.path.dirname(__file__))
 import holdings_falls as HF
 import holdings_forecast as FC
+import edge_model as EM
 import setups_data as SD
 import setups_lib as SL
 import setups_study as SS
@@ -87,6 +88,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dump")
     ap.add_argument("--out", default=OUT)
+    ap.add_argument("--edge", default="data/edge_model.json")
     a = ap.parse_args()
     if a.dump:
         D = SD.load(a.dump)
@@ -102,7 +104,8 @@ def main():
     F = SS.build_frames(bars, market_of)                 # the existing study's frames: features, market washout, the twelve rules
     FCK = ["sym", "date", "c", "atr", "from52h", "rsi", "vs50", "vs200", "slope50", "vr", "breadth", "r21", "r63", "r126", "sigma", "rv20", "rv60", "tv_ma", "tv_osc"] + \
           ["y%d" % h for h in FC.H] + ["end%d" % h for h in FC.H]
-    fc_parts, tv_last = [], {}
+    fc_parts, tv_last, e_parts, e_cs = [], {}, [], []
+    ECOLS = ["sym", "date", "market", "rv20", "atr", "y_rise", "y_fall"] + [c for c in EM.EF.FEATURES if c not in ("mkt_r21", "mkt_r63", "rs63")] + SL.ORDER + HF.FALL_ORDER
     for s in list(F):
         df = HF.apply_fall_rules(F[s])
         df = HF.outcomes(df)
@@ -111,7 +114,22 @@ def main():
         part = df[df.date >= SL.STUDY_FROM].iloc[::FC.STEP][FCK + SL.ORDER + HF.FALL_ORDER].copy()
         part["market"], part["large"] = market_of[s], int(size_of.get(s) == "Large")
         fc_parts.append(part)
+        # the stronger rise/fall model's inputs (edge_model.py): every STEP-th day from the start of the study
+        de, cs = EM.prepare(df, market_of[s])
+        e_cs.append(cs)
+        e_parts.append(de[de.date >= SL.STUDY_FROM].iloc[::EM.STEP][[c for c in ECOLS if c in de]].copy())
         F[s] = df[KEEP + SL.ORDER + HF.FALL_ORDER].copy()
+    M = pd.concat(e_cs, ignore_index=True).groupby(["market", "date"])[["r21", "r63"]].median()
+    ED = EM.add_market(pd.concat(e_parts, ignore_index=True), M)
+    del e_parts, e_cs
+    edge = EM.study(ED, SL.SPLIT)
+    edge["built"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="minutes")
+    json.dump(rnd(edge, 6), open(a.edge, "w"), separators=(",", ":"))
+    for sd_ in ("rise", "fall"):
+        print("edge model %s: AUC %.3f (volatility only %.3f), Brier %.4f (%.4f); top inputs %s" % (sd_, edge[sd_]["auc"], edge[sd_]["auc_vol_only"], edge[sd_]["brier"], edge[sd_]["brier_vol_only"],
+              ", ".join("%s %+.2f" % (t["feature"], t["weight"]) for t in edge[sd_]["top"][:8])))
+        print("  strong %s: %s" % (sd_, json.dumps(edge["strong_" + sd_])))
+    del ED
     FA = pd.concat(fc_parts, ignore_index=True)
     fcast = FC.fit_and_check(FA, HF.FALL_ORDER, pd.Timestamp(SL.SPLIT))
     fcast["tv_agreement"] = tv_agreement(tv_last)

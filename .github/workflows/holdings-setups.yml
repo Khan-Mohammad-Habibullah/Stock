@@ -75,7 +75,7 @@ jobs:
         run: |
           git config user.name "holdings-setups-bot"
           git config user.email "actions@users.noreply.github.com"
-          for f in data/holdings_setups.json data/holdings_log.json data/holdings_study.json data/setups_forecast.json; do [ -f "$f" ] && git add "$f"; done
+          for f in data/holdings_setups.json data/holdings_log.json data/holdings_study.json data/setups_forecast.json data/edge_model.json; do [ -f "$f" ] && git add "$f"; done
           if git diff --cached --quiet; then
             echo "Nothing changed."
             exit 0

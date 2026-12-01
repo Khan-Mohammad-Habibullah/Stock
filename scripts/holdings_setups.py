@@ -27,6 +27,8 @@ import board_lib as L
 import exchange_calendar as XC
 import holdings_falls as HF
 import holdings_forecast as FC
+import edge_features as EF
+import edge_model as EM
 import setups_daily as SDLY          # read-only: the 'why it matches' texts
 import setups_data as SD
 import setups_lib as SL
@@ -34,7 +36,8 @@ import setups_model as SM
 
 STO = zoneinfo.ZoneInfo("Europe/Stockholm")
 OUT, LOG, STUDY, HSTUDY, PORT = "data/holdings_setups.json", "data/holdings_log.json", "data/setups_study.json", "data/holdings_study.json", "data/portfolio.json"
-SETUPS_CUR, CFC_OUT = "data/setups.json", "data/setups_forecast.json"   # Table C's candidates (read only) and their forecast (written)
+SETUPS_CUR, CFC_OUT = "data/setups.json", "data/setups_forecast.json"
+EDGE_FILE = "data/edge_model.json"   # the stronger rise/fall model (edge_model.py, written by holdings_study.py)   # Table C's candidates (read only) and their forecast (written)
 SCHEMA = 3
 TV_COLS = ["name", "description", "type", "exchange", "country", "currency", "close", "open", "high", "low", "volume", "RSI", "MACD.macd", "MACD.signal",
            "ATR", "SMA50", "SMA200", "price_52_week_high", "average_volume_60d_calc", "market_cap_basic", "earnings_release_next_date",
@@ -243,6 +246,27 @@ def main():
     Fu = {s: SL.features(s, bars[s]) for s in uni_mk if s in bars}
     SL.add_washout(Fu, uni_mk)
     br = pd.concat([pd.DataFrame({"mk": uni_mk[s], "date": df.date.values, "breadth": df.breadth.values}) for s, df in Fu.items()]).drop_duplicates(["mk", "date"]).set_index(["mk", "date"]).breadth
+    # the stronger rise/fall model (edge_model.py, fitted monthly): market medians of the 1- and 3-month returns for its inputs
+    EDGE = json.load(open(EDGE_FILE)) if os.path.exists(EDGE_FILE) else None
+    M_edge = None
+    if EDGE:
+        xs = []
+        for s_, f_ in Fu.items():
+            lc_ = np.log(f_.c.astype(float))
+            xs.append(pd.DataFrame({"market": uni_mk[s_], "date": f_.date.values, "r21": (lc_ - lc_.shift(21)).values, "r63": (lc_ - lc_.shift(63)).values}))
+        M_edge = pd.concat(xs, ignore_index=True).groupby(["market", "date"])[["r21", "r63"]].median()
+
+    def edge_at(df_, i, side):
+        """Chance of a 20% rise and of a 20% fall from row i (edge_model.py), and whether the row earns the table's Strong tag."""
+        if not EDGE:
+            return None
+        pr, pf = EM.score(EDGE, df_.iloc[[i]])
+        pr, pf = float(pr[0]), float(pf[0])
+        st = EDGE.get("strong_" + side) or {}
+        sc = pr - pf if side == "rise" else pf - pr
+        return dict(p_rise=round(pr, 3), p_fall=round(pf, 3), score=round(sc, 3),
+                    strong=bool(st.get("passed") and st.get("threshold") is not None and sc >= st["threshold"]))
+
     last_bar = {}
     for mk in need:
         ds = [Fu[s].date.iloc[-1] for s in Fu if uni_mk[s] == mk]
@@ -273,6 +297,10 @@ def main():
             df[col + "_1"] = df[col].shift(1)
         df = HF.apply_fall_rules(df)
         df = FC.add_inputs(df)
+        if EDGE:
+            df = EF.stock_features(df)
+            df["market"] = mk
+            df = EM.add_market(df, M_edge)
         frames[s] = df
         if c.get("log_only"):
             continue
@@ -330,7 +358,8 @@ def main():
                                 est=(dict(est, n=(stats.get((best, "All")) or {}).get("n"), setup=best) if est else None),
                                 target=fmt(target), typ=([XC.trading_days_after(mk, sd_date, max(1, int(round(q)))).isoformat() for q in dq] if dq else None),
                                 deadline=XC.trading_days_after(mk, sd_date, SL.HORIZON).isoformat(), since=fmt(r_now.c / rsd.c - 1), max_since=fmt(mx),
-                                levels={kk: fmt(vv) for kk, vv in lv.items()}, status=status, vb=(vbucket(edges, rsd.rv20) if edges else None)))
+                                levels={kk: fmt(vv) for kk, vv in lv.items()}, status=status, vb=(vbucket(edges, rsd.rv20) if edges else None),
+                                edge=edge_at(df, sd, "rise"), edge_now=edge_at(df, n - 1, "rise")))
 
         # ---- falls: the rules that passed the test (the table), and all six rules (shown only when asked for, marked as not passed)
         fres = lambda k: frules.get(k, {}).get("results", {}).get("all", {}).get("fall", {})
@@ -358,6 +387,7 @@ def main():
                              typ=fall_dates(best, mk, sd_date),
                              est=ef, level=fmt(lvl), deadline=XC.trading_days_after(mk, sd_date, HF.M2).isoformat(),
                              since=fmt(r_now.c / rsd.c - 1), min_since=(fmt(float(after.min())) if len(after) else None), status=status,
+                             edge=edge_at(df, sd, "fall"), edge_now=edge_at(df, n - 1, "fall"),
                              vb=(vbucket(edges, rsd.rv20) if edges else None)))
 
         # ---- how many of each setup's and each fall rule's conditions the latest close meets (for the "k conditions met" filter)
@@ -481,6 +511,9 @@ def main():
                checked=evaluated, held=len(pos),
                up=sorted(rows_up, key=lambda r: -(srate(r["best"]) or 0)), fall=rows_fall, fall_all=rows_fall_all, stocks=held, not_covered=sorted(not_covered, key=lambda x: x["name"]), mismatch=mism,
                fall_passed=passed, live_up=live_up, live_fall=live_fall, notes=notes, tv_columns=tv_cols,
+               edge=(dict(built=EDGE.get("built"), cut=EDGE.get("cut"), rise={k: EDGE["rise"][k] for k in ("auc", "auc_vol_only", "brier", "brier_vol_only", "base_check", "top")},
+                          fall={k: EDGE["fall"][k] for k in ("auc", "auc_vol_only", "brier", "brier_vol_only", "base_check", "top")},
+                          strong_rise=EDGE.get("strong_rise"), strong_fall=EDGE.get("strong_fall"), n_check=EDGE.get("n_check")) if EDGE else None),
                calendar={mk: XC.upcoming(mk, last_bar[mk].date(), 140) for mk in last_bar})
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     json.dump(out, open(a.out, "w"), separators=(",", ":"))
