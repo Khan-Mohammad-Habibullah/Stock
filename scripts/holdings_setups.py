@@ -394,7 +394,15 @@ def main():
             ld = one.date.iloc[0].date()
             for x, h in zip(f, FC.H):
                 x["date"] = XC.trading_days_after(mk, ld, h).isoformat()
-            cfc[s] = dict(last_close=fmt(one.c.iloc[0]), last_date=ld.isoformat(), fc=f)
+            # current status on the latest completed close (Table C's list can be older): does each listed setup still match,
+            # and the highest and lowest close since the setup day (for "reached +20%" and "below invalidation")
+            rs = [c for c in SCUR.get("candidates", []) if c.get("sym") == s]
+            eb = min([c["stock_entry_bar"] for c in rs if c.get("stock_entry_bar")] or [None]) if rs else None
+            last = df.iloc[-1]
+            after = df[df.date > pd.Timestamp(eb)] if eb else df.iloc[0:0]
+            now_s = dict(date=ld.isoformat(), close=fmt(last.c), match={c["setup"]: bool(last.get(c["setup"], False)) for c in rs if c.get("setup") in df},
+                         max_close=(fmt(after.c.max()) if len(after) else None), min_close=(fmt(after.c.min()) if len(after) else None), setup_day=eb)
+            cfc[s] = dict(last_close=fmt(one.c.iloc[0]), last_date=ld.isoformat(), fc=f, now=now_s)
             if mk not in recent:
                 recent[mk] = [d.strftime("%Y-%m-%d") for d in df.date.iloc[-80:]]
         except Exception as e:
