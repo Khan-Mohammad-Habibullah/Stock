@@ -38,10 +38,11 @@ BLOCK = BEGIN + r'''
     <p class="hs-note" id="hsx-up-note">Loading&hellip;</p>
     <p class="hs-note hsx-warn" id="hsx-up-warn" hidden></p>
     <div class="scr-tabs" id="hsx-up-tabs" role="group" aria-label="Market for the holdings setups table"></div>
-    <div class="ctl"><select id="hsx-up-cnt" aria-label="How many of the setup's conditions are met"></select><span class="count" id="hsx-up-shown"></span></div>
+    <div class="ctl"><select id="hsx-up-cnt" aria-label="How many of the setup's conditions are met"></select><select id="hsx-up-str" aria-label="Signal strength" hidden></select><span class="count" id="hsx-up-shown"></span></div>
     <div class="tbl-wrap"><table class="hold scr" id="hsx-up-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="hsx-up-empty" hidden></p>
     <p class="hs-note" id="hsx-up-live"></p>
+    <p class="hs-note" id="hsx-up-edge"></p>
     <p class="hs-note" id="hsx-up-how"></p>
     <p class="hs-note" id="hsx-up-check"></p>
     <div id="hsx-up-cov"></div>
@@ -52,10 +53,11 @@ BLOCK = BEGIN + r'''
     <p class="hs-note" id="hsx-fall-note">Loading&hellip;</p>
     <p class="hs-note hsx-warn" id="hsx-fall-warn" hidden></p>
     <div class="scr-tabs" id="hsx-fall-tabs" role="group" aria-label="Market for the holdings fall table"></div>
-    <div class="ctl"><select id="hsx-fall-cnt" aria-label="How many of the rule's conditions are met"></select><span class="count" id="hsx-fall-shown"></span></div>
+    <div class="ctl"><select id="hsx-fall-cnt" aria-label="How many of the rule's conditions are met"></select><select id="hsx-fall-str" aria-label="Signal strength" hidden></select><span class="count" id="hsx-fall-shown"></span></div>
     <div class="tbl-wrap" id="hsx-fall-wrap"><table class="hold scr" id="hsx-fall-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="hsx-fall-empty" hidden></p>
     <p class="hs-note" id="hsx-fall-live"></p>
+    <p class="hs-note" id="hsx-fall-edge"></p>
     <p class="hs-note" id="hsx-fall-how"></p>
     <p class="hs-note" id="hsx-fall-check"></p>
     <div id="hsx-fall-cov"></div>
@@ -66,7 +68,7 @@ BLOCK = BEGIN + r'''
   document.addEventListener('DOMContentLoaded', function () {
     'use strict';
     const $ = (id) => document.getElementById(id);
-    const HX = { d: null, st: null, su: null, live: new Map(), liveAt: null, up: { k: 'rate', dir: -1, open: null, mkt: 'All', cnt: 'all' }, fall: { k: 'rate', dir: -1, open: null, mkt: 'All', cnt: 'all' } };
+    const HX = { d: null, st: null, su: null, live: new Map(), liveAt: null, up: { k: 'rate', dir: -1, open: null, mkt: 'All', cnt: 'all', str: 'all' }, fall: { k: 'rate', dir: -1, open: null, mkt: 'All', cnt: 'all', str: 'all' } };
     const MKTS = ['All', 'USA', 'Sweden', 'Denmark', 'Germany', 'Finland', 'Norway', 'Canada'];
     const inM = (r, st) => st.mkt === 'All' || r.market === st.mkt;
     const NEW_WARN = 'The stock list is today’s 70 largest companies in each market. A company that fell 60% and kept falling usually dropped out of that list, so it is missing from this test. This makes the deep-fall setups (a, b, c, e) look better than they really were. Most of their cases also come from the 2022 bear market, and the washout setups (a, d) rest on a few market crashes. Expect real results to be lower than the historical success rate shown.';
@@ -202,7 +204,7 @@ BLOCK = BEGIN + r'''
     };
 
     // ---- upside table
-    const upRows = () => (HX.d ? HX.d.up.filter((r) => inM(r, HX.up)).map((r) => Object.assign(r, { _cls: (r.levels.invalid != null && nowPx(r) < r.levels.invalid && r.status !== 'reached') ? 'hsx-below' : '' })) : []);
+    const upRows = () => (HX.d ? HX.d.up.filter((r) => inM(r, HX.up) && (HX.up.str !== 'strong' || (r.edge && r.edge.strong))).map((r) => Object.assign(r, { _cls: (r.levels.invalid != null && nowPx(r) < r.levels.invalid && r.status !== 'reached') ? 'hsx-below' : '' })) : []);
     const upStatus = (r) => {
       const p = nowPx(r);
       if (r.status === 'reached' || (r.target != null && p >= r.target)) return chip('Reached +20%', 'b2', 'A close at or above the target since the setup day.');
@@ -212,7 +214,18 @@ BLOCK = BEGIN + r'''
     const upPaths = (r) => (HX.st && HX.st.up_paths[r.best] ? HX.st.up_paths[r.best].All.all : null);
     const arrange = (cols, order) => { const out = order.map((k) => cols.find((c) => c.k === k)); if (out.some((c) => !c) || out.length !== cols.length) throw new Error('column order does not match the columns'); return out; };
     const FCK = [0, 1, 2, 3, 4, 5].map((m) => 'f' + m);
+    // ---- signal strength from the stronger model (edge_model.py): chance of +20% and of -20%, and the Strong tag where it held up on the check years
+    const edgeTip = (side) => 'From a model fitted on the build years on many well-documented technical factors (momentum, short-term reversal, distance from the 52-week high and low, moving-average trend, volatility and squeeze, volume and on-balance volume, RSI, RSI-2, stochastic, Williams %R, ADX, MACD, TradingView’s ratings, market breadth and relative strength), the setups and fall rules, the market and the stock’s volatility. Chance of a close at least 20% ' + (side === 'rise' ? 'above' : 'below') + ' the setup-day close within 42 trading days, and of the opposite move. “Strong”: the ' + (side === 'rise' ? 'rise' : 'fall') + ' chance minus the opposite chance is in the top quarter of past setup days, and such cases did clearly better on the check years.';
+    const edgeOn = (side) => !!(HX.d && HX.d.edge && HX.d.edge['strong_' + side] && HX.d.edge['strong_' + side].passed);
+    const edgeCol = (side) => ({ k: 'edge', label: 'Signal strength (chance of +20% / −20%)', cls: 'sm', dir: -1, val: (r) => (r.edge ? r.edge.score : null), tip: edgeTip(side),
+      cell: (r) => {
+        const e = r.edge, n = r.edge_now; if (!e) return tdL(['—'], 'sm');
+        const x = tdL(['+20%: ' + pct(e.p_rise) + ' · −20%: ' + pct(e.p_fall) + ' (setup day)', n ? 'now: +20% ' + pct(n.p_rise) + ' · −20% ' + pct(n.p_fall) : ''], 'sm');
+        if (edgeOn(side)) x.insertBefore(el('span', 'hsx-ml', ''), x.firstChild).appendChild(e.strong ? chip('Strong', side === 'rise' ? 'b2' : 'e2', 'In the top quarter of past setup days by the model’s score; on the check years such cases reached the target clearly more often than all setups (see the note under the table).') : el('span', 'hsx-sub', 'Normal'));
+        return x;
+      } });
     const UP_ALL = [
+      edgeCol('rise'),
       { k: 'name', label: 'Stock', val: (r) => r.name, cell: nameTd },
       { k: 'market', label: 'Market', cls: 'sec', val: (r) => r.market, cell: (r) => r.market },
       { k: 'sd', label: 'Setup day', dir: -1, val: (r) => r.setup_day, cell: (r) => tdL([dT(r.setup_day), r.days_since === 0 ? 'latest close' : r.days_since + ' trading day' + (r.days_since === 1 ? '' : 's') + ' ago'], 'sm'), tip: 'The day the setup started (the earliest start within the last 42 trading days). Target, deadline and typical date count from it; the row stays until the deadline.' },
@@ -235,7 +248,7 @@ BLOCK = BEGIN + r'''
       { k: 'inv', label: 'Invalidation level (distance)', cls: 'sm', val: (r) => r.levels.invalid, cell: (r) => (r.levels.invalid == null ? '—' : px(r.levels.invalid, r.cur) + ' (' + sg(nowPx(r) / r.levels.invalid - 1) + ')'), tip: 'The level of the highest-rate setup, set on its first day in the window. Below it the setup no longer holds; the row is flagged at once.' },
       { k: 'st', label: 'Status', val: (r) => r.status, cell: (r) => { const x = el('td'); x.appendChild(upStatus(r)); return x; } },
     ]);
-    const UP_COLS = arrange(UP_ALL, ['name', 'st', 'px', 'tgt', 'since', 'sd', 'typ', 'dl'].concat(FCK, ['market', 'setups', 'rate', 'est', 'inv']));
+    const UP_COLS = arrange(UP_ALL, ['name', 'st', 'edge', 'px', 'tgt', 'since', 'sd', 'typ', 'dl'].concat(FCK, ['market', 'setups', 'rate', 'est', 'inv']));
     const upFoot = (c) => {
       if (c.k === 'name') { const x = el('td', null, 'All stocks, any day'); x.colSpan = 1; return x; }
       if (/^m\d$/.test(c.k) && HX.st) return monthCell(HX.st.base_paths.All, +c.k.slice(1), 'above');
@@ -271,6 +284,7 @@ BLOCK = BEGIN + r'''
     const estCell2 = (e, k) => { if (!e) return tdL(['—'], 'sm'); const t = fstat(k, 'fall'); const x = tdL([pct(e.est), 'range ' + Math.round(e.lo * 100) + '–' + Math.round(e.hi * 100) + '%', t && t.n ? t.n.toLocaleString('en-GB') + ' past cases of ' + fname(k) : ''], 'sm'); if (e.kind !== 'model') x.firstChild.append(' ', chip('rule average', 'n', 'The model did not score better than the rule’s own historical rate on the check years, so that rate is shown.')); return x; };
     const ftgt = (r) => r.setup_close * (1 - 0.20);
     const FALL_ALL = [
+      edgeCol('fall'),
       { k: 'name', label: 'Stock', val: (r) => r.name, cell: nameTd },
       { k: 'market', label: 'Market', cls: 'sec', val: (r) => r.market, cell: (r) => r.market },
       { k: 'sd', label: 'Setup day', dir: -1, val: (r) => r.setup_day, cell: (r) => tdL([dT(r.setup_day), r.days_since === 0 ? 'latest close' : r.days_since + ' trading day' + (r.days_since === 1 ? '' : 's') + ' ago'], 'sm'), tip: 'The day the fall setup started (the earliest start within the last 42 trading days). Target, deadline and typical date count from it; the row stays until the deadline.' },
@@ -286,7 +300,7 @@ BLOCK = BEGIN + r'''
       { k: 'inv', label: 'Invalidation level (distance)', cls: 'sm', val: (r) => r.level, cell: (r) => (r.level == null ? '—' : px(r.level, r.cur) + ' (' + sg(nowPx(r) / r.level - 1) + ')'), tip: 'The highest close of the 10 sessions up to the setup day. A close above it means the setup no longer holds; the row is flagged at once.' },
       { k: 'st', label: 'Status', val: (r) => r.status, cell: (r) => { const x = el('td'); const p = nowPx(r); x.appendChild(r.status === 'fell' ? chip('Fell 20%', 'e2', 'A close at least 20% under the setup-day close within 42 trading days.') : p > r.level ? chip('Above invalidation', 'n', 'The price is above the level where the setup no longer holds.') : r.status === 'still' ? chip('Still matching', 'e1', 'The latest close still meets every condition of at least one listed fall setup.') : chip('No longer matching', 'n', 'The latest close no longer meets every condition; the row stays in the table until its deadline (42 trading days after the setup day).')); return x; } },
     ]);
-    const FALL_COLS = arrange(FALL_ALL, ['name', 'st', 'px', 'tgt', 'since', 'sd', 'typ', 'dl'].concat(FCK, ['market', 'rules', 'rate', 'est', 'inv']));
+    const FALL_COLS = arrange(FALL_ALL, ['name', 'st', 'edge', 'px', 'tgt', 'since', 'sd', 'typ', 'dl'].concat(FCK, ['market', 'rules', 'rate', 'est', 'inv']));
     const fallFoot = (c) => (c.k === 'name' ? el('td', null, 'All stocks, any day') : /^m\d$/.test(c.k) && HX.st ? monthCell(HX.st.base_paths.All, +c.k.slice(1), 'below') : el('td'));
     const fallDetail = (r) => {
       const w = box();
@@ -303,7 +317,7 @@ BLOCK = BEGIN + r'''
       w.appendChild(readings(r));
       return w;
     };
-    const fallRows = () => (HX.d ? (HX.d.fall_all || []).filter((r) => inM(r, HX.fall)).map((r) => Object.assign(r, { _cls: (r.level != null && nowPx(r) > r.level && r.status !== 'fell') ? 'hsx-below' : '' })) : []);
+    const fallRows = () => (HX.d ? (HX.d.fall_all || []).filter((r) => inM(r, HX.fall) && (HX.fall.str !== 'strong' || (r.edge && r.edge.strong))).map((r) => Object.assign(r, { _cls: (r.level != null && nowPx(r) > r.level && r.status !== 'fell') ? 'hsx-below' : '' })) : []);
     const drawFall = table('hsx-fall-t', HX.fall, { cols: () => (HX.fall.cnt === 'all' ? FALL_COLS : nearCols('fall')), rows: () => (HX.fall.cnt === 'all' ? fallRows() : nearRows('fall')),
       detail: (r) => (r._near ? nearDetail('fall')(r) : fallDetail(r)), foot: null, footOn: () => false });
 
@@ -323,6 +337,38 @@ BLOCK = BEGIN + r'''
       MKTS.forEach((m) => { const b = el('button', null, m === 'All' ? 'All markets' : m); b.type = 'button'; b.dataset.m = m; b.addEventListener('click', () => { HX[kind].mkt = m; HX[kind].open = null; paint(); }); box.appendChild(b); });
     }
     tabs('up'); tabs('fall');
+    function strOptions(kind) {
+      const side = kind === 'up' ? 'rise' : 'fall', sel = $('hsx-' + kind + '-str'), st = HX[kind];
+      const on = edgeOn(side) && st.cnt === 'all';
+      sel.hidden = !on;
+      if (!on) { st.str = 'all'; return; }
+      const save = st.str; st.str = 'all';
+      const nAll = (kind === 'up' ? upRows() : fallRows()).length; st.str = 'strong';
+      const nStr = (kind === 'up' ? upRows() : fallRows()).length; st.str = save;
+      sel.replaceChildren(...[['all', 'All signals (' + nAll + ')'], ['strong', 'Strong signals only (' + nStr + ')']].map(([v, t]) => { const o = el('option', null, t); o.value = v; return o; }));
+      sel.value = st.str;
+    }
+    ['up', 'fall'].forEach((kind) => $('hsx-' + kind + '-str').addEventListener('change', (e) => { HX[kind].str = e.target.value; HX[kind].open = null; paint(); }));
+    const FNAME = { mom12_1: 'momentum (12 months, skipping the last)', r126: '6-month return', r63: '3-month return', r21: '1-month return (reversal)', r5: '1-week return (reversal)',
+      from52h: 'distance from the 52-week high', from52l: 'distance from the 52-week low', vs50: 'distance from the 50-day average', vs200: 'distance from the 200-day average',
+      slope50: 'slope of the 50-day average', slope200: 'slope of the 200-day average', above_200x: '50-day above the 200-day average', rv20: '20-day volatility', rv60: '60-day volatility',
+      vratio: 'volatility contraction (20 vs 60 days)', bbw_pct: 'Bollinger-band squeeze', atr: 'daily range (ATR)', vr: 'volume vs its 50-day average', obv20: 'on-balance volume (20 days)',
+      upvol20: 'up-day volume share', rsi: 'RSI 14', rsi2: 'RSI 2', stoch: 'stochastic', willr: 'Williams %R', macdn: 'MACD histogram', adx: 'ADX', di_gap: 'ADX direction (+DI minus −DI)',
+      tv_ma: 'TradingView moving-average rating', tv_osc: 'TradingView oscillator rating', breadth: 'market breadth', mkt_r21: 'market’s 1-month return', mkt_r63: 'market’s 3-month return',
+      rs63: 'relative strength vs the market', gap: 'opening gap', clv: 'close within the day’s range', engulf: 'engulfing candle', lrv20: 'volatility', latr: 'daily range' };
+    function edgeNote(side) {
+      const E = HX.d && HX.d.edge; if (!E) return 'Signal strength: the model has not been fitted yet (it is fitted in the monthly study).';
+      const m = E[side], s = E['strong_' + side], f = (v) => (v == null ? '—' : (v * 100).toFixed(1) + '%');
+      const what = side === 'rise' ? 'a rise of 20%' : 'a fall of 20%', opp = side === 'rise' ? 'a fall of 20%' : 'a rise of 20%';
+      let t = 'Signal strength: a model on many well-documented technical factors (momentum 12-1 months, short-term reversal, distance from the 52-week high and low, moving-average trend, volatility and Bollinger squeeze, volume, on-balance volume and up-volume, RSI, RSI-2, stochastic, Williams %R, ADX, MACD, TradingView’s ratings, market breadth, relative strength and candles), the setups and fall rules, the market and the stock’s volatility, fitted on the build years and judged unchanged on the check years (from ' + dT(E.cut) + '). It ranks stocks for ' + what + ' a little better than volatility alone (AUC ' + m.auc.toFixed(3) + ' against ' + m.auc_vol_only.toFixed(3) + '; 0.5 is guessing). Its strongest inputs: ' + m.top.slice(0, 6).map((x) => FNAME[x.feature] || (x.feature.startsWith('f_') ? (x.feature.startsWith('f_f_') ? 'fall rule ' : 'setup ') + x.feature.replace(/^f_(f_)?/, '') : x.feature.startsWith('m_') ? 'market ' + x.feature.slice(2) : x.feature)).join(', ') + '. ';
+      if (s) {
+        const c = s.check;
+        t += 'On the check years, setup days of this table reached ' + what + ' in ' + f(c.setups.hit) + ' of ' + c.setups.n + ' cases (' + opp + ' in ' + f(c.setups.other) + '); the top quarter by the model (“Strong”) in ' + f(c.strong.hit) + ' of ' + c.strong.n + ' (' + opp + ' in ' + f(c.strong.other) + '). ';
+        t += s.passed ? 'That cleared the bar (at least 1.25 times as often as all setups, and more often than the opposite move), so the Strong tag and the “Strong signals only” filter are used. Much of the gain comes from more volatile stocks, which also fall more: look at both chances.'
+          : 'That did not clear the bar (at least 1.25 times as often as all setups, and more often than the opposite move), so no Strong tag is given in this table; the chances are shown for information.';
+      }
+      return t;
+    }
     $('hsx-up-cnt').addEventListener('change', (e) => { HX.up.cnt = e.target.value; HX.up.open = null; HX.up.k = e.target.value === 'all' ? 'rate' : 'nrate'; HX.up.dir = -1; paint(); });
     $('hsx-fall-cnt').addEventListener('change', (e) => { HX.fall.cnt = e.target.value; HX.fall.open = null; HX.fall.k = e.target.value === 'all' ? 'rate' : 'nrate'; HX.fall.dir = -1; paint(); });
 
@@ -357,7 +403,8 @@ BLOCK = BEGIN + r'''
       const newOnes = d.up.some((r) => r.setups.some((m) => isNew(m.setup)));
       $('hsx-up-warn').hidden = !newOnes; $('hsx-up-warn').textContent = '⚠ Setups a) to g) (marked “new setup”): ' + NEW_WARN + ' The estimated success rates come from the same past cases, and the forecast from the same stock list, so this applies to them too.';
       ['up', 'fall'].forEach((kind) => document.querySelectorAll('#hsx-' + kind + '-tabs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === HX[kind].mkt))));
-      options('up');
+      options('up'); strOptions('up');
+      $('hsx-up-edge').textContent = edgeNote('rise');
       const nu = drawUp();
       const where = (st) => (st.mkt === 'All' ? '' : ' in ' + st.mkt);
       $('hsx-up-t').parentNode.hidden = !nu; $('hsx-up-empty').hidden = !!nu;
@@ -378,7 +425,8 @@ BLOCK = BEGIN + r'''
       $('hsx-fall-warn').hidden = false;
       const passTxt = () => { const R = st && st.fall.rules; const ns = passed.map((k) => fname(k) + ' (' + ((R && R[k] && R[k].results.build.fall.n) || '?') + ' cases in the build years, ' + ((R && R[k] && R[k].results.check.fall.n) || '?') + ' in the check years)').join('; '); return '⚠ Only ' + (passed.length === 1 ? 'one of the ' + tested + ' fall setups' : passed.length + ' of the ' + tested + ' fall setups') + ' passed the test: ' + ns + '. Treat that with care: ' + tested + ' rules were tested against three different outcomes before this single 20% outcome was chosen, so one passing can be luck, and it rests on a small number of cases. The other rules did not pass; their rows are marked “did not pass the test” and are shown for information, not as a signal.'; };
       $('hsx-fall-warn').textContent = passed.length ? passTxt() : '⚠ None of the ' + tested + ' fall setups passed the test, so every row is marked “did not pass the test”. The ' + tested + ' fixed rules were written down before testing and run on every stock and day; to be used a rule had to beat the rate of a 20% fall within two months among days with the same volatility by at least 5 points in both the build years and the check years, with at least 30 cases in each and no single market, year or month holding more than half of its cases. None did, so these patterns were no better than any stock with the same volatility and the rates in this table do not single anything out. The names are shown for information, not as a signal.';
-      options('fall');
+      options('fall'); strOptions('fall');
+      $('hsx-fall-edge').textContent = edgeNote('fall');
       const nf = drawFall();
       $('hsx-fall-wrap').hidden = !nf;
       $('hsx-fall-shown').textContent = nf + (nf === 1 ? ' holding shown' : ' holdings shown');
