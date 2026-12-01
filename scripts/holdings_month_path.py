@@ -197,7 +197,7 @@ def build(S, qty, names, miss, positions):
     today = dt.date.today()
     y, m = today.year, today.month
     nxt = {}
-    for i in range(1, 13):
+    for i in range(0, 13):          # the current month too (its path is cut to the days still to come on the page)
         mm = (m - 1 + i) % 12 + 1
         yy = y + (m - 1 + i) // 12
         past = [p for p in MP if p["month"] == mm]

@@ -2105,7 +2105,6 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const hd = dash.data('holdings'), md = dash.data('monthly');
     if (hd.status !== 'ok' || md.status !== 'ok') return null;
     const rows = hd.data, months = laterMonths();
-    if (!months.length) return null;
     const c = nowYM(), cur = ymKey(c.y, c.m);
     // SEK per unit of the holding's own price (quantity x exchange rate); stays right when the live prices move value_sek
     const unit = (r) => {
@@ -2131,6 +2130,14 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       const date = Object.keys(dates).sort((x, y) => dates[y] - dates[x])[0] || null;
       return { k, date, chg, start, pct: start ? chg / start : 0, n };
     });
+    // the current month: from today's price (live when available) to the predicted price at this month-end
+    let cc = 0, cs = 0, cn = 0; const cd = {};
+    rows.forEach((r) => {
+      const u = unit(r), o = outlookOf(r.sym, cur), b = nowPx(r);
+      if (!(u > 0) || !o || !(o.row.most_likely > 0) || !(b > 0)) return;
+      cc += u * (o.row.most_likely - b); cs += u * b; cn++; cd[o.row.date] = (cd[o.row.date] || 0) + 1;
+    });
+    if (cn) out.unshift({ k: cur, date: Object.keys(cd).sort((x, y) => cd[y] - cd[x])[0] || null, chg: cc, start: cs, pct: cs ? cc / cs : 0, n: cn, current: true });
     return { total, out, count: rows.length };
   }
   // the path inside each month from history (scripts/holdings_month_path.py), fetched once an hour
@@ -2145,8 +2152,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
   const fcDay = (iso) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   function drawOctFc() {
     const box = document.getElementById('mix-oct-fc'); if (!box) return;
-    const mc = MC.m ? fcMonthChanges() : null;
-    const m = mc && mc.out.find((x) => x.k === MC.m);
+    const mc = fcMonthChanges();
+    const curKey = (() => { const c = nowYM(); return ymKey(c.y, c.m); })();
+    const m = mc && mc.out.find((x) => x.k === (MC.m || curKey));
     if (!m) { box.hidden = true; box.replaceChildren(); return; }
     loadMonthPath();
     const item = (lab, big, sub, cls) => { const d = document.createElement('div'); d.className = 'fc-item'; const l = document.createElement('div'); l.className = 'lab'; l.textContent = lab; const b = document.createElement('div'); b.className = 'big' + (cls ? ' ' + cls : ''); b.textContent = big; const u = document.createElement('div'); u.className = 'sub'; u.textContent = sub; d.append(l, b, u); return d; };
@@ -2155,17 +2163,33 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const plural = (k) => { const n = MONTH_NAMES[+k.slice(5, 7) - 1]; return n + (n.endsWith('ch') ? 'es' : 's'); };
     const prevName = (k) => { const y = +k.slice(0, 4), mo = +k.slice(5, 7); return MONTH_NAMES[(mo + 10) % 12] + (mo === 1 ? ' ' + (y - 1) : ''); };
     const grid = document.createElement('div'); grid.className = 'fc-grid';
-    grid.appendChild(item('Predicted change in ' + monthName(m.k), pct1(m.pct), sek(m.chg) + (m.date ? ' · by ' + fcLongDate(m.date) : ''), cls(m.chg)));
+    grid.appendChild(item('Predicted change in ' + monthName(m.k) + (m.current ? ', rest of the month' : ''), pct1(m.pct), sek(m.chg) + (m.date ? (m.current ? ' · from today to ' : ' · by ') + fcLongDate(m.date) : ''), cls(m.chg)));
     const j = MPATH.d, p = j && j.months ? j.months[m.k] : null;
     const notes = [];
+    // the current month: only the trading days still to come, measured from the pattern's level just before today
+    let hi = p && p.hi, lo = p && p.lo, fromTxt = 'since the end of ' + prevName(m.k);
+    if (p && p.enough && m.current) {
+      const t = new Date(), iso = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
+      const i0 = p.dates.findIndex((d) => d >= iso);
+      if (i0 < 0) { hi = lo = null; } else {
+        const b = i0 > 0 ? p.med[i0 - 1] : 0;
+        const rel = p.med.map((v) => (1 + v) / (1 + b) - 1);
+        let ih = i0, il = i0;
+        for (let i = i0; i < rel.length; i++) { if (rel[i] > rel[ih]) ih = i; if (rel[i] < rel[il]) il = i; }
+        hi = { date: p.dates[ih], day: ih + 1, pct: rel[ih] }; lo = { date: p.dates[il], day: il + 1, pct: rel[il] };
+        if (i0 > 0) fromTxt = 'from today';
+      }
+    }
     if (!j) {
       grid.appendChild(item('Highest and lowest point', MPATH.busy || !MPATH.t ? 'Loading…' : 'Not available', MPATH.busy || !MPATH.t ? '' : 'The file with the daily pattern could not be read.', ''));
     } else if (!p || !p.enough) {
       grid.appendChild(item('Highest and lowest point', 'Not enough history', 'Fewer than ' + ((j.rules && j.rules.min_years) || 5) + ' past ' + plural(m.k) + ' with prices for most of your holdings.', ''));
+    } else if (!hi || !lo) {
+      grid.appendChild(item('Highest and lowest point', 'No trading days left', 'There are no trading days left in ' + monthName(m.k) + '.', ''));
     } else {
       const yrs = ' · in past ' + plural(m.k) + ' ' + p.from_ + '–' + p.to + ' (' + p.years + ' years)';
-      grid.appendChild(item('Highest point in ' + monthName(m.k), fcDay(p.hi.date), pct1(p.hi.pct) + ' · ' + sek(p.hi.pct * m.start) + '\nsince the end of ' + prevName(m.k) + ' (trading day ' + p.hi.day + ' of ' + p.n_days + ')' + yrs, cls(p.hi.pct)));
-      grid.appendChild(item('Lowest point in ' + monthName(m.k), fcDay(p.lo.date), pct1(p.lo.pct) + ' · ' + sek(p.lo.pct * m.start) + '\nsince the end of ' + prevName(m.k) + ' (trading day ' + p.lo.day + ' of ' + p.n_days + ')' + yrs, cls(p.lo.pct)));
+      grid.appendChild(item('Highest point in ' + monthName(m.k), fcDay(hi.date), pct1(hi.pct) + ' · ' + sek(hi.pct * m.start) + '\n' + fromTxt + ' (trading day ' + hi.day + ' of ' + p.n_days + ')' + yrs, cls(hi.pct)));
+      grid.appendChild(item('Lowest point in ' + monthName(m.k), fcDay(lo.date), pct1(lo.pct) + ' · ' + sek(lo.pct * m.start) + '\n' + fromTxt + ' (trading day ' + lo.day + ' of ' + p.n_days + ')' + yrs, cls(lo.pct)));
       const ck = j.check;
       if (ck) {
         const h = ck.high, l = ck.low;
@@ -2178,8 +2202,8 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     }
     const note = document.createElement('p'); note.className = 'hs-note';
     const short = m.n < mc.count ? ' ' + m.n + ' of ' + mc.count + ' holdings have a prediction for this month; the rest count as unchanged.' : '';
-    note.textContent = 'Predicted change: only the picked month, from the end of ' + prevName(m.k) + ' to the end of ' + monthName(m.k) + ', from the middle (“most likely”) month-end prices of the month-by-month model, in SEK at today’s exchange rates; the percent is a share of the portfolio’s predicted value at the start of the month.' + short +
-      ' That model has one price per month-end, so the highest and lowest points come from history instead: your current holdings (today’s quantities and weights) run through daily prices in SEK' + (j && j.first_month ? ' since ' + monthName(j.first_month) : '') + ', and for each past ' + MONTH_NAMES[+m.k.slice(5, 7) - 1] + ' the change since the previous month-end, day by day; the dates are where the median of those years is highest and lowest, placed on the trading days of ' + monthName(m.k) + ' (days when the US or the Swedish market is open), and the SEK amount is that percent of the predicted value at the start of the month. ' + notes.join(' ') +
+    note.textContent = (m.current ? 'Predicted change: the rest of ' + monthName(m.k) + ', from today’s prices to the end of the month' : 'Predicted change: only the picked month, from the end of ' + prevName(m.k) + ' to the end of ' + monthName(m.k)) + ', from the middle (“most likely”) month-end prices of the month-by-month model, in SEK at today’s exchange rates; the percent is a share of ' + (m.current ? 'today’s portfolio value.' : 'the portfolio’s predicted value at the start of the month.') + short +
+      ' That model has one price per month-end, so the highest and lowest points come from history instead: your current holdings (today’s quantities and weights) run through daily prices in SEK' + (j && j.first_month ? ' since ' + monthName(j.first_month) : '') + ', and for each past ' + MONTH_NAMES[+m.k.slice(5, 7) - 1] + ' the change since the previous month-end, day by day; the dates are where the median of those years is highest and lowest, placed on the trading days of ' + monthName(m.k) + ' (days when the US or the Swedish market is open)' + (m.current ? ', counting only the days still to come and measured from today' : '') + ', and the SEK amount is that percent of ' + (m.current ? 'today’s value' : 'the predicted value at the start of the month') + '. ' + notes.join(' ') +
       (j && j.missing && j.missing.length ? ' Left out for lack of prices: ' + j.missing.length + ' holding' + (j.missing.length === 1 ? '' : 's') + '.' : '') +
       ' The stocks you own today are partly the ones that did well, so the past gains look larger than they were. Both parts are recomputed when your holdings change. It ignores dividends and trades and is a rough guide, not advice.';
     box.replaceChildren(grid, note); box.hidden = false;
