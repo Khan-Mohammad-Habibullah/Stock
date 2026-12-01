@@ -162,10 +162,12 @@ def study_setups(S, cut, out):
         for name, qt in TIERS:
             G = O[O[name]] if len(O) else O
             byq = G.groupby("q").y.agg(["mean", "size"]) if len(G) else pd.DataFrame(columns=["mean", "size"])
+            byq_all = byq
+            byq = byq[byq["size"] >= 10]          # worst / median quarter only over quarters with at least 10 cases
             c = dict(n=int(len(G)), hit=float(G.y.mean()) if len(G) else None, other=float(G.yo.mean()) if len(G) else None,
                      worst_quarter=float(byq["mean"].min()) if len(byq) else None, median_quarter=float(byq["mean"].median()) if len(byq) else None,
                      quarters_better=int((byq["mean"] > allq.reindex(byq.index) * PASS_RATIO).sum()) if len(byq) else 0, quarters=int(len(byq)),
-                     by_quarter={str(k): dict(hit=float(v["mean"]), n=int(v["size"])) for k, v in byq.iterrows()})
+                     by_quarter={str(k): dict(hit=float(v["mean"]), n=int(v["size"])) for k, v in byq_all.iterrows()})
             res["tiers"][name] = dict(quantile=qt, check=c, passed=bool(c["n"] >= SL.MIN_CASES and c["hit"] is not None and res["check"]["all"]["hit"]
                                                                          and c["hit"] >= PASS_RATIO * res["check"]["all"]["hit"]))
         # calibration of the out-of-sample chances: logit(actual) = a + b * logit(chance)
