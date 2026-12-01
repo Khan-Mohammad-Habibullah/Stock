@@ -975,8 +975,10 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       const n = drawDone();
       $('hsx-dn-wrap').hidden = !n; $('hsx-dn-empty').hidden = !!n;
       $('hsx-dn-shown').textContent = n + (n === 1 ? ' setup shown' : ' setups shown');
-      const next = HX.d ? HX.d.up.concat(HX.d.fall_all || []).map((r) => r.deadline).filter((d) => d >= todayIso()).sort()[0] : null;
-      $('hsx-dn-empty').textContent = all.length ? 'No finished setups match these filters.' : (HX.dd ? 'No finished setups yet.' : 'Not available yet: the list is written by the daily rebuild.') + (next ? ' The next deadline in the tables above is ' + dT(next) + '; rows that no longer match move here at the rebuild after it.' : '');
+      const listed = HX.d ? HX.d.up.concat(HX.d.fall_all || []) : [];
+      const due = listed.filter((r) => !r.carried && r.deadline < todayIso()), next = listed.map((r) => r.deadline).filter((d) => d >= todayIso()).sort()[0];
+      $('hsx-dn-empty').textContent = all.length ? 'No finished setups match these filters.' : (HX.dd ? 'No finished setups yet.' : 'Not available yet: the list is written by the daily rebuild.') +
+        (due.length ? ' ' + due.length + (due.length === 1 ? ' row' : ' rows') + ' in the tables above passed ' + (due.length === 1 ? 'its' : 'their') + ' deadline (' + Array.from(new Set(due.map((r) => dT(r.deadline, false)))).join(', ') + '); they move here at the next morning rebuild (about 06:20 Stockholm time) unless they still match.' : next ? ' The next deadline in the tables above is ' + dT(next) + '; rows that no longer match move here at the rebuild after it.' : '');
     }
     $('hsx-dn-from').addEventListener('change', (e) => { HX.dn.from = e.target.value; HX.dn.open = null; paint(); });
     $('hsx-dn-res').addEventListener('change', (e) => { HX.dn.res = e.target.value; HX.dn.open = null; paint(); });
