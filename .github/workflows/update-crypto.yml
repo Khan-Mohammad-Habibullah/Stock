@@ -39,5 +39,9 @@ jobs:
             echo "No data changes, nothing to commit."
           else
             git commit -m "Update crypto data ($(cat data/crypto_extracted.txt))"
-            git push
+            for i in 1 2 3 4 5; do
+              git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0
+              sleep 10
+            done
+            exit 1
           fi
