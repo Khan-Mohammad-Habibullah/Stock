@@ -118,8 +118,11 @@ def main():
         de, cs = EM.prepare(df, market_of[s])
         e_cs.append(cs)
         e_parts.append(de[de.date >= SL.STUDY_FROM].iloc[::EM.STEP][[c for c in ECOLS if c in de]].copy())
-        anyset = de[[k for k in SL.ORDER + HF.FALL_ORDER if k in de]].fillna(False).any(axis=1)
-        e_setup.append(de[(de.date >= SL.STUDY_FROM) & anyset][[c for c in ECOLS if c in de]].copy())     # every setup day, for the setup-day models
+        ks_ = [k for k in SL.ORDER + HF.FALL_ORDER if k in de]
+        anyset = de[ks_].fillna(False).any(axis=1)
+        stc = {k + "_st": (de[k].fillna(False).astype(bool) & ~de[k].fillna(False).astype(bool).shift(1, fill_value=False)) for k in ks_}   # the first day of a run
+        de2 = de[[c for c in ECOLS if c in de]].assign(**stc)
+        e_setup.append(de2[(de.date >= SL.STUDY_FROM).values & anyset.values].copy())     # every setup day (models) with the run starts marked (checks)
         F[s] = df[KEEP + SL.ORDER + HF.FALL_ORDER].copy()
     M = pd.concat(e_cs, ignore_index=True).groupby(["market", "date"])[["r21", "r63"]].median()
     ED = EM.add_market(pd.concat(e_parts, ignore_index=True), M)
@@ -136,7 +139,6 @@ def main():
     for sd_ in ("rise", "fall"):
         print("edge model %s: AUC %.3f (volatility only %.3f), Brier %.4f (%.4f); top inputs %s" % (sd_, edge[sd_]["auc"], edge[sd_]["auc_vol_only"], edge[sd_]["brier"], edge[sd_]["brier_vol_only"],
               ", ".join("%s %+.2f" % (t["feature"], t["weight"]) for t in edge[sd_]["top"][:8])))
-        print("  strong %s: %s" % (sd_, json.dumps(edge["strong_" + sd_])))
     del ED
     FA = pd.concat(fc_parts, ignore_index=True)
     fcast = FC.fit_and_check(FA, HF.FALL_ORDER, pd.Timestamp(SL.SPLIT))

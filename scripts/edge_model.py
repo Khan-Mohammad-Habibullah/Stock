@@ -123,12 +123,16 @@ def study_setups(S, cut, out):
     for side, flags, y, yo in (("rise", SL.ORDER, "y_rise", "y_fall"), ("fall", HF.FALL_ORDER, "y_fall", "y_rise")):
         flags = [k for k in flags if k in S]
         T_ = S[S[flags].fillna(False).any(axis=1)]
-        tr = T_[T_.date < cut - pd.Timedelta(days=65)]
-        te = T_[T_.date >= cut]
-        Rtr = raw(tr)
+        trall = T_[T_.date < cut - pd.Timedelta(days=65)]
+        Rtr = raw(trall)
         mean, std = Rtr.mean(), Rtr.std().replace(0, 1).fillna(1)
-        w = SM.fit_logit(design(Rtr, mean, std), tr[y].values, lam=LAM_SETUP)
-        ptr, pte = SM.predict(design(Rtr, mean, std), w), SM.predict(design(raw(te), mean, std), w)
+        w = SM.fit_logit(design(Rtr, mean, std), trall[y].values, lam=LAM_SETUP)      # fitted on every setup day of the build years
+        # thresholds and checks on the FIRST day of each run (the table's setup day), so a long run is not counted many times
+        stc = [k + "_st" for k in flags if k + "_st" in T_]
+        start = T_[stc].fillna(False).any(axis=1) if stc else pd.Series(True, index=T_.index)
+        tr = T_[start & (T_.date < cut - pd.Timedelta(days=65))]
+        te = T_[start & (T_.date >= cut)]
+        ptr, pte = SM.predict(design(raw(tr), mean, std), w), SM.predict(design(raw(te), mean, std), w)
         g = lambda m, col, fr: float(fr[col].values[m].mean()) if m.any() else None
         res = dict(coef=[float(x) for x in w], mean=[float(x) for x in mean], std=[float(x) for x in std], lam=LAM_SETUP,
                    auc=auc(te[y].values, pte), calibration=SM.groups(pte, te[y].values),
