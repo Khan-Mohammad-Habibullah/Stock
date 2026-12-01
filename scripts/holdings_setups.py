@@ -34,6 +34,7 @@ import setups_model as SM
 
 STO = zoneinfo.ZoneInfo("Europe/Stockholm")
 OUT, LOG, STUDY, HSTUDY, PORT = "data/holdings_setups.json", "data/holdings_log.json", "data/setups_study.json", "data/holdings_study.json", "data/portfolio.json"
+SETUPS_CUR, CFC_OUT = "data/setups.json", "data/setups_forecast.json"   # Table C's candidates (read only) and their forecast (written)
 SCHEMA = 3
 TV_COLS = ["name", "description", "type", "exchange", "country", "currency", "close", "open", "high", "low", "volume", "RSI", "MACD.macd", "MACD.signal",
            "ATR", "SMA50", "SMA200", "price_52_week_high", "average_volume_60d_calc", "market_cap_basic", "earnings_release_next_date"]
@@ -133,6 +134,7 @@ def main():
     ap.add_argument("--out", default=OUT)
     ap.add_argument("--log", default=LOG)
     ap.add_argument("--hstudy", default=HSTUDY)
+    ap.add_argument("--cfc", default=CFC_OUT, help="forecasts for the current candidates of Table C (Strategy tab)")
     a = ap.parse_args()
     now = datetime.datetime.fromisoformat(a.now) if a.now else datetime.datetime.now(datetime.timezone.utc)
     local = now.astimezone(STO)
@@ -192,7 +194,13 @@ def main():
         ex = s.split(":")[0]
         if t and HF.MKT_OF_EXCHANGE.get(ex):
             covered.setdefault(s, dict(sym=s, name=t.get("description") or s, market=HF.MKT_OF_EXCHANGE[ex], tv=t, log_only=True))
-    need = sorted({c["market"] for c in covered.values()})
+    # the current candidates of Table C on the Strategy tab: their markets' stock lists are fetched too, so they get the same forecast as the holdings
+    try:
+        SCUR = json.load(open(SETUPS_CUR))
+        cand = {c["sym"]: c["market"] for c in SCUR.get("candidates", []) if c.get("market") in {m["k"] for m in SD.MARKETS}}
+    except Exception:
+        SCUR, cand = {}, {}
+    need = sorted({c["market"] for c in covered.values()} | set(cand.values()))
 
     # ---- daily bars: the stock list of each needed market (for the market washout) and every covered holding
     if rawb is None:
@@ -362,6 +370,40 @@ def main():
                 x["date"] = XC.trading_days_after(mk, ld, h).isoformat()
         held.append(dict(sym=s, name=c["name"], market=mk, cur=t.get("currency"), last_close=fmt(r_now.c), last_date=r_now.date.strftime("%Y-%m-%d"), fc=fc,
                          near_up=near(SL.ORDER, SL.SETUPS, SDLY.cond_value), near_fall=near(HF.FALL_ORDER, HF.FALL_RULES, fall_value)))
+
+    # ---- forecasts for Table C's current candidates (same model and inputs as the holdings' forecast columns), written to their own file
+    fcm_c = (hstudy or {}).get("forecast")
+    cfc, cmiss, recent = {}, [], {}
+    for s, mk in sorted(cand.items()):
+        if not fcm_c:
+            break
+        try:
+            df = frames.get(s)
+            if df is None:
+                if s not in Fu:
+                    cmiss.append(s)
+                    continue
+                df = SL.apply_rules(Fu[s].copy())
+                for col in ("macdh", "h"):
+                    df[col + "_1"] = df[col].shift(1)
+                df = HF.apply_fall_rules(df)
+                df = FC.add_inputs(df)
+            one = df.iloc[[-1]].copy()
+            one["market"] = mk
+            f = FC.forecast(fcm_c, one, HF.FALL_ORDER)
+            ld = one.date.iloc[0].date()
+            for x, h in zip(f, FC.H):
+                x["date"] = XC.trading_days_after(mk, ld, h).isoformat()
+            cfc[s] = dict(last_close=fmt(one.c.iloc[0]), last_date=ld.isoformat(), fc=f)
+            if mk not in recent:
+                recent[mk] = [d.strftime("%Y-%m-%d") for d in df.date.iloc[-80:]]
+        except Exception as e:
+            cmiss.append(s)
+            print("forecast for %s failed: %s" % (s, e))
+    if cand:
+        json.dump(dict(built=now.isoformat(timespec="minutes"), built_local=local.isoformat(timespec="minutes"), setups_built=SCUR.get("built_local"),
+                       cut=(fcm_c or {}).get("cut"), stocks=cfc, missing=cmiss, recent_days=recent), open(a.cfc, "w"), separators=(",", ":"))
+        print("Table C forecasts: %d of %d candidates (missing %s)" % (len(cfc), len(cand), ", ".join(cmiss) or "none"))
 
     # ---- the log (one entry per stock, table and setup day) and the live records
     have = {(e["kind"], e["sym"], e["setup_day"]) for e in LOGD}
