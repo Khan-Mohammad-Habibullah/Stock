@@ -165,14 +165,24 @@ def main():
             for k in SL.ORDER:
                 total = len(SL.SETUPS[k]["conds"])
                 met = int(r[k + "_met"])
-                if met < total and not (total >= 5 and met == total - 1):
+                matching = met == total
+                # a name listed before stays until its deadline (42 trading days after its setup day), even when it no longer matches
+                old = prev_c.get((s, k))
+                eb_old, alive = None, False
+                if old and old.get("complete"):
+                    eb_old = old.get("entry_bar") or df[df.date < pd.Timestamp(old["first_seen"])].date.max().strftime("%Y-%m-%d")   # the setup day (a bar date)
+                    alive = int((df.date > pd.Timestamp(eb_old)).sum()) < SL.HORIZON
+                kept = alive and not matching            # listed, no longer matching, deadline not passed
+                if not matching and not kept and not (total >= 5 and met == total - 1):
                     continue
-                complete = met == total
+                complete = matching or kept              # "complete" = listed in the table (kept names included); "matching" = all conditions met today
                 conds = []
                 for ck, text, _ in SL.SETUPS[k]["conds"]:
                     ok = bool(r["%s_%s" % (k, ck)])
                     conds.append(dict(t=text, ok=ok, v=cond_value(k, ck, r) if True else ""))
                 lv = SL.levels(k, r)
+                if kept:   # keep the levels of the listed case (they describe the setup, not today's reading)
+                    lv = {x: old.get(x) for x in ("breakout", "support", "resistance", "invalid")}
                 # this stock's last earlier signal of the same setup, before the current run of consecutive days
                 flag = df[k].values
                 j = len(flag) - 1
@@ -180,6 +190,9 @@ def main():
                     j -= 1
                 prior = np.where(flag[: j + 1 if complete else len(flag) - 1])[0]
                 last_prev = None
+                if kept:
+                    prior = []
+                    last_prev = old.get("last_prev")
                 if len(prior):
                     q = df.iloc[prior[-1]]
                     pk = SL.peak_info(df.c.values, int(prior[-1]))
@@ -187,19 +200,16 @@ def main():
                     last_prev = dict(date=q.date.strftime("%Y-%m-%d"), price=fmt(q.c), outcome=oc, gain=(round(pk["gain"] * 100, 1) if pk else None))
                 nxt = d.get("earnings_release_next_date")
                 nxt_d = datetime.datetime.fromtimestamp(nxt, datetime.timezone.utc).date().isoformat() if nxt and nxt > now.timestamp() else None
-                key = (s, k)
-                old = prev_c.get(key)
                 reuse = bool(old and old.get("complete") and complete)
-                if reuse:
-                    eb = old.get("entry_bar") or df[df.date < pd.Timestamp(old["first_seen"])].date.max().strftime("%Y-%m-%d")   # the setup day (a bar date)
-                    if int((df.date > pd.Timestamp(eb)).sum()) >= SL.HORIZON:    # the 42 trading days are over: the case is closed, the row goes
-                        expired.append((old, eb)); reuse = False
+                eb = eb_old
+                if reuse and not alive:    # matching again, but the 42 trading days of the old case are over: it closes and a new case starts
+                    expired.append((old, eb)); reuse = False
                 first_seen = old["first_seen"] if reuse else today_s
                 entry_close = old["entry_close"] if reuse else fmt(r.c)
                 entry_bar = eb if reuse else r.date.strftime("%Y-%m-%d")
                 new_c.append(dict(
                     sym=s, name=d["description"] or d["name"], market=mk, size=d["size"], rank=d["rank"], cur=d["currency"], setup=k,
-                    met=met, total=total, complete=complete, bar_date=r.date.strftime("%Y-%m-%d"), close=fmt(r.c),
+                    met=met, total=total, complete=complete, matching=matching, bar_date=r.date.strftime("%Y-%m-%d"), close=fmt(r.c),
                     conds=conds, why="; ".join(c["v"] for c in conds if c["ok"] and c["v"]),
                     missing=[c["t"] for c in conds if not c["ok"]],
                     breakout=fmt(lv["breakout"]), support=fmt(lv["support"]), resistance=fmt(lv["resistance"]), invalid=fmt(lv["invalid"]),
@@ -254,21 +264,22 @@ def main():
         if not oc.get("complete") or (s, k) in now_keys or oc["market"] in carried or s not in F:
             continue
         df = F[s]
-        after = df[df.date > pd.Timestamp(oc.get("entry_bar") or oc["first_seen"])]
-        reason = "conditions no longer met"
-        if len(after):
-            if after.c.max() >= oc["entry_close"] * (1 + SL.RISE):
-                reason = "reached +20%"
-            elif oc.get("invalid") and (after.head(SL.HORIZON).c < oc["invalid"]).any():
-                reason = "setup failed (closed below its invalidation level)"
-            elif len(after) >= SL.HORIZON:
-                reason = "deadline passed"
+        after = df[df.date > pd.Timestamp(oc.get("entry_bar") or oc["first_seen"])].head(SL.HORIZON)
+        # names now stay until their deadline, so a name leaves when its 42 trading days are over (or when its data stops)
+        if len(after) < SL.HORIZON:
+            reason = "no recent prices or left the stock list"
+        elif after.c.max() >= oc["entry_close"] * (1 + SL.RISE):
+            reason = "deadline passed: reached +20%"
+        elif oc.get("invalid") and (after.c < oc["invalid"]).any():
+            reason = "deadline passed: missed +20% (closed below its invalidation level on the way)"
+        else:
+            reason = "deadline passed: missed +20%"
         removed.append(dict(sym=s, name=oc["name"], market=oc["market"], setup=k, removed_on=today_s, seq=seq, reason=reason,
                             first_seen=oc["first_seen"], entry_close=oc["entry_close"], cur=oc["cur"], last_close=fmt(df.c.iloc[-1])))
     for oc, eb in expired:   # still matching, but the 42 trading days of the old case are over: it leaves with its outcome and the stock re-enters as a new case
         df = F[oc["sym"]]
         after = df[df.date > pd.Timestamp(eb)].head(SL.HORIZON)
-        reason = "reached +20%" if len(after) and after.c.max() >= oc["entry_close"] * (1 + SL.RISE) else "deadline passed"
+        reason = "deadline passed: reached +20%" if len(after) and after.c.max() >= oc["entry_close"] * (1 + SL.RISE) else "deadline passed: missed +20%"
         removed.append(dict(sym=oc["sym"], name=oc["name"], market=oc["market"], setup=oc["setup"], removed_on=today_s, seq=seq, reason=reason,
                             first_seen=oc["first_seen"], entry_close=oc["entry_close"], cur=oc["cur"], last_close=fmt(df.c.iloc[-1])))
     # ---- the log of every complete candidate and what became of it

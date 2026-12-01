@@ -295,7 +295,7 @@ def main():
         dates = df.date.dt.strftime("%Y-%m-%d").values
 
         # ---- upside: the twelve setups
-        W = runs_in_window(df, SL.ORDER)
+        W = runs_in_window(df, SL.ORDER, W=SL.HORIZON)     # listed until the deadline: any setup that started within the last 42 trading days
         if any(w["starts_in"] for w in W.values()):
             sd = min(st for w in W.values() for st in w["starts_in"])
             rsd = df.iloc[sd]
@@ -327,7 +327,7 @@ def main():
         # typical dates: the quartiles of the trading days past cases of the rule took to fall 20%, counted from this setup day
         fall_dates = lambda k, mk_, d0: ([XC.trading_days_after(mk_, d0, max(1, int(round(q)))).isoformat() for q in dq_] if (dq_ := frules.get(k, {}).get("days_q")) else None)
         for allowed, sink in ((passed, rows_fall), (HF.FALL_ORDER if frules else [], rows_fall_all)):
-            Wf = runs_in_window(df, allowed) if allowed else {}
+            Wf = runs_in_window(df, allowed, W=HF.M2) if allowed else {}     # listed until the deadline (42 trading days)
             if not any(w["starts_in"] for w in Wf.values()):
                 continue
             sd = min(st for w in Wf.values() for st in w["starts_in"])
@@ -461,7 +461,7 @@ def main():
         if prev and prev.get("built_local", "")[:10] != local.date().isoformat() and mk in last_bar and (prev.get("last_bar") or {}).get(mk) == last_bar[mk].strftime("%Y-%m-%d"):
             notes.append("%s: no new daily candle since the last rebuild (market closed)" % mk)
     out = dict(schema=SCHEMA, built=now.isoformat(timespec="minutes"), built_local=local.isoformat(timespec="minutes"), test=bool(a.dump),
-               last_bar={mk: d.strftime("%Y-%m-%d") for mk, d in last_bar.items()}, window=HF.WINDOW,
+               last_bar={mk: d.strftime("%Y-%m-%d") for mk, d in last_bar.items()}, window=SL.HORIZON, window_fall=HF.M2,
                checked=evaluated, held=len(pos),
                up=sorted(rows_up, key=lambda r: -(srate(r["best"]) or 0)), fall=rows_fall, fall_all=rows_fall_all, stocks=held, not_covered=sorted(not_covered, key=lambda x: x["name"]), mismatch=mism,
                fall_passed=passed, live_up=live_up, live_fall=live_fall, notes=notes, tv_columns=tv_cols,
