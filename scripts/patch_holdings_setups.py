@@ -204,7 +204,7 @@ BLOCK = BEGIN + r'''
     };
 
     // ---- upside table
-    const upRows = () => (HX.d ? HX.d.up.filter((r) => inM(r, HX.up) && (HX.up.str !== 'strong' || (r.edge && r.edge.strong))).map((r) => Object.assign(r, { _cls: (r.levels.invalid != null && nowPx(r) < r.levels.invalid && r.status !== 'reached') ? 'hsx-below' : '' })) : []);
+    const upRows = () => (HX.d ? HX.d.up.filter((r) => inM(r, HX.up) && (HX.up.str === 'all' || (r.edge && (HX.up.str === 'strong' ? !!r.edge.tag : r.edge.tag === 'very_strong')))).map((r) => Object.assign(r, { _cls: (r.levels.invalid != null && nowPx(r) < r.levels.invalid && r.status !== 'reached') ? 'hsx-below' : '' })) : []);
     const upStatus = (r) => {
       const p = nowPx(r);
       if (r.status === 'reached' || (r.target != null && p >= r.target)) return chip('Reached +20%', 'b2', 'A close at or above the target since the setup day.');
@@ -215,13 +215,20 @@ BLOCK = BEGIN + r'''
     const arrange = (cols, order) => { const out = order.map((k) => cols.find((c) => c.k === k)); if (out.some((c) => !c) || out.length !== cols.length) throw new Error('column order does not match the columns'); return out; };
     const FCK = [0, 1, 2, 3, 4, 5].map((m) => 'f' + m);
     // ---- signal strength from the stronger model (edge_model.py): chance of +20% and of -20%, and the Strong tag where it held up on the check years
-    const edgeTip = (side) => 'From a model fitted on the build years on many well-documented technical factors (momentum, short-term reversal, distance from the 52-week high and low, moving-average trend, volatility and squeeze, volume and on-balance volume, RSI, RSI-2, stochastic, Williams %R, ADX, MACD, TradingView’s ratings, market breadth and relative strength), the setups and fall rules, the market and the stock’s volatility. Chance of a close at least 20% ' + (side === 'rise' ? 'above' : 'below') + ' the setup-day close within 42 trading days, and of the opposite move. “Strong”: the ' + (side === 'rise' ? 'rise' : 'fall') + ' chance minus the opposite chance is in the top quarter of past setup days, and such cases did clearly better on the check years.';
-    const edgeOn = (side) => !!(HX.d && HX.d.edge && HX.d.edge['strong_' + side] && HX.d.edge['strong_' + side].passed);
-    const edgeCol = (side) => ({ k: 'edge', label: 'Signal strength (chance of +20% / −20%)', cls: 'sm', dir: -1, val: (r) => (r.edge ? r.edge.score : null), tip: edgeTip(side),
+    const goal = (side) => (side === 'rise' ? '+20%' : '−20%');
+    const edgeTip = (side) => 'Chance that the stock closes at least 20% ' + (side === 'rise' ? 'above' : 'below') + ' the setup-day close within 42 trading days, from a model fitted on past setup days of this table (build years) on many well-documented technical factors (momentum, short-term reversal, distance from the 52-week high and low, moving-average trend, volatility and squeeze, volume and on-balance volume, RSI, RSI-2, stochastic, Williams %R, ADX, MACD, TradingView’s ratings, market breadth and relative strength), the setups and rules, the market and the stock’s volatility. “Very strong”: the top 10% of past setup days by that chance; “Strong”: the top 25%. A tag is used only where such cases reached the goal clearly more often on the check years.';
+    const edgeM = (side) => (HX.d && HX.d.edge ? HX.d.edge['setup_' + side] : null);
+    const edgeOn = (side) => { const m = edgeM(side); return !!(m && Object.values(m.tiers || {}).some((t) => t.passed)); };
+    const TAGS = { very_strong: ['Very strong', 'b2'], strong: ['Strong', 'b1'] };
+    const edgeCol = (side) => ({ k: 'edge', label: 'Signal strength (chance of ' + goal(side) + ')', cls: 'sm', dir: -1, val: (r) => (r.edge ? r.edge.p : null), tip: edgeTip(side),
       cell: (r) => {
-        const e = r.edge, n = r.edge_now; if (!e) return tdL(['—'], 'sm');
-        const x = tdL(['+20%: ' + pct(e.p_rise) + ' · −20%: ' + pct(e.p_fall) + ' (setup day)', n ? 'now: +20% ' + pct(n.p_rise) + ' · −20% ' + pct(n.p_fall) : ''], 'sm');
-        if (edgeOn(side)) x.insertBefore(el('span', 'hsx-ml', ''), x.firstChild).appendChild(e.strong ? chip('Strong', side === 'rise' ? 'b2' : 'e2', 'In the top quarter of past setup days by the model’s score; on the check years such cases reached the target clearly more often than all setups (see the note under the table).') : el('span', 'hsx-sub', 'Normal'));
+        const e = r.edge, n = r.edge_now; if (!e || e.p == null) return tdL(['—'], 'sm');
+        const x = tdL(['Chance of ' + goal(side) + ': ' + pct(e.p) + ' (setup day)', n && n.p != null ? 'now: ' + pct(n.p) : ''], 'sm');
+        if (edgeOn(side)) {
+          const t = TAGS[e.tag], s0 = el('span', 'hsx-ml', '');
+          s0.appendChild(t ? chip(t[0], side === 'rise' ? t[1] : 'e2', t[0] === 'Very strong' ? 'In the top 10% of past setup days by the chance of ' + goal(side) + '.' : 'In the top 25% of past setup days by the chance of ' + goal(side) + '.') : el('span', 'hsx-sub', 'Normal'));
+          x.insertBefore(s0, x.firstChild);
+        }
         return x;
       } });
     const UP_ALL = [
@@ -317,7 +324,7 @@ BLOCK = BEGIN + r'''
       w.appendChild(readings(r));
       return w;
     };
-    const fallRows = () => (HX.d ? (HX.d.fall_all || []).filter((r) => inM(r, HX.fall) && (HX.fall.str !== 'strong' || (r.edge && r.edge.strong))).map((r) => Object.assign(r, { _cls: (r.level != null && nowPx(r) > r.level && r.status !== 'fell') ? 'hsx-below' : '' })) : []);
+    const fallRows = () => (HX.d ? (HX.d.fall_all || []).filter((r) => inM(r, HX.fall) && (HX.fall.str === 'all' || (r.edge && (HX.fall.str === 'strong' ? !!r.edge.tag : r.edge.tag === 'very_strong')))).map((r) => Object.assign(r, { _cls: (r.level != null && nowPx(r) > r.level && r.status !== 'fell') ? 'hsx-below' : '' })) : []);
     const drawFall = table('hsx-fall-t', HX.fall, { cols: () => (HX.fall.cnt === 'all' ? FALL_COLS : nearCols('fall')), rows: () => (HX.fall.cnt === 'all' ? fallRows() : nearRows('fall')),
       detail: (r) => (r._near ? nearDetail('fall')(r) : fallDetail(r)), foot: null, footOn: () => false });
 
@@ -343,9 +350,9 @@ BLOCK = BEGIN + r'''
       sel.hidden = !on;
       if (!on) { st.str = 'all'; return; }
       const save = st.str; st.str = 'all';
-      const nAll = (kind === 'up' ? upRows() : fallRows()).length; st.str = 'strong';
-      const nStr = (kind === 'up' ? upRows() : fallRows()).length; st.str = save;
-      sel.replaceChildren(...[['all', 'All signals (' + nAll + ')'], ['strong', 'Strong signals only (' + nStr + ')']].map(([v, t]) => { const o = el('option', null, t); o.value = v; return o; }));
+      const cnt = (v) => { st.str = v; return (kind === 'up' ? upRows() : fallRows()).length; };
+      const nAll = cnt('all'), nStr = cnt('strong'), nVery = cnt('very'); st.str = save;
+      sel.replaceChildren(...[['all', 'All signals (' + nAll + ')'], ['strong', 'Strong or very strong (' + nStr + ')'], ['very', 'Very strong only (' + nVery + ')']].map(([v, t]) => { const o = el('option', null, t); o.value = v; return o; }));
       sel.value = st.str;
     }
     ['up', 'fall'].forEach((kind) => $('hsx-' + kind + '-str').addEventListener('change', (e) => { HX[kind].str = e.target.value; HX[kind].open = null; paint(); }));
@@ -357,16 +364,14 @@ BLOCK = BEGIN + r'''
       tv_ma: 'TradingView moving-average rating', tv_osc: 'TradingView oscillator rating', breadth: 'market breadth', mkt_r21: 'market’s 1-month return', mkt_r63: 'market’s 3-month return',
       rs63: 'relative strength vs the market', gap: 'opening gap', clv: 'close within the day’s range', engulf: 'engulfing candle', lrv20: 'volatility', latr: 'daily range' };
     function edgeNote(side) {
-      const E = HX.d && HX.d.edge; if (!E) return 'Signal strength: the model has not been fitted yet (it is fitted in the monthly study).';
-      const m = E[side], s = E['strong_' + side], f = (v) => (v == null ? '—' : (v * 100).toFixed(1) + '%');
-      const what = side === 'rise' ? 'a rise of 20%' : 'a fall of 20%', opp = side === 'rise' ? 'a fall of 20%' : 'a rise of 20%';
-      let t = 'Signal strength: a model on many well-documented technical factors (momentum 12-1 months, short-term reversal, distance from the 52-week high and low, moving-average trend, volatility and Bollinger squeeze, volume, on-balance volume and up-volume, RSI, RSI-2, stochastic, Williams %R, ADX, MACD, TradingView’s ratings, market breadth, relative strength and candles), the setups and fall rules, the market and the stock’s volatility, fitted on the build years and judged unchanged on the check years (from ' + dT(E.cut) + '). It ranks stocks for ' + what + ' a little better than volatility alone (AUC ' + m.auc.toFixed(3) + ' against ' + m.auc_vol_only.toFixed(3) + '; 0.5 is guessing). Its strongest inputs: ' + m.top.slice(0, 6).map((x) => FNAME[x.feature] || (x.feature.startsWith('f_') ? (x.feature.startsWith('f_f_') ? 'fall rule ' : 'setup ') + x.feature.replace(/^f_(f_)?/, '') : x.feature.startsWith('m_') ? 'market ' + x.feature.slice(2) : x.feature)).join(', ') + '. ';
-      if (s) {
-        const c = s.check;
-        t += 'On the check years, setup days of this table reached ' + what + ' in ' + f(c.setups.hit) + ' of ' + c.setups.n + ' cases (' + opp + ' in ' + f(c.setups.other) + '); the top quarter by the model (“Strong”) in ' + f(c.strong.hit) + ' of ' + c.strong.n + ' (' + opp + ' in ' + f(c.strong.other) + '). ';
-        t += s.passed ? 'That cleared the bar (at least 1.25 times as often as all setups, and more often than the opposite move), so the Strong tag and the “Strong signals only” filter are used. Much of the gain comes from more volatile stocks, which also fall more: look at both chances.'
-          : 'That did not clear the bar (at least 1.25 times as often as all setups, and more often than the opposite move), so no Strong tag is given in this table; the chances are shown for information.';
-      }
+      const E = HX.d && HX.d.edge, m = edgeM(side);
+      if (!E || !m) return 'Signal strength: the model has not been fitted yet (it is fitted in the monthly study).';
+      const f = (v) => (v == null ? '—' : (v * 100).toFixed(1) + '%'), what = side === 'rise' ? 'rose 20%' : 'fell 20%', opp = side === 'rise' ? 'fell 20%' : 'rose 20%';
+      const T = m.tiers || {}, vs = T.very_strong || {}, st = T.strong || {};
+      let t = 'Signal strength: the chance of ' + goal(side) + ' within 42 trading days, from a model fitted only on this table’s past setup days (build years, before ' + dT(E.cut) + ') on many well-documented technical factors, the setups and rules, the market and the stock’s volatility, and judged unchanged on the check years. Its strongest inputs: ' + m.top.slice(0, 6).map((x) => FNAME[x.feature] || (x.feature.startsWith('f_') ? (x.feature.startsWith('f_f_') ? 'fall rule ' : 'setup ') + x.feature.replace(/^f_(f_)?/, '') : x.feature.startsWith('m_') ? 'market ' + x.feature.slice(2) : x.feature)).join(', ') + '. ';
+      t += 'On the check years, all setup days of this table ' + what + ' within 42 trading days in ' + f(m.check.all.hit) + ' of ' + m.check.all.n.toLocaleString('en-GB') + ' cases; “Strong or very strong” (top 25%) in ' + f(st.check && st.check.hit) + ' of ' + ((st.check && st.check.n) || 0).toLocaleString('en-GB') + '; “Very strong” (top 10%) in ' + f(vs.check && vs.check.hit) + ' of ' + ((vs.check && vs.check.n) || 0).toLocaleString('en-GB') + '. ';
+      t += edgeOn(side) ? 'Tags are given only for tiers that reached the goal at least 1.25 times as often as all setup days. ' : 'No tier cleared the bar (1.25 times as often as all setup days), so no tags are given. ';
+      t += 'Risk: the higher chances come mostly from more volatile stocks, so the tagged cases also ' + opp + ' more often (' + f(st.check && st.check.other) + ' of the strong ones, against ' + f(m.check.all.other) + ' of all setup days)' + (side === 'fall' && st.check && st.check.other > st.check.hit ? ' — for this table even more often than they ' + what + ', so treat a fall tag as “a big move is likely”, not as a reliable call on the direction' : '') + '. The chance shown “now” comes from the model for every day, from the latest close.';
       return t;
     }
     $('hsx-up-cnt').addEventListener('change', (e) => { HX.up.cnt = e.target.value; HX.up.open = null; HX.up.k = e.target.value === 'all' ? 'rate' : 'nrate'; HX.up.dir = -1; paint(); });

@@ -104,7 +104,7 @@ def main():
     F = SS.build_frames(bars, market_of)                 # the existing study's frames: features, market washout, the twelve rules
     FCK = ["sym", "date", "c", "atr", "from52h", "rsi", "vs50", "vs200", "slope50", "vr", "breadth", "r21", "r63", "r126", "sigma", "rv20", "rv60", "tv_ma", "tv_osc"] + \
           ["y%d" % h for h in FC.H] + ["end%d" % h for h in FC.H]
-    fc_parts, tv_last, e_parts, e_cs = [], {}, [], []
+    fc_parts, tv_last, e_parts, e_cs, e_setup = [], {}, [], [], []
     ECOLS = list(dict.fromkeys(["sym", "date", "market", "rv20", "atr", "y_rise", "y_fall"] + [c for c in EM.EF.FEATURES if c not in ("mkt_r21", "mkt_r63", "rs63")] + SL.ORDER + HF.FALL_ORDER))
     for s in list(F):
         df = HF.apply_fall_rules(F[s])
@@ -118,11 +118,19 @@ def main():
         de, cs = EM.prepare(df, market_of[s])
         e_cs.append(cs)
         e_parts.append(de[de.date >= SL.STUDY_FROM].iloc[::EM.STEP][[c for c in ECOLS if c in de]].copy())
+        anyset = de[[k for k in SL.ORDER + HF.FALL_ORDER if k in de]].fillna(False).any(axis=1)
+        e_setup.append(de[(de.date >= SL.STUDY_FROM) & anyset][[c for c in ECOLS if c in de]].copy())     # every setup day, for the setup-day models
         F[s] = df[KEEP + SL.ORDER + HF.FALL_ORDER].copy()
     M = pd.concat(e_cs, ignore_index=True).groupby(["market", "date"])[["r21", "r63"]].median()
     ED = EM.add_market(pd.concat(e_parts, ignore_index=True), M)
     del e_parts, e_cs
     edge = EM.study(ED, SL.SPLIT)
+    edge = EM.study_setups(EM.add_market(pd.concat(e_setup, ignore_index=True), M), SL.SPLIT, edge)
+    del e_setup
+    for sd_ in ("rise", "fall"):
+        m_ = edge["setup_" + sd_]
+        print("setup-day model %s: AUC %.3f; all setup days check %.3f (opposite %.3f, n %d); %s" % (sd_, m_["auc"], m_["check"]["all"]["hit"], m_["check"]["all"]["other"], m_["check"]["all"]["n"],
+              "; ".join("%s: check %.3f (opposite %.3f, n %d), build %.3f, passed %s" % (k, t["check"]["hit"] or 0, t["check"]["other"] or 0, t["check"]["n"], t["build"]["hit"] or 0, t["passed"]) for k, t in m_["tiers"].items())))
     edge["built"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="minutes")
     json.dump(rnd(edge, 6), open(a.edge, "w"), separators=(",", ":"))
     for sd_ in ("rise", "fall"):

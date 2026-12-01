@@ -106,21 +106,56 @@ def study(D, cut):
         out[side] = dict(coef=[float(x) for x in w], auc=auc(yte, pte), auc_vol_only=auc(yte, pv), brier=SM.brier(pte, yte), brier_vol_only=SM.brier(pv, yte),
                          base_check=float(yte.mean()), top=[dict(feature=f, weight=float(x)) for f, x in imp], calibration=SM.groups(pte, yte))
         P[side] = (ptr, pte)
-    # the Strong tag, per table
-    for side, flags, y, yo, other in (("rise", SL.ORDER, "y_rise", "y_fall", "fall"), ("fall", HF.FALL_ORDER, "y_fall", "y_rise", "rise")):
-        flags = [k for k in flags if k in D]
-        smtr = tr[flags].fillna(False).any(axis=1).values
-        sm = te[flags].fillna(False).any(axis=1).values
-        s_tr = P[side][0] - P[other][0]
-        s_te = P[side][1] - P[other][1]
-        T = float(np.quantile(s_tr[smtr], TOP)) if smtr.any() else None
-        st_tr = smtr & (s_tr >= T)
-        st = sm & (s_te >= T)
-        g = lambda m, col, frame: float(frame[col].values[m].mean()) if m.any() else None
-        res = dict(threshold=T, build=dict(setups=dict(n=int(smtr.sum()), hit=g(smtr, y, tr), other=g(smtr, yo, tr)), strong=dict(n=int(st_tr.sum()), hit=g(st_tr, y, tr), other=g(st_tr, yo, tr))),
-                   check=dict(setups=dict(n=int(sm.sum()), hit=g(sm, y, te), other=g(sm, yo, te)), strong=dict(n=int(st.sum()), hit=g(st, y, te), other=g(st, yo, te))))
-        c = res["check"]
-        res["passed"] = bool(c["strong"]["n"] >= SL.MIN_CASES and c["setups"]["hit"] and c["strong"]["hit"] is not None
-                             and c["strong"]["hit"] >= PASS_RATIO * c["setups"]["hit"] and c["strong"]["hit"] > (c["strong"]["other"] or 0))
-        out["strong_" + side] = res
     return out
+
+
+TIERS = (("very_strong", 0.90), ("strong", 0.75))   # top 10% and top 25% of the build years' setup days by the setup-day model's chance
+LAM_SETUP = 50.0
+
+
+def study_setups(S, cut, out):
+    """S: EVERY setup day (rise setups or fall rules) from SL.STUDY_FROM with features and outcomes. For each table a model fitted only on that
+    table's setup days (build years) gives the chance of the table's goal on the setup day; the Strong (top 25%) and Very strong (top 10%) tags
+    are its top quarter and top tenth on the build years. A tag is used only if, on the check years, its cases reached the goal at least
+    PASS_RATIO times as often as all setup days of the table."""
+    cut = pd.Timestamp(cut)
+    S = S[S.y_rise.notna() & S.y_fall.notna()]
+    for side, flags, y, yo in (("rise", SL.ORDER, "y_rise", "y_fall"), ("fall", HF.FALL_ORDER, "y_fall", "y_rise")):
+        flags = [k for k in flags if k in S]
+        T_ = S[S[flags].fillna(False).any(axis=1)]
+        tr = T_[T_.date < cut - pd.Timedelta(days=65)]
+        te = T_[T_.date >= cut]
+        Rtr = raw(tr)
+        mean, std = Rtr.mean(), Rtr.std().replace(0, 1).fillna(1)
+        w = SM.fit_logit(design(Rtr, mean, std), tr[y].values, lam=LAM_SETUP)
+        ptr, pte = SM.predict(design(Rtr, mean, std), w), SM.predict(design(raw(te), mean, std), w)
+        g = lambda m, col, fr: float(fr[col].values[m].mean()) if m.any() else None
+        res = dict(coef=[float(x) for x in w], mean=[float(x) for x in mean], std=[float(x) for x in std], lam=LAM_SETUP,
+                   auc=auc(te[y].values, pte), calibration=SM.groups(pte, te[y].values),
+                   build=dict(all=dict(n=int(len(tr)), hit=float(tr[y].mean()), other=float(tr[yo].mean()))),
+                   check=dict(all=dict(n=int(len(te)), hit=float(te[y].mean()), other=float(te[yo].mean()))), tiers={})
+        for name, q in TIERS:
+            T = float(np.quantile(ptr, q))
+            mtr, mte = ptr >= T, pte >= T
+            c = dict(n=int(mte.sum()), hit=g(mte, y, te), other=g(mte, yo, te))
+            res["tiers"][name] = dict(threshold=T, build=dict(n=int(mtr.sum()), hit=g(mtr, y, tr), other=g(mtr, yo, tr)), check=c,
+                                      passed=bool(c["n"] >= SL.MIN_CASES and c["hit"] is not None and c["hit"] >= PASS_RATIO * res["check"]["all"]["hit"]))
+        imp = sorted(zip(columns(), w[1:]), key=lambda t: -abs(t[1]))[:12]
+        res["top"] = [dict(feature=f, weight=float(x)) for f, x in imp]
+        out["setup_" + side] = res
+    return out
+
+
+def score_setup(model, df, side):
+    """Chance of the table's goal from the setup-day model, and the tag ('very_strong', 'strong' or None) where that tier passed."""
+    m = model.get("setup_" + side)
+    if not m:
+        return None, None
+    p = float(SM.predict(design(raw(df), m["mean"], m["std"]), np.array(m["coef"]))[0])
+    tag = None
+    for name, _ in TIERS:
+        t = m["tiers"].get(name) or {}
+        if t.get("passed") and p >= t["threshold"]:
+            tag = name
+            break
+    return p, tag

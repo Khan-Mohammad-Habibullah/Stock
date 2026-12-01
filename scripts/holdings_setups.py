@@ -256,16 +256,17 @@ def main():
             xs.append(pd.DataFrame({"market": uni_mk[s_], "date": f_.date.values, "r21": (lc_ - lc_.shift(21)).values, "r63": (lc_ - lc_.shift(63)).values}))
         M_edge = pd.concat(xs, ignore_index=True).groupby(["market", "date"])[["r21", "r63"]].median()
 
-    def edge_at(df_, i, side):
-        """Chance of a 20% rise and of a 20% fall from row i (edge_model.py), and whether the row earns the table's Strong tag."""
+    def edge_at(df_, i, side, now=False):
+        """The table's goal only (a 20% rise for the rise table, a 20% fall for the fall table): on the setup day the chance from the
+        setup-day model and its tag (Very strong / Strong, only where that tier held up on the check years); for the latest close (now=True)
+        the chance from the all-days model."""
         if not EDGE:
             return None
+        if not now and EDGE.get("setup_" + side):
+            p, tag = EM.score_setup(EDGE, df_.iloc[[i]], side)
+            return dict(p=round(p, 3), tag=tag, strong=bool(tag))
         pr, pf = EM.score(EDGE, df_.iloc[[i]])
-        pr, pf = float(pr[0]), float(pf[0])
-        st = EDGE.get("strong_" + side) or {}
-        sc = pr - pf if side == "rise" else pf - pr
-        return dict(p_rise=round(pr, 3), p_fall=round(pf, 3), score=round(sc, 3),
-                    strong=bool(st.get("passed") and st.get("threshold") is not None and sc >= st["threshold"]))
+        return dict(p=round(float(pr[0] if side == "rise" else pf[0]), 3))
 
     last_bar = {}
     for mk in need:
@@ -359,7 +360,7 @@ def main():
                                 target=fmt(target), typ=([XC.trading_days_after(mk, sd_date, max(1, int(round(q)))).isoformat() for q in dq] if dq else None),
                                 deadline=XC.trading_days_after(mk, sd_date, SL.HORIZON).isoformat(), since=fmt(r_now.c / rsd.c - 1), max_since=fmt(mx),
                                 levels={kk: fmt(vv) for kk, vv in lv.items()}, status=status, vb=(vbucket(edges, rsd.rv20) if edges else None),
-                                edge=edge_at(df, sd, "rise"), edge_now=edge_at(df, n - 1, "rise")))
+                                edge=edge_at(df, sd, "rise"), edge_now=edge_at(df, n - 1, "rise", now=True)))
 
         # ---- falls: the rules that passed the test (the table), and all six rules (shown only when asked for, marked as not passed)
         fres = lambda k: frules.get(k, {}).get("results", {}).get("all", {}).get("fall", {})
@@ -387,7 +388,7 @@ def main():
                              typ=fall_dates(best, mk, sd_date),
                              est=ef, level=fmt(lvl), deadline=XC.trading_days_after(mk, sd_date, HF.M2).isoformat(),
                              since=fmt(r_now.c / rsd.c - 1), min_since=(fmt(float(after.min())) if len(after) else None), status=status,
-                             edge=edge_at(df, sd, "fall"), edge_now=edge_at(df, n - 1, "fall"),
+                             edge=edge_at(df, sd, "fall"), edge_now=edge_at(df, n - 1, "fall", now=True),
                              vb=(vbucket(edges, rsd.rv20) if edges else None)))
 
         # ---- how many of each setup's and each fall rule's conditions the latest close meets (for the "k conditions met" filter)
@@ -513,7 +514,9 @@ def main():
                fall_passed=passed, live_up=live_up, live_fall=live_fall, notes=notes, tv_columns=tv_cols,
                edge=(dict(built=EDGE.get("built"), cut=EDGE.get("cut"), rise={k: EDGE["rise"][k] for k in ("auc", "auc_vol_only", "brier", "brier_vol_only", "base_check", "top")},
                           fall={k: EDGE["fall"][k] for k in ("auc", "auc_vol_only", "brier", "brier_vol_only", "base_check", "top")},
-                          strong_rise=EDGE.get("strong_rise"), strong_fall=EDGE.get("strong_fall"), n_check=EDGE.get("n_check")) if EDGE else None),
+                          strong_rise=EDGE.get("strong_rise"), strong_fall=EDGE.get("strong_fall"), n_check=EDGE.get("n_check"),
+                          setup_rise={k: v for k, v in (EDGE.get("setup_rise") or {}).items() if k not in ("coef", "mean", "std")} or None,
+                          setup_fall={k: v for k, v in (EDGE.get("setup_fall") or {}).items() if k not in ("coef", "mean", "std")} or None) if EDGE else None),
                calendar={mk: XC.upcoming(mk, last_bar[mk].date(), 140) for mk in last_bar})
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     json.dump(out, open(a.out, "w"), separators=(",", ":"))
