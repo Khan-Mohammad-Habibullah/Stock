@@ -132,8 +132,9 @@ def main():
     del e_setup
     for sd_ in ("rise", "fall"):
         m_ = edge["setup_" + sd_]
-        print("setup-day model %s: AUC %.3f; all setup days check %.3f (opposite %.3f, n %d); %s" % (sd_, m_["auc"], m_["check"]["all"]["hit"], m_["check"]["all"]["other"], m_["check"]["all"]["n"],
-              "; ".join("%s: check %.3f (opposite %.3f, n %d), build %.3f, passed %s" % (k, t["check"]["hit"] or 0, t["check"]["other"] or 0, t["check"]["n"], t["build"]["hit"] or 0, t["passed"]) for k, t in m_["tiers"].items())))
+        print("setup-day model %s (walk-forward): AUC %.3f; all setup days check %.3f (opposite %.3f, n %d); %s; calibration %s" % (sd_, m_["auc"] or 0, m_["check"]["all"]["hit"] or 0, m_["check"]["all"]["other"] or 0, m_["check"]["all"]["n"],
+              "; ".join("%s: check %.3f (opposite %.3f, n %d), worst quarter %.3f, median quarter %.3f, passed %s" % (k, t["check"]["hit"] or 0, t["check"]["other"] or 0, t["check"]["n"], t["check"]["worst_quarter"] or 0, t["check"]["median_quarter"] or 0, t["passed"]) for k, t in m_["tiers"].items()),
+              m_.get("calibration")))
     edge["built"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="minutes")
     json.dump(rnd(edge, 6), open(a.edge, "w"), separators=(",", ":"))
     for sd_ in ("rise", "fall"):

@@ -256,6 +256,20 @@ def main():
             xs.append(pd.DataFrame({"market": uni_mk[s_], "date": f_.date.values, "r21": (lc_ - lc_.shift(21)).values, "r63": (lc_ - lc_.shift(63)).values}))
         M_edge = pd.concat(xs, ignore_index=True).groupby(["market", "date"])[["r21", "r63"]].median()
 
+    # live record of the tags (logged within 2 trading days of their setup day, judged at the deadline); a side's tags are suspended when,
+    # after 20 judged cases, they reached the goal less often than all setup days did on the check years
+    LIVE_LAG_T = 2
+    live_tags, suspended = {}, {}
+    for side_ in ("rise", "fall"):
+        es = [e for e in LOGD if e.get("kind") == "tag_" + side_ and e.get("lag", 99) <= LIVE_LAG_T]
+        done = [e for e in es if e.get("status") in ("hit", "missed")]
+        base = (((EDGE or {}).get("setup_" + side_) or {}).get("check") or {}).get("all", {}).get("hit")
+        rate = float(np.mean([e["status"] == "hit" for e in done])) if done else None
+        suspended[side_] = bool(len(done) >= 20 and base is not None and rate < base)
+        live_tags[side_] = dict(logged=len(es), judged=len(done), hits=sum(e["status"] == "hit" for e in done), rate=rate,
+                                avg_p=(float(np.mean([e["p"] for e in done])) if done else None), base=base, suspended=suspended[side_],
+                                by_tag={t: dict(judged=len([e for e in done if e["tag"] == t]), hits=sum(e["status"] == "hit" for e in done if e["tag"] == t)) for t in ("very_strong", "strong")})
+
     def edge_at(df_, i, side, now=False):
         """The table's goal only (a 20% rise for the rise table, a 20% fall for the fall table): on the setup day the chance from the
         setup-day model and its tag (Very strong / Strong, only where that tier held up on the check years); for the latest close (now=True)
@@ -264,6 +278,8 @@ def main():
             return None
         if not now and EDGE.get("setup_" + side):
             p, tag = EM.score_setup(EDGE, df_.iloc[[i]], side)
+            if suspended.get(side):
+                tag = None
             return dict(p=round(p, 3), tag=tag, strong=bool(tag))
         pr, pf = EM.score(EDGE, df_.iloc[[i]])
         return dict(p=round(float(pr[0] if side == "rise" else pf[0]), 3))
@@ -460,8 +476,38 @@ def main():
                        cut=(fcm_c or {}).get("cut"), stocks=cfc, missing=cmiss, recent_days=recent), open(a.cfc, "w"), separators=(",", ":"))
         print("Table C forecasts: %d of %d candidates (missing %s)" % (len(cfc), len(cand), ", ".join(cmiss) or "none"))
 
+    # ---- tagged holdings that move together (60-day daily returns, correlation 0.6 or more) count as one bet: they are shown as linked
+    def link_groups(rows):
+        tagged = [r for r in rows if (r.get("edge") or {}).get("tag") and r["sym"] in frames]
+        if len(tagged) < 2:
+            return
+        R = pd.concat({r["sym"]: frames[r["sym"]].set_index("date").c.astype(float).pct_change().tail(60) for r in tagged}, axis=1)
+        C = R.corr(min_periods=30)
+        par = {r["sym"]: r["sym"] for r in tagged}
+        def root(x):
+            while par[x] != x:
+                par[x] = par[par[x]]
+                x = par[x]
+            return x
+        syms = [r["sym"] for r in tagged]
+        for i_, a_ in enumerate(syms):
+            for b_ in syms[i_ + 1:]:
+                if pd.notna(C.loc[a_, b_]) and C.loc[a_, b_] >= 0.6:
+                    par[root(a_)] = root(b_)
+        name_of = {r["sym"]: r["name"] for r in tagged}
+        for r in tagged:
+            r["edge"]["linked"] = [name_of[x] for x in syms if x != r["sym"] and root(x) == root(r["sym"])]
+    link_groups(rows_up)
+    link_groups(rows_fall_all)
+
     # ---- the log (one entry per stock, table and setup day) and the live records
     have = {(e["kind"], e["sym"], e["setup_day"]) for e in LOGD}
+    for side_, rows_ in (("rise", rows_up), ("fall", rows_fall_all)):
+        for r in rows_:
+            e_ = r.get("edge") or {}
+            if e_.get("tag") and ("tag_" + side_, r["sym"], r["setup_day"]) not in have:
+                LOGD.append(dict(kind="tag_" + side_, sym=r["sym"], name=r["name"], market=r["market"], setup_day=r["setup_day"], tag=e_["tag"], p=e_["p"],
+                                 entry_close=r["setup_close"], first_seen=local.date().isoformat(), status="open"))
     for r in rows_up:
         if ("up", r["sym"], r["setup_day"]) not in have:
             LOGD.append(dict(kind="up", sym=r["sym"], name=r["name"], market=r["market"], setup_day=r["setup_day"], setups=[x["setup"] for x in r["setups"]], best=r["best"],
@@ -479,6 +525,14 @@ def main():
             continue
         df = frames[e["sym"]]
         after = df[df.date > pd.Timestamp(e["setup_day"])].c.values
+        if e["kind"] == "tag_rise" or e["kind"] == "tag_fall":
+            w = after[:SL.HORIZON]
+            hit = len(w) and (w.max() >= e["entry_close"] * 1.2 if e["kind"] == "tag_rise" else w.min() <= e["entry_close"] * 0.8)
+            if hit:
+                e.update(status="hit")
+            elif len(w) >= SL.HORIZON:
+                e.update(status="missed")
+            continue
         if e["kind"] == "up":
             w = after[:SL.HORIZON]
             if len(w) and w.max() >= e["entry_close"] * (1 + SL.RISE):
@@ -511,7 +565,7 @@ def main():
                last_bar={mk: d.strftime("%Y-%m-%d") for mk, d in last_bar.items()}, window=SL.HORIZON, window_fall=HF.M2,
                checked=evaluated, held=len(pos),
                up=sorted(rows_up, key=lambda r: -(srate(r["best"]) or 0)), fall=rows_fall, fall_all=rows_fall_all, stocks=held, not_covered=sorted(not_covered, key=lambda x: x["name"]), mismatch=mism,
-               fall_passed=passed, live_up=live_up, live_fall=live_fall, notes=notes, tv_columns=tv_cols,
+               fall_passed=passed, live_up=live_up, live_fall=live_fall, notes=notes, tv_columns=tv_cols, live_tags=live_tags,
                edge=(dict(built=EDGE.get("built"), cut=EDGE.get("cut"), rise={k: EDGE["rise"][k] for k in ("auc", "auc_vol_only", "brier", "brier_vol_only", "base_check", "top")},
                           fall={k: EDGE["fall"][k] for k in ("auc", "auc_vol_only", "brier", "brier_vol_only", "base_check", "top")},
                           strong_rise=EDGE.get("strong_rise"), strong_fall=EDGE.get("strong_fall"), n_check=EDGE.get("n_check"),

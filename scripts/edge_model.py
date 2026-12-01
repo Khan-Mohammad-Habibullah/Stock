@@ -109,45 +109,92 @@ def study(D, cut):
     return out
 
 
-TIERS = (("very_strong", 0.90), ("strong", 0.75))   # top 10% and top 25% of the build years' setup days by the setup-day model's chance
+TIERS = (("very_strong", 0.90), ("strong", 0.75))   # top 10% and top 25% of past setup days (first day of each run) by the model's chance
 LAM_SETUP = 50.0
 
 
+def _fit(rows, y):
+    R = raw(rows)
+    mean, std = R.mean(), R.std().replace(0, 1).fillna(1)
+    return SM.fit_logit(design(R, mean, std), rows[y].values, lam=LAM_SETUP), mean, std
+
+
+def _pred(rows, w, mean, std):
+    return SM.predict(design(raw(rows), mean, std), w)
+
+
 def study_setups(S, cut, out):
-    """S: EVERY setup day (rise setups or fall rules) from SL.STUDY_FROM with features and outcomes. For each table a model fitted only on that
-    table's setup days (build years) gives the chance of the table's goal on the setup day; the Strong (top 25%) and Very strong (top 10%) tags
-    are its top quarter and top tenth on the build years. A tag is used only if, on the check years, its cases reached the goal at least
-    PASS_RATIO times as often as all setup days of the table."""
+    """S: EVERY setup day (rise setups or fall rules) from SL.STUDY_FROM with features, outcomes and the run starts (<flag>_st).
+    For each table:
+      * walk-forward check: for every quarter from SPLIT, a model fitted only on that table's setup days whose outcome was known before the
+        quarter began, applied to the quarter's run starts (the table's setup days). This is how the monthly refit behaves, and it gives
+        out-of-sample chances for every check quarter;
+      * tiers: Very strong = top 10%, Strong = top 25% of the run starts known at the time (by that model's chance); judged on the check quarters,
+        overall and quarter by quarter; a tier is used only if it reached the goal at least PASS_RATIO times as often as all setup days;
+      * calibration: the out-of-sample chances against what happened (logistic recalibration), so the chance shown matches past outcomes;
+      * the model used from now on is fitted on ALL setup days whose outcome is known (the latest data)."""
     cut = pd.Timestamp(cut)
     S = S[S.y_rise.notna() & S.y_fall.notna()]
     for side, flags, y, yo in (("rise", SL.ORDER, "y_rise", "y_fall"), ("fall", HF.FALL_ORDER, "y_fall", "y_rise")):
         flags = [k for k in flags if k in S]
-        T_ = S[S[flags].fillna(False).any(axis=1)]
-        trall = T_[T_.date < cut - pd.Timedelta(days=65)]
-        Rtr = raw(trall)
-        mean, std = Rtr.mean(), Rtr.std().replace(0, 1).fillna(1)
-        w = SM.fit_logit(design(Rtr, mean, std), trall[y].values, lam=LAM_SETUP)      # fitted on every setup day of the build years
-        # thresholds and checks on the FIRST day of each run (the table's setup day), so a long run is not counted many times
+        T_ = S[S[flags].fillna(False).any(axis=1)].copy()
         stc = [k + "_st" for k in flags if k + "_st" in T_]
-        start = T_[stc].fillna(False).any(axis=1) if stc else pd.Series(True, index=T_.index)
-        tr = T_[start & (T_.date < cut - pd.Timedelta(days=65))]
-        te = T_[start & (T_.date >= cut)]
-        ptr, pte = SM.predict(design(raw(tr), mean, std), w), SM.predict(design(raw(te), mean, std), w)
-        g = lambda m, col, fr: float(fr[col].values[m].mean()) if m.any() else None
-        res = dict(coef=[float(x) for x in w], mean=[float(x) for x in mean], std=[float(x) for x in std], lam=LAM_SETUP,
-                   auc=auc(te[y].values, pte), calibration=SM.groups(pte, te[y].values),
-                   build=dict(all=dict(n=int(len(tr)), hit=float(tr[y].mean()), other=float(tr[yo].mean()))),
-                   check=dict(all=dict(n=int(len(te)), hit=float(te[y].mean()), other=float(te[yo].mean()))), tiers={})
-        for name, q in TIERS:
-            T = float(np.quantile(ptr, q))
-            mtr, mte = ptr >= T, pte >= T
-            c = dict(n=int(mte.sum()), hit=g(mte, y, te), other=g(mte, yo, te))
-            res["tiers"][name] = dict(threshold=T, build=dict(n=int(mtr.sum()), hit=g(mtr, y, tr), other=g(mtr, yo, tr)), check=c,
-                                      passed=bool(c["n"] >= SL.MIN_CASES and c["hit"] is not None and c["hit"] >= PASS_RATIO * res["check"]["all"]["hit"]))
+        T_["start"] = T_[stc].fillna(False).any(axis=1) if stc else True
+        T_["q"] = T_.date.dt.to_period("Q")
+        oos = []
+        for q in sorted(T_[T_.date >= cut].q.unique()):
+            known = q.start_time - pd.Timedelta(days=65)          # outcome (42 trading days) known before the quarter began
+            tr = T_[T_.date < known]
+            if len(tr) < 500:
+                continue
+            w, mu, sd = _fit(tr, y)
+            ptr = _pred(tr[tr.start], w, mu, sd)
+            te = T_[(T_.q == q) & T_.start]
+            if not len(te):
+                continue
+            p = _pred(te, w, mu, sd)
+            oos.append(pd.DataFrame({"q": str(q), "p": p, "y": te[y].values, "yo": te[yo].values,
+                                     "very_strong": p >= np.quantile(ptr, 0.90), "strong": p >= np.quantile(ptr, 0.75)}))
+        O = pd.concat(oos, ignore_index=True) if oos else pd.DataFrame(columns=["q", "p", "y", "yo", "very_strong", "strong"])
+        res = dict(check=dict(all=dict(n=int(len(O)), hit=float(O.y.mean()) if len(O) else None, other=float(O.yo.mean()) if len(O) else None)),
+                   auc=auc(O.y.values.astype(float), O.p.values) if len(O) else None, tiers={}, walk_forward=True, quarters=sorted(O.q.unique().tolist()))
+        allq = O.groupby("q").y.mean() if len(O) else pd.Series(dtype=float)
+        for name, qt in TIERS:
+            G = O[O[name]] if len(O) else O
+            byq = G.groupby("q").y.agg(["mean", "size"]) if len(G) else pd.DataFrame(columns=["mean", "size"])
+            c = dict(n=int(len(G)), hit=float(G.y.mean()) if len(G) else None, other=float(G.yo.mean()) if len(G) else None,
+                     worst_quarter=float(byq["mean"].min()) if len(byq) else None, median_quarter=float(byq["mean"].median()) if len(byq) else None,
+                     quarters_better=int((byq["mean"] > allq.reindex(byq.index) * PASS_RATIO).sum()) if len(byq) else 0, quarters=int(len(byq)),
+                     by_quarter={str(k): dict(hit=float(v["mean"]), n=int(v["size"])) for k, v in byq.iterrows()})
+            res["tiers"][name] = dict(quantile=qt, check=c, passed=bool(c["n"] >= SL.MIN_CASES and c["hit"] is not None and res["check"]["all"]["hit"]
+                                                                         and c["hit"] >= PASS_RATIO * res["check"]["all"]["hit"]))
+        # calibration of the out-of-sample chances: logit(actual) = a + b * logit(chance)
+        if len(O) >= 200:
+            lp = np.log(np.clip(O.p.values, 1e-4, 1 - 1e-4) / (1 - np.clip(O.p.values, 1e-4, 1 - 1e-4)))
+            ab = SM.fit_logit(np.column_stack([np.ones(len(lp)), lp]), O.y.values.astype(float), lam=1e-6)
+            res["calib"] = [float(ab[0]), float(ab[1])]
+            pc = SM.predict(np.column_stack([np.ones(len(lp)), lp]), ab)
+            res["calibration_raw"] = SM.groups(O.p.values, O.y.values.astype(float))
+            res["calibration"] = SM.groups(pc, O.y.values.astype(float))
+        # the model from now on: every setup day with a known outcome; tier thresholds from its chances on all run starts
+        w, mu, sd = _fit(T_, y)
+        pall = _pred(T_[T_.start], w, mu, sd)
+        for name, qt in TIERS:
+            res["tiers"][name]["threshold"] = float(np.quantile(pall, qt))
+        res.update(coef=[float(x) for x in w], mean=[float(x) for x in mu], std=[float(x) for x in sd], lam=LAM_SETUP, n_fit=int(len(T_)),
+                   fit_to=str(T_.date.max().date()), all_starts=dict(n=int(T_.start.sum()), hit=float(T_[T_.start][y].mean())))
         imp = sorted(zip(columns(), w[1:]), key=lambda t: -abs(t[1]))[:12]
         res["top"] = [dict(feature=f, weight=float(x)) for f, x in imp]
         out["setup_" + side] = res
     return out
+
+
+def calibrated(m, p):
+    if not m.get("calib"):
+        return p
+    a, b = m["calib"]
+    lp = np.log(np.clip(p, 1e-4, 1 - 1e-4) / (1 - np.clip(p, 1e-4, 1 - 1e-4)))
+    return float(1 / (1 + np.exp(-(a + b * lp))))
 
 
 def score_setup(model, df, side):
@@ -159,7 +206,7 @@ def score_setup(model, df, side):
     tag = None
     for name, _ in TIERS:
         t = m["tiers"].get(name) or {}
-        if t.get("passed") and p >= t["threshold"]:
+        if t.get("passed") and t.get("threshold") is not None and p >= t["threshold"]:
             tag = name
             break
-    return p, tag
+    return calibrated(m, p), tag
