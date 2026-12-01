@@ -295,9 +295,14 @@ def build(S, qty, names, miss, positions):
                         lo=dict(i=lo, date=days[lo].isoformat(), day=lo + 1, pct=round(float(med[lo]), 5)),
                         end=round(float(med[-1]), 5), n_days=len(days))
         if MC:   # the methods that were most accurate on past months
+            # the day of the high and the day of the low: the pair of methods with the fewest days off on past months (summed)
+            # that gives two DIFFERENT days (the same day for both, e.g. mid-month for each, says nothing)
+            n_d = len(days)
+            pairs = sorted(((a, b) for a in DATE_METHODS for b in DATE_METHODS), key=lambda pr: MC["hi"]["days_off"][pr[0]] + MC["lo"]["days_off"][pr[1]])
+            dm_pair = next(pr for pr in pairs if pick_day(pr[0], med, n_d, True) != pick_day(pr[1], med, n_d, False))
             best = {}
             for x, high in (("hi", True), ("lo", False)):
-                dm, am = MC[x]["date_method"], MC[x]["amt_method"]
+                dm, am = dm_pair[0 if high else 1], MC[x]["amt_method"]
                 i = pick_day(dm, med, len(days), high)
                 v = pick_amt(am, med, int(np.argmax(med) if high else np.argmin(med)), past, MP, sd_now, len(days), high)
                 best[x] = dict(i=i, date=days[i].isoformat(), day=i + 1, pct=(round(float(v), 5) if v is not None else None), date_method=dm, amt_method=am)
