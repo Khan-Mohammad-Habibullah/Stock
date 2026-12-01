@@ -7,6 +7,7 @@ name: Update holdings setup tables
 #     (06:20 Stockholm in summer and in winter); the script skips the run that is too early (before 06:15 local) or that comes
 #     after the day's rebuild; 07:10 UTC is a fallback for a dropped run
 #   * monthly study on the first weekend of the month at 09:00 UTC, after the existing setups study (07:00 UTC)
+#   * after each successful rebuild of Table C's candidates, when the list changed (for Table C's forecast columns)
 #   * on demand (Actions tab -> Update holdings setup tables -> Run workflow; tick "study" to rerun the study too)
 on:
   schedule:
@@ -14,6 +15,10 @@ on:
     - cron: "20 5 * * 2-6"
     - cron: "10 7 * * 2-6"
     - cron: "0 9 * * 6,0"
+  # after each rebuild of Table C's candidates, so their forecast columns cover the new names (only when the candidate list changed)
+  workflow_run:
+    workflows: ["Update setups before 20% rises (daily)"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       study:
@@ -34,17 +39,24 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - name: What to run
         id: mode
         run: |
-          study=no; skip=no
+          study=no; skip=no; force=no
+          if [ "${{ github.event_name }}" = "workflow_run" ]; then
+            if [ "${{ github.event.workflow_run.conclusion }}" != "success" ]; then echo "The candidate rebuild did not succeed; skipping."; skip=yes
+            elif python3 -c "import json,sys; a=json.load(open('data/setups.json')).get('built_local'); b=json.load(open('data/setups_forecast.json')).get('setups_built'); sys.exit(0 if a==b else 1)" 2>/dev/null; then echo "Table C's forecasts are already for this candidate list; skipping."; skip=yes
+            else force=yes; fi
+          fi
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.study }}" = "true" ]; then study=yes; fi
           if [ "${{ github.event.schedule }}" = "0 9 * * 6,0" ]; then
             d=$(date -u +%-d); w=$(date -u +%u)
             if { [ "$w" = 6 ] && [ "$d" -le 7 ]; } || { [ "$w" = 7 ] && [ "$d" = 1 ]; }; then study=yes; else echo "Not the first weekend of the month; skipping."; skip=yes; fi
           fi
           [ -f data/holdings_study.json ] || study=yes
-          echo "study=$study" >> "$GITHUB_OUTPUT"; echo "skip=$skip" >> "$GITHUB_OUTPUT"
+          echo "study=$study" >> "$GITHUB_OUTPUT"; echo "skip=$skip" >> "$GITHUB_OUTPUT"; echo "force=$force" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
         if: steps.mode.outputs.skip == 'no'
         with:
@@ -57,7 +69,7 @@ jobs:
       - name: Daily rebuild of the two tables
         if: steps.mode.outputs.skip == 'no'
         run: |
-          if [ "${{ steps.mode.outputs.study }}" = "yes" ]; then python3 scripts/holdings_setups.py --force; else python3 scripts/holdings_setups.py; fi
+          if [ "${{ steps.mode.outputs.study }}" = "yes" ] || [ "${{ steps.mode.outputs.force }}" = "yes" ]; then python3 scripts/holdings_setups.py --force; else python3 scripts/holdings_setups.py; fi
       - name: Commit and push
         if: steps.mode.outputs.skip == 'no'
         run: |
