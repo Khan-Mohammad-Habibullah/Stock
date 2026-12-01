@@ -258,7 +258,7 @@ def main():
         r.update(hl)
         for k in ["price", "r1m", "r3m", "r12m", "rsi", "macd", "vs20", "vs50", "vs200", "ma_cross", "sma50", "sma200", "ma_state", "ma_ago", "ma_gap", "ma_alert", "ma_alert_ago", "ma_eta", "tch", "tch_ago", "prev_close", "bar_date", "pctb", "bollinger", "alligator", "cpr", "cpr_tc",
                   "cpr_bc", "cpr_r1", "cpr_s1", "cmf", "cmf60", "udv", "udv50", "obv", "adx", "candles", "candles_w", "w_rsi", "vs40w", "off_high", "vol",
-                  "vol_days", "structure", "patterns", "oct_score", "oct_signal", "oct_why"]:
+                  "vol_days", "structure", "patterns", "oct_score", "oct_signal", "oct_why", "lv"]:
             r[k] = T.get(k)
         r["price"] = round(T["price"], 4)
         r["day_chg"] = L.r2((B[-1][4] / B[-2][4] - 1) * 100, 2)  # last close vs the one before (holdings get the live move on the page)
@@ -472,7 +472,8 @@ def main():
         parts = [(v["label"], round(v["share"] * hb[v["fund"]]["value_sek"])) for v in x["via"] if v["fund"] in hb]
         via = sum(a for _, a in parts)
         if direct or via:
-            EXP.append(dict(company=x["company"], direct_sek=direct, via_etf_sek=via, total_sek=direct + via, via="; ".join("%s %s SEK" % (nm, format(a, ",")) for nm, a in parts)))
+            EXP.append(dict(company=x["company"], direct_sek=direct, via_etf_sek=via, total_sek=direct + via, via="; ".join("%s %s SEK" % (nm, format(a, ",")) for nm, a in parts),
+                            direct_syms=[s_ for s_ in x["direct"] if s_ in hb], parts=[[v["fund"], v["share"], v["label"]] for v in x["via"] if v["fund"] in hb]))   # the page recomputes these from live values
 
     for r in H + FR:
         r.pop("_date", None)

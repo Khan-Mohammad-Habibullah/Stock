@@ -573,7 +573,62 @@ def analyse(B):
     R["oct_score"] = sc
     R["oct_signal"] = "Bullish" if sc >= 4 else "Mildly bullish" if sc >= 1.5 else "Neutral" if sc > -1.5 else "Mildly bearish" if sc > -4 else "Bearish"
     R["oct_why"] = "; ".join(why)
+    try:
+        R["lv"] = live_inputs(o_, c, h, l, v, n, jaw, teeth, lips, hh, hl, two, lastSH, lastSL, cd, len(sh), len(sl))
+    except Exception:
+        R["lv"] = None   # short history: the page keeps the rebuild's readings for the parts that need past bars
     return R
+
+
+def live_inputs(o_, c, h, l, v, n, jaw, teeth, lips, hh, hl, two, lastSH, lastSL, cd, nsh, nsl):
+    """The parts of the readings that need past bars, so the page can recompute every reading from TradingView's live values (scripts/
+    patch_live_tv.py). Each pair is [for a new session after the last bar, for the last bar itself (TradingView's bar is the same day)]:
+      bw   Bollinger squeeze cut: the live band width (4 x st.dev / 20-day average) is in the lowest 20% of the last 126 when it is below this
+      al   Alligator jaw, teeth and lips that apply to that bar (they are shifted 8, 5 and 3 bars forward, so they come from earlier bars)
+      uv   up-volume and down-volume of the 19 sessions before that bar (the 20-day up/down volume ratio adds the live session)
+      mf   Chaikin money-flow numerator and volume of those 19 sessions (the 20-day money flow adds the live session)
+      x55  highest high and lowest low of the 55 sessions before that bar (55-day breakout / breakdown)
+      sw   last swing high and low, whether highs and lows are rising (hh, hl) and whether two of each exist (the same bar)
+      sw1  for a new session: the bar 4 sessions before it becomes a swing high / low when it is the highest / lowest of the 5 bars either side,
+           so its high / low when it already is among the stored bars (else null), and how many swing highs / lows exist (up to 2)
+      ob   open, high, low, close of the last 9 bars (candle patterns of the live bar and the two before it)
+      cd   the candle points of the score at the last bar (used when ob is missing)"""
+    def rnd(x):
+        return None if x is None or (isinstance(x, float) and math.isnan(x)) else float("%.6g" % x)
+
+    def bw_cut(last):
+        past = []
+        for k in range(max(20, last - 124), last + 1):
+            mm = sma(c, 20, k)
+            sdv = math.sqrt(sum((c[j] - mm) ** 2 for j in range(k - 19, k + 1)) / 20)
+            past.append(4 * sdv / mm)
+        past.sort()
+        K = int(0.2 * (len(past) + 1)) - 1     # live counts as a squeeze when at most K past widths are at or below it
+        return rnd(past[K]) if 0 <= K < len(past) else None
+
+    def ud(a, b):
+        u = d = 0.0
+        for j in range(a, b + 1):
+            if c[j] > c[j - 1]: u += v[j]
+            elif c[j] < c[j - 1]: d += v[j]
+        return [rnd(u), rnd(d)]
+
+    def mfs(a, b):
+        x = y = 0.0
+        for j in range(a, b + 1):
+            rr = h[j] - l[j]
+            x += (((c[j] - l[j]) - (h[j] - c[j])) / rr if rr > 0 else 0) * v[j]; y += v[j]
+        return [rnd(x), rnd(y)]
+    out = {"bw": [bw_cut(n), bw_cut(n - 1)],
+           "al": [[rnd(jaw[n - 7]), rnd(teeth[n - 4]), rnd(lips[n - 2])], [rnd(jaw[n - 8]), rnd(teeth[n - 5]), rnd(lips[n - 3])]],
+           "uv": [ud(n - 18, n), ud(n - 19, n - 1)], "mf": [mfs(n - 18, n), mfs(n - 19, n - 1)],
+           "x55": [[rnd(max(h[n - 54:n + 1])), rnd(min(l[n - 54:n + 1]))], [rnd(max(h[n - 55:n])), rnd(min(l[n - 55:n]))]],
+           "sw": [rnd(lastSH), rnd(lastSL), bool(hh), bool(hl), bool(two)],
+           "sw1": [rnd(h[n - 4]) if h[n - 4] == max(h[n - 9:n + 1]) else None, rnd(l[n - 4]) if l[n - 4] == min(l[n - 9:n + 1]) else None, min(nsh, 2), min(nsl, 2)],
+           "ob": [[rnd(o_[j]), rnd(h[j]), rnd(l[j]), rnd(c[j])] for j in range(n - 8, n + 1)]}
+    best = next((x for x in cd if x[1] != 0), None) if cd else None
+    out["cd"] = 0.5 * best[1] if best else 0
+    return out
 
 
 # ---------------------------------------------------------------- money flow (stock and sector)

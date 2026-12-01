@@ -488,7 +488,7 @@ BLOCK = BEGIN + r'''
     }
     window.__hsx = HX;
     load();
-    setInterval(refreshLive, 300000);
+    setInterval(refreshLive, 60000);
     setInterval(() => { if (!document.hidden) load(); }, 3600000);
   });
   </script>

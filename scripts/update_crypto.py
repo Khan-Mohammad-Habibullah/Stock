@@ -43,7 +43,8 @@ NAME_OF = {
 COLS = ["name", "description", "close", "change", "Perf.1M", "Perf.3M", "Perf.6M", "Perf.Y",
         "RSI", "RSI[1]", "MACD.macd", "MACD.signal", "SMA20", "SMA50", "SMA200",
         "ADX", "ADX+DI", "ADX-DI", "Volatility.D", "Volatility.M",
-        "24h_vol_cmc", "market_cap_calc", "price_52_week_high", "price_52_week_low", "Recommend.All"]
+        "24h_vol_cmc", "market_cap_calc", "price_52_week_high", "price_52_week_low", "Recommend.All",
+        "MACD.macd[2]", "MACD.signal[2]"]   # MACD two bars back: rising or fading, as on the stock tables (the page recomputes it live)
 
 
 def http_json(url, data=None, headers=None, timeout=20):
@@ -77,6 +78,15 @@ def bucket5(score, cuts=(3.5, 1.0, -1.0, -3.5), labels=None):
     if score > lo:
         return labels[3]
     return labels[4]
+
+
+def macd_label(m, s, m2, s2):
+    """Same four states as the stock tables: above / below the signal line, and the gap widening or narrowing over two bars."""
+    up = m > s
+    if m2 is None or s2 is None:
+        return "Bullish, rising" if up else "Bearish, falling"
+    rising = (m - s) > (float(m2) - float(s2))
+    return ("Bullish, rising" if rising else "Bullish, fading") if up else ("Bearish, improving" if rising else "Bearish, falling")
 
 
 def build_core(raw):
@@ -137,7 +147,7 @@ def build_core(raw):
         coins.append({
             "sym": d["sym"], "ticker": t, "name": name, "cur": "USD",
             "price": close, "day_chg": chg, "r1m": p1m, "r3m": p3m, "r6m": p6m, "r1y": py,
-            "rsi": rsi, "macd": "Bullish, rising" if macd > macds else "Bearish, falling",
+            "rsi": rsi, "macd": macd_label(macd, macds, d.get("MACD.macd[2]"), d.get("MACD.signal[2]")),
             "vs50": (close / sma50 - 1) * 100, "vs200": (close / sma200 - 1) * 100,
             "signal_score": round(sig, 2), "signal": sig_label,
             "flow_raw": flow_raw, "volM": volM,
