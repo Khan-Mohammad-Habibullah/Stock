@@ -3599,13 +3599,27 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const sinceC = (c) => (c.stock_entry_close ? px(c) / c.stock_entry_close - 1 : null);
     const agoC = (c) => { const r = SU.fc && SU.fc.recent_days && SU.fc.recent_days[c.market]; if (!r || !c.stock_entry_bar || !c.bar_date) return null; const n = r.filter((d) => d > c.stock_entry_bar && d <= c.bar_date).length; return r[0] <= c.stock_entry_bar ? n : null; };
     const FC_TIP_C = (m) => 'Forecast for the close about ' + (m + 1) + ' month' + (m ? 's' : '') + ' (' + 21 * (m + 1) + ' trading days) after the latest close: the middle number, its change from the latest close, and a range that held about half of the outcomes when the model was checked. The same model as the forecast columns on the My holdings tab; a statistical estimate from past data, not a promise.';
+    // current status on the latest completed close and the live price (like the holdings rise table)
+    const nowC = (c) => { const h = fcOfC(c); return h && h.now ? h.now : null; };
+    const curStatusC = (c) => {
+      const n = nowC(c), p = px(c), when = n ? ' (close of ' + dTxt(n.date) + ')' : '';
+      const fresh = n && (!c.bar_date || n.date >= c.bar_date);
+      const hi = Math.max(p == null ? -Infinity : p, n && n.max_close != null && n.setup_day === c.stock_entry_bar ? n.max_close : -Infinity);
+      if (c._comp && c.target != null && hi >= c.target) return { r: 0, t: 'Reached +20%', cls: 'b2', tip: 'A close or the live price at or above the target (setup-day close plus 20%) since the setup day.' };
+      if (c._below.length) return { r: 1, t: 'Below invalidation', cls: 'e2', tip: 'The price is under the invalidation level of: ' + c._below.map(setupName).join('; ') + '. The setup no longer holds.' };
+      const m = fresh ? c.ms.filter((x) => n.match[x.setup]) : c.ms.filter((x) => x.complete);
+      if (!c._comp) return m.length ? { r: 2, t: 'Now matching', cls: 'b1', tip: 'It was one condition short when the list was built; on the latest close' + when + ' it meets every condition of: ' + m.map((x) => setupName(x.setup)).join('; ') + '.' } : { r: 4, t: 'One condition short', cls: 'am', tip: 'Still one condition short' + (fresh ? ' on the latest close' + when : '') + '.' };
+      if (m.length) return { r: 2, t: 'Still matching', cls: 'b1', tip: 'The latest close' + (fresh ? when : ' (when the list was built)') + ' still meets every condition of: ' + m.map((x) => setupName(x.setup)).join('; ') + '.' };
+      return { r: 3, t: 'No longer matching', cls: 'n', tip: 'The latest close' + when + ' no longer meets every condition of any listed setup. The row goes at the next rebuild of the list unless the setup returns.' };
+    };
     const suOrderC = (cols) => {
       const add = [
+        { k: 'cst', label: 'Current status', val: (c) => curStatusC(c).r, cell: (c) => { const x = curStatusC(c); return chipTd(x.t, x.cls, x.tip); }, tip: 'Where the stock stands now, like the Status column of “Rise setups in your holdings”: Reached +20% (a close or the live price at the target since the setup day), Below invalidation (the setup no longer holds), Still matching (the latest close meets every condition of at least one listed setup) or No longer matching. Judged on the latest completed close, which can be newer than the list, and the live price.' },
         { k: 'since', label: 'This stock since the setup day', cls: 'num', dir: -1, val: sinceC, cell: (c) => (sinceC(c) == null ? td('—', 'num') : lines([sgn(sinceC(c) * 100), 'from ' + pxTxt(c.stock_entry_close, c.cur)], 'num')), tip: 'Change from the close on the setup day to the latest price.' },
         { k: 'sd', label: 'Setup day', cls: 'sm', dir: -1, val: (c) => c.stock_entry_bar, cell: (c) => { if (!c.stock_entry_bar) return td('—', 'sm'); const n = agoC(c); return lines([dTxt(c.stock_entry_bar), n == null ? '' : n === 0 ? 'latest close' : n + ' trading day' + (n === 1 ? '' : 's') + ' ago'], 'sm'); }, tip: 'The day the stock’s current run of the setup started. The target, the deadline and the typical date count from it.' },
       ].concat([0, 1, 2, 3, 4, 5].map((m) => ({ k: 'f' + m, label: 'Forecast: month ' + (m + 1), cls: 'su-mo', dir: -1, val: (c) => fcChgC(c, m), cell: (c) => fcCellC(c, m), tip: FC_TIP_C(m) })));
       const all = cols.concat(add);
-      const order = ['name', 'st', 'px', 'tgt', 'since', 'sd', 'typ', 'dl', 'f0', 'f1', 'f2', 'f3', 'f4', 'f5', 'market', 'setups', 'rate', 'est', 'inv', 'why', 'live', 'prev', 'brk', 'sup', 'res', 'earn'];
+      const order = ['name', 'st', 'cst', 'px', 'tgt', 'since', 'sd', 'typ', 'dl', 'f0', 'f1', 'f2', 'f3', 'f4', 'f5', 'market', 'setups', 'rate', 'est', 'inv', 'why', 'live', 'prev', 'brk', 'sup', 'res', 'earn'];
       const out = order.map((k) => all.find((c) => c.k === k));
       if (out.some((c) => !c) || out.length !== all.length) { console.error('Table C: column order does not match the columns'); return all; }
       return out;
