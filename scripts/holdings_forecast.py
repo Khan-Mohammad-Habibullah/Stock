@@ -27,6 +27,7 @@ RIDGE = 50.0
 STEP = 5                     # every 5th trading day per stock (neighbouring days share almost the same future)
 MARKETS = ["USA", "Sweden", "Denmark", "Germany", "Finland", "Norway", "Canada"]
 NUM = ["atr", "from52h", "rsi", "vs50", "vs200", "slope50", "lvr", "breadth", "r21", "r63", "r126", "lvol", "vratio"]
+TV_MIN_GAIN = 0.001          # variant C must cut the check loss by 0.1% more than the best of the others
 NUM_TV = ["tv_ma", "tv_osc"]   # TradingView's moving-average and oscillator ratings (tv_rating.py); used only where they make the check better (variant C)
 
 
@@ -152,7 +153,11 @@ def fit_and_check(A, fall_order, cut):
                        side_right_C=float(np.mean(np.sign(tC) == np.sign(yte / ste - bq[1]))),
                        tv_weight=[float(x) for x in wC[1 + len(NUM):1 + len(NUM) + len(NUM_TV)]])
             losses["C"] = lC
-        kind = min(losses, key=losses.get)        # the lowest check-years loss: no signal, B, or B with TradingView's ratings (C)
+        # the lowest check-years loss between no signal and B; TradingView's ratings (C) only if they cut the loss by at least
+        # TV_MIN_GAIN more than that (a tie or a hair's breadth is noise, and then the simpler model is kept)
+        kind = "B" if lB < lb else "none"
+        if "C" in losses and lC < min(lb, lB) * (1 - TV_MIN_GAIN):
+            kind = "C"
         rec.update(kind=kind, use=kind != "none")
         out["h"][str(h)] = rec
     return out
