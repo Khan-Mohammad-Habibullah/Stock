@@ -1,0 +1,54 @@
+name: Make the month forecast for the signal card
+
+# data/month_forecast.json: the signal card's forecast (predicted change in each month, highest and lowest point), made ONCE at the start of
+# each month and kept until the next month starts. Writes ONLY that file.
+#   * after the holdings tables or the month paths are rebuilt (the script does nothing if this month's forecast exists, or waits until
+#     the data includes the previous month's last close)
+#   * on demand (Actions tab -> Make the month forecast for the signal card -> Run workflow; tick "force" to remake this month's forecast)
+on:
+  workflow_run:
+    workflows: ["Update holdings setup tables", "Update month path for the signal card"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Remake this month's forecast now"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: month-forecast
+  cancel-in-progress: false
+
+jobs:
+  make:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy pandas
+      - name: Make the forecast (only once a month)
+        env:
+          FORCE: ${{ inputs.force }}
+        run: python3 scripts/month_forecast.py
+      - name: Commit and push
+        run: |
+          git config user.name "month-forecast-bot"
+          git config user.email "actions@users.noreply.github.com"
+          [ -f data/month_forecast.json ] && git add data/month_forecast.json
+          if git diff --cached --quiet; then echo "Nothing changed."; exit 0; fi
+          git commit -q -m "Month forecast for the signal card ($(date -u +%F))"
+          for i in 1 2 3 4 5; do
+            git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0
+            sleep 10
+          done
+          exit 1

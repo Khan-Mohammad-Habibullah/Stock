@@ -42,6 +42,32 @@ def rnd(x, d=4):
     return x
 
 
+def tv_agreement(tv_last):
+    """How close the recomputed ratings come to TradingView's own (Recommend.MA / .Other / .All) on the latest bar; only stocks whose
+    TradingView close matches the latest bar's close within 0.5% (the same day's candle) are compared."""
+    try:
+        import board_lib as L
+        syms = sorted(tv_last)
+        live = {}
+        for i in range(0, len(syms), 300):
+            j = L.retry(L.scan, {"symbols": {"tickers": syms[i:i + 300]}, "columns": ["close", "Recommend.All", "Recommend.MA", "Recommend.Other"]})
+            for row in j.get("data", []):
+                live[row["s"]] = row["d"]
+        pairs = []
+        for s, (c, ma, osc) in tv_last.items():
+            d = live.get(s)
+            if not d or d[0] is None or not c or abs(d[0] / c - 1) > 0.005 or None in d[1:]:
+                continue
+            pairs.append(((ma + osc) / 2, d[1], ma, d[2], osc, d[3]))
+        import tv_rating as TR
+        out = TR.agreement(pairs)
+        print("TradingView rating agreement:", out)
+        return out
+    except Exception as e:
+        print("TradingView rating agreement failed:", e)
+        return None
+
+
 def paths_block(X, cut):
     out = {"All": dict(all=HF.month_stats(X), build=HF.month_stats(X[X.date < cut]), check=HF.month_stats(X[X.date >= cut]), n=int(len(X)))}
     for mk in MARKETS:
@@ -74,19 +100,21 @@ def main():
     market_of = {d["sym"]: d["market"] for rows in U.values() for d in rows}
     size_of = {d["sym"]: d["size"] for rows in U.values() for d in rows}
     F = SS.build_frames(bars, market_of)                 # the existing study's frames: features, market washout, the twelve rules
-    FCK = ["sym", "date", "c", "atr", "from52h", "rsi", "vs50", "vs200", "slope50", "vr", "breadth", "r21", "r63", "r126", "sigma", "rv20", "rv60"] + \
+    FCK = ["sym", "date", "c", "atr", "from52h", "rsi", "vs50", "vs200", "slope50", "vr", "breadth", "r21", "r63", "r126", "sigma", "rv20", "rv60", "tv_ma", "tv_osc"] + \
           ["y%d" % h for h in FC.H] + ["end%d" % h for h in FC.H]
-    fc_parts = []
+    fc_parts, tv_last = [], {}
     for s in list(F):
         df = HF.apply_fall_rules(F[s])
         df = HF.outcomes(df)
         df = FC.add_inputs(df)
+        tv_last[s] = (float(df.c.iloc[-1]), float(df.tv_ma.iloc[-1]), float(df.tv_osc.iloc[-1]))
         part = df[df.date >= SL.STUDY_FROM].iloc[::FC.STEP][FCK + SL.ORDER + HF.FALL_ORDER].copy()
         part["market"], part["large"] = market_of[s], int(size_of.get(s) == "Large")
         fc_parts.append(part)
         F[s] = df[KEEP + SL.ORDER + HF.FALL_ORDER].copy()
     FA = pd.concat(fc_parts, ignore_index=True)
     fcast = FC.fit_and_check(FA, HF.FALL_ORDER, pd.Timestamp(SL.SPLIT))
+    fcast["tv_agreement"] = tv_agreement(tv_last)
     del fc_parts, FA
     A = SL.run_study(F)                                  # adds the volatility bucket (vb) exactly as the study does
     A["market"] = A.sym.map(market_of)
@@ -172,6 +200,8 @@ def main():
             r["check"]["fall"]["rate"], r["check"]["fall"]["n"], r["check"]["fall"]["matched"], r["all"]["fall"]["rate"], "; ".join(rules[k]["why_not"])))
     print("fall models:", {c: (m["kind"], round(m["brier_model"], 4), round(m["brier_setup"], 4)) for c, m in models.items()})
     for h, m in fcast["h"].items():
+        print("forecast h=%s: chosen %s, loss none %.5f / B %.5f / C (with TradingView ratings) %s, side right C %s, TradingView weights %s" % (
+            h, m["kind"], m["loss_base"], m["loss_B"], ("%.5f" % m["loss_C"]) if "loss_C" in m else "-", ("%.1f%%" % (m["side_right_C"] * 100)) if "side_right_C" in m else "-", m.get("tv_weight")))
         print("forecast h=%s: loss A %.5f / B %.5f vs no-signal %.5f (gain A %+.2f%%, B %+.2f%%), middle-half coverage A %.1f%% B %.1f%% none %.1f%%, side right A %.1f%% B %.1f%%, n %d/%d" % (
             h, m["loss_model"], m["loss_B"], m["loss_base"], m["gain"] * 100, m["gain_B"] * 100, m["cover_model"] * 100, m["cover_B"] * 100, m["cover_base"] * 100, m["side_right"] * 100, m["side_right_B"] * 100, m["n_build"], m["n_check"]))
     print("up paths month 6 median:", {k: up[k]["All"]["all"][5].get("med") for k in SL.ORDER})

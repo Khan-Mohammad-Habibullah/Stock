@@ -185,6 +185,84 @@ def check(MP):
     return out
 
 
+# ---- the most accurate way to place and size the month's highest and lowest point, chosen on past months (out of sample)
+DATE_METHODS = ("pattern", "first", "mid", "last")          # where the median past same-month path peaks / bottoms, or a fixed day
+AMT_METHODS = ("pattern", "same_month", "all_months", "volatility")
+SQ2PI = float(np.sqrt(2 / np.pi))
+
+
+def port_returns(P, w):
+    """Daily change of today's portfolio (today's weights, holdings with a price that day)."""
+    R = P.pct_change()
+    have = R.notna().mul(w, axis=1).sum(axis=1)
+    return (R.fillna(0).mul(w, axis=1).sum(axis=1) / have.replace(0, np.nan)).dropna()
+
+
+def pick_day(method, med, n, high):
+    if method == "pattern":
+        return int(np.argmax(med) if high else np.argmin(med))
+    return {"first": 0, "mid": (n - 1) // 2, "last": n - 1}[method]
+
+
+def pick_amt(method, med, i, prior_same, prior_all, sd, n, high):
+    sgn = 1 if high else -1
+    if method == "pattern":
+        return float(med[i])
+    if method == "same_month":
+        v = [max(q["path"]) if high else min(q["path"]) for q in prior_same]
+        return float(np.median(v)) if v else None
+    if method == "all_months":
+        v = [max(q["path"]) if high else min(q["path"]) for q in prior_all[-36:]]
+        return float(np.median(v)) if v else None
+    return sgn * sd * np.sqrt(n) * SQ2PI if sd else None      # expected highest (lowest) point of a random walk with this volatility
+
+
+def method_check(MP, PR):
+    """Each date method and amount method judged on every month of the last CHECK_YEARS years, using only what was known before it."""
+    if not MP:
+        return None
+    last_year = max(p["year"] for p in MP)
+    E = {("hi", "d", m): [] for m in DATE_METHODS}
+    E.update({("lo", "d", m): [] for m in DATE_METHODS})
+    E.update({(x, "a", m): [] for x in ("hi", "lo") for m in AMT_METHODS})
+    D = {(x, m): [] for x in ("hi", "lo") for m in DATE_METHODS}
+    months = []
+    for j, p in enumerate(MP):
+        if p["year"] <= last_year - CHECK_YEARS:
+            continue
+        prior = [q for q in MP if q["month"] == p["month"] and q["year"] < p["year"]]
+        if len(prior) < MIN_YEARS:
+            continue
+        n = len(p["path"])
+        med, _, _ = pattern(prior, n)
+        start = pd.Timestamp(p["dates"][0])
+        past = PR[PR.index < start].tail(60)
+        sd = float(past.std()) if len(past) >= 40 else None
+        prior_all = MP[:j]
+        months.append(p["ym"])
+        for x, high in (("hi", True), ("lo", False)):
+            act_i = int(np.argmax(p["path"]) if high else np.argmin(p["path"]))
+            act_v = float(p["path"][act_i])
+            for m in DATE_METHODS:
+                i = pick_day(m, med, n, high)
+                E[(x, "d", m)].append(abs((i - act_i) / n))
+                D[(x, m)].append(abs(i - act_i))
+            for m in AMT_METHODS:
+                v = pick_amt(m, med, int(np.argmax(med) if high else np.argmin(med)), prior, prior_all, sd, n, high)
+                E[(x, "a", m)].append(abs(v - act_v) if v is not None else np.nan)
+    if not months:
+        return None
+    out = dict(months=len(months), first=min(months), last=max(months))
+    for x in ("hi", "lo"):
+        de = {m: float(np.mean(E[(x, "d", m)])) for m in DATE_METHODS}
+        ae = {m: float(np.nanmean(E[(x, "a", m)])) for m in AMT_METHODS}
+        bd, ba = min(de, key=de.get), min(ae, key=ae.get)
+        out[x] = dict(date_err=de, date_method=bd, days_off={m: float(np.mean(D[(x, m)])) for m in DATE_METHODS},
+                      within3={m: float(np.mean(np.array(D[(x, m)]) <= 3)) for m in DATE_METHODS},
+                      amt_err=ae, amt_method=ba, pattern_rank=sorted(de, key=de.get).index("pattern") + 1)
+    return out
+
+
 def build(S, qty, names, miss, positions):
     syms = [s for s in S if qty.get(s)]
     P = pd.DataFrame({s: S[s] for s in syms}).sort_index()
@@ -194,6 +272,9 @@ def build(S, qty, names, miss, positions):
     w = w[w > 0]
     P = P[w.index]
     MP = month_paths(P, w)
+    PR = port_returns(P, w)
+    MC = method_check(MP, PR)
+    sd_now = float(PR.tail(60).std()) if len(PR) >= 40 else None
     today = dt.date.today()
     y, m = today.year, today.month
     nxt = {}
@@ -213,11 +294,19 @@ def build(S, qty, names, miss, positions):
                         hi=dict(i=hi, date=days[hi].isoformat(), day=hi + 1, pct=round(float(med[hi]), 5)),
                         lo=dict(i=lo, date=days[lo].isoformat(), day=lo + 1, pct=round(float(med[lo]), 5)),
                         end=round(float(med[-1]), 5), n_days=len(days))
+        if MC:   # the methods that were most accurate on past months
+            best = {}
+            for x, high in (("hi", True), ("lo", False)):
+                dm, am = MC[x]["date_method"], MC[x]["amt_method"]
+                i = pick_day(dm, med, len(days), high)
+                v = pick_amt(am, med, int(np.argmax(med) if high else np.argmin(med)), past, MP, sd_now, len(days), high)
+                best[x] = dict(i=i, date=days[i].isoformat(), day=i + 1, pct=(round(float(v), 5) if v is not None else None), date_method=dm, amt_method=am)
+            nxt[key]["best"] = best
     total = float(w.sum())
     return dict(built=dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes"), data_to=P.index.max().date().isoformat(),
                 holdings=len(positions), used=int(len(w)), value_sek=round(total),
                 missing=[dict(sym=s, name=names.get(s, s), why=miss[s]) for s in sorted(miss)],
-                past_months=len(MP), first_month=(MP[0]["ym"] if MP else None), months=nxt, check=check(MP),
+                past_months=len(MP), first_month=(MP[0]["ym"] if MP else None), months=nxt, check=check(MP), methods=MC, daily_vol=sd_now,
                 rules=dict(min_cover=MIN_COVER, min_years=MIN_YEARS, check_years=CHECK_YEARS, calendars=list(CALS), years=YEARS))
 
 
@@ -249,6 +338,7 @@ def main():
         else:
             print(k, "not enough years", v["years"])
     print("check:", json.dumps(ck))
+    print("methods:", json.dumps(out["methods"]))
 
 
 if __name__ == "__main__":

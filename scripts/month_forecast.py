@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""The month forecast on the signal card ("<month> signal", top of the page), made ONCE at the start of each month and kept unchanged
+until the next month starts -> data/month_forecast.json.
+
+For the current month and the next eleven:
+  * predicted change of the portfolio within the month (percent and SEK, from the previous month-end to this month-end): each holding's middle
+    forecast from the holdings forecast model (scripts/holdings_forecast.py: the stock's volatility, its chart readings, the setups and fall rules,
+    and TradingView's moving-average and oscillator ratings where they made the check better), applied to the holding's value at the base close;
+    holdings the model does not cover (funds, short histories) get the no-signal forecast (their own volatility and the average drift);
+    beyond six months only the average drift is added;
+  * the highest and lowest point within the month (date, percent since the previous month-end, SEK), by the methods that were most accurate on
+    past months (scripts/holdings_month_path.py, "methods").
+Inputs are the files the daily jobs write: data/holdings_setups.json (per-holding forecasts, made from the latest close), data/holdings_study.json
+(the model and its check), data/holdings_month_path.json and data/portfolio.json (quantities). Prices for holdings the model does not cover and
+the exchange rates come from Yahoo.
+
+  python3 scripts/month_forecast.py [--force] [--out data/month_forecast.json]
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import sys
+import zoneinfo
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(__file__))
+import exchange_calendar as XC
+import holdings_forecast as FC
+import holdings_month_path as MPATH
+
+OUT = "data/month_forecast.json"
+HS, HSTUDY, HPATH, PORT = "data/holdings_setups.json", "data/holdings_study.json", "data/holdings_month_path.json", "data/portfolio.json"
+STO = zoneinfo.ZoneInfo("Europe/Stockholm")
+MONTHS = 12
+MKT_OF = {"NASDAQ": "USA", "NYSE": "USA", "AMEX": "USA", "OMXSTO": "Sweden", "OSL": "Norway", "OMXCOP": "Denmark", "OMXHEX": "Finland",
+          "XETR": "Germany", "TSX": "Canada", "TSXV": "Canada", "NGM": "Sweden", "FWB": "Germany", "LSE": "UK", "EURONEXT": "Germany"}
+
+
+def ym(y, m):
+    return "%d-%02d" % (y, m)
+
+
+def add_months(y, m, k):
+    return y + (m - 1 + k) // 12, (m - 1 + k) % 12 + 1
+
+
+def month_end(market, y, m):
+    """The last trading day of the month on the market (Sweden's calendar for markets the calendar does not know)."""
+    mk = market if market in ("USA", "Sweden", "Denmark", "Norway", "Finland", "Germany", "Canada") else "Sweden"
+    d = dt.date(*add_months(y, m, 1), 1) - dt.timedelta(days=1)
+    while not XC.is_open(mk, d):
+        d -= dt.timedelta(days=1)
+    return d, mk
+
+
+def q_at(fc, h):
+    """Middle log change after h trading days, from the forecast at 21..126 days (linear between them, average drift beyond 126)."""
+    hs = [0] + FC.H
+    qs = [0.0] + [x["q"][1] for x in fc]
+    if h <= hs[-1]:
+        return float(np.interp(h, hs, qs))
+    return qs[-1] + (h - hs[-1]) * fc[-1]["base"][1] / hs[-1]
+
+
+def no_signal(sigma, model):
+    """The no-signal forecast at 21..126 days for a stock with this yearly volatility (the build years' typical scaled change)."""
+    out = []
+    for h in FC.H:
+        b = model["h"][str(h)]["base_q"]
+        sc = sigma * np.sqrt(h / 252)
+        out.append(dict(q=[sc * x for x in b], base=[sc * x for x in b], kind="no_signal"))
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--force", action="store_true")
+    ap.add_argument("--out", default=OUT)
+    a = ap.parse_args()
+    now = dt.datetime.now(dt.timezone.utc)
+    local = now.astimezone(STO)
+    y, m = local.year, local.month
+    cur = ym(y, m)
+    forced = a.force or (os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch" and os.environ.get("FORCE") == "true")
+    prev = json.load(open(a.out)) if os.path.exists(a.out) else None
+    if prev and prev.get("month") == cur and not forced:
+        print("the forecast for %s was made on %s; it stays until the next month" % (cur, prev.get("made_local", "?")[:10])); return
+
+    HSd, ST, MP = json.load(open(HS)), json.load(open(HSTUDY)), json.load(open(HPATH))
+    model = ST.get("forecast")
+    if not model:
+        raise SystemExit("no forecast model in %s" % HSTUDY)
+    # the base close must be the previous month's last trading day or later (a run before the month's first rebuild waits)
+    py, pm = add_months(y, m, -1)
+    last_prev, _ = month_end("Sweden", py, pm)
+    base_dates = sorted({s["last_date"] for s in HSd.get("stocks", []) if s.get("last_date")})
+    if not base_dates or base_dates[-1] < last_prev.isoformat():
+        print("the holdings data (latest close %s) is older than the end of last month (%s); waiting for the daily rebuild" % (base_dates[-1] if base_dates else None, last_prev)); return
+    if cur not in MP.get("months", {}):
+        print("the month paths do not include %s yet; waiting for their rebuild" % cur); return
+
+    PF = json.load(open(PORT))
+    pos = {p["sym"]: p for p in PF["positions"] if float(p.get("qty") or 0) > 0}
+    fcs = {s["sym"]: s for s in HSd.get("stocks", []) if s.get("fc")}
+    # prices and exchange rates: Yahoo (the same source as the daily jobs), latest close up to the base date
+    import board_lib as L
+    import setups_data as SD
+    curs = sorted({(p.get("cur") or "SEK") for p in pos.values()} - {"SEK"})
+    fx, fx_date = {"SEK": 1.0}, {}
+    for c in curs:
+        try:
+            B, _, tz = L.retry(SD.fetch_adj, MPATH.FX_T[c], 1)
+            S = MPATH.to_series(B, tz)
+            S = S[S.index <= np.datetime64(base_dates[-1])]
+            fx[c], fx_date[c] = float(S.iloc[-1]), S.index[-1].date().isoformat()
+        except Exception as e:
+            print("exchange rate %s failed: %s" % (c, e))
+    rows, missing = [], []
+    for s, p in pos.items():
+        c = p.get("cur") or "SEK"
+        if c not in fx:
+            missing.append(dict(sym=s, name=p["name"], why="no %s/SEK exchange rate" % c)); continue
+        f = fcs.get(s)
+        if f:
+            price, base_date, fc, src = float(f["last_close"]), f["last_date"], f["fc"], "model"
+            mk = f["market"]
+        else:
+            # not covered by the model (funds, short histories, a price mismatch): the no-signal forecast from its own volatility
+            try:
+                S, ycur = MPATH.fetch(next(iter(L.yahoo_candidates(s, p.get("country")))))
+                S = S[S.index <= np.datetime64(base_dates[-1])]
+                lr = np.log(S).diff().dropna().tail(60)
+                sigma = float(np.clip(lr.std() * np.sqrt(252), 0.10, 1.50))
+                price, base_date, fc, src = float(S.iloc[-1]), S.index[-1].date().isoformat(), no_signal(sigma, model), "no_signal"
+            except Exception as e:
+                missing.append(dict(sym=s, name=p["name"], why="no prices (%s)" % str(e)[:80])); continue
+            mk = MKT_OF.get(s.split(":")[0], "Sweden")
+        value = float(p["qty"]) * price * fx[c]
+        rows.append(dict(sym=s, name=p["name"], market=mk, value=value, price=price, base_date=base_date, fc=fc, src=src))
+    if not rows:
+        raise SystemExit("no holdings with a forecast")
+    total = sum(r["value"] for r in rows)
+    # predicted value at each month-end (sum of the holdings' middle forecasts), month by month
+    V = [total]
+    months = {}
+    for k in range(MONTHS):
+        yy, mm = add_months(y, m, k)
+        vk = 0.0
+        for r in rows:
+            end, mk2 = month_end(r["market"], yy, mm)
+            h = XC.trading_days_between(mk2, dt.date.fromisoformat(r["base_date"]), end)
+            vk += r["value"] * float(np.exp(q_at(r["fc"], max(0, h))))
+        key = ym(yy, mm)
+        start = V[-1]
+        V.append(vk)
+        end_d, _ = month_end("Sweden", yy, mm)
+        mrec = dict(pct=round(vk / start - 1, 5), sek=round(vk - start), start_value=round(start), end_value=round(vk), end_date=end_d.isoformat())
+        pm_ = MP["months"].get(key) or {}
+        if pm_.get("enough") and pm_.get("best"):
+            for x in ("hi", "lo"):
+                b = pm_["best"][x]
+                mrec[x] = dict(date=b["date"], day=b["day"], n_days=pm_["n_days"], pct=b["pct"], sek=(round(b["pct"] * start) if b["pct"] is not None else None),
+                               date_method=b["date_method"], amt_method=b["amt_method"])
+            mrec["path_years"] = [pm_["from_"], pm_["to"], pm_["years"]]
+        months[key] = mrec
+    h21 = model["h"]["21"]
+    acc = dict(kind=h21.get("kind"), gain=(h21.get("gain_C") if h21.get("kind") == "C" else h21.get("gain_B") if h21.get("kind") == "B" else 0.0),
+               side_right=(h21.get("side_right_C") if h21.get("kind") == "C" else h21.get("side_right_B")), n_check=h21.get("n_check"),
+               cover=(h21.get("cover_C") if h21.get("kind") == "C" else h21.get("cover_B") if h21.get("kind") == "B" else h21.get("cover_base")),
+               tv_used={h: model["h"][h].get("kind") == "C" for h in model["h"]}, tv_agreement=model.get("tv_agreement"), cut=model.get("cut"),
+               by_h={h: dict(kind=model["h"][h].get("kind"), gain_B=model["h"][h].get("gain_B"), gain_C=model["h"][h].get("gain_C")) for h in model["h"]})
+    tv_src = {}
+    for r in rows:
+        if r["src"] == "model":
+            t = (r["fc"][0] or {}).get("tv_source")
+            tv_src[t or "n/a"] = tv_src.get(t or "n/a", 0) + 1
+    out = dict(month=cur, made=now.isoformat(timespec="minutes"), made_local=local.isoformat(timespec="minutes"), base_date=base_dates[-1],
+               value_sek=round(total), holdings=len(rows), model_covered=sum(r["src"] == "model" for r in rows), no_signal=[r["name"] for r in rows if r["src"] != "model"],
+               missing=missing, fx=fx, fx_date=fx_date, months=months, accuracy=acc, path_methods=MP.get("methods"), tv_source=tv_src,
+               model_built=ST.get("built"), path_built=MP.get("built"))
+    os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
+    json.dump(out, open(a.out, "w"), separators=(",", ":"))
+    print("forecast for %s made from the close of %s: value %.0f SEK, %d holdings (%d by the model)" % (cur, base_dates[-1], total, len(rows), out["model_covered"]))
+    for k, v in months.items():
+        print(k, "%+.2f%% %+.0f SEK" % (v["pct"] * 100, v["sek"]), "high", (v.get("hi") or {}).get("date"), (v.get("hi") or {}).get("pct"), "low", (v.get("lo") or {}).get("date"), (v.get("lo") or {}).get("pct"))
+
+
+if __name__ == "__main__":
+    main()

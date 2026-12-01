@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 
 import setups_lib as SL
+import tv_rating as TR
 
 H = [21 * m for m in range(1, 7)]
 Q = [0.25, 0.5, 0.75]
@@ -26,6 +27,7 @@ RIDGE = 50.0
 STEP = 5                     # every 5th trading day per stock (neighbouring days share almost the same future)
 MARKETS = ["USA", "Sweden", "Denmark", "Germany", "Finland", "Norway", "Canada"]
 NUM = ["atr", "from52h", "rsi", "vs50", "vs200", "slope50", "lvr", "breadth", "r21", "r63", "r126", "lvol", "vratio"]
+NUM_TV = ["tv_ma", "tv_osc"]   # TradingView's moving-average and oscillator ratings (tv_rating.py); used only where they make the check better (variant C)
 
 
 def add_inputs(df):
@@ -36,6 +38,9 @@ def add_inputs(df):
     df["sigma"] = df.rv60.clip(0.10, 1.50)
     for n in (21, 63, 126):
         df["r%d" % n] = np.log(c / c.shift(n))
+    if {"h", "l", "v"} <= set(df.columns):
+        R = TR.ratings(df)
+        df["tv_ma"], df["tv_osc"] = R.tv_ma.values, R.tv_osc.values
     lc = np.log(c.values)
     for h in H:
         y = np.full(len(c), np.nan)
@@ -54,6 +59,7 @@ def numeric(df):
         "vs200": g("vs200").clip(-0.9, 1.5), "slope50": g("slope50").clip(-0.3, 0.3), "lvr": np.log(g("vr").clip(0.05, 20)), "breadth": g("breadth"),
         "r21": g("r21").clip(-1, 1), "r63": g("r63").clip(-1.5, 1.5), "r126": g("r126").clip(-2, 2), "lvol": np.log(g("sigma")),
         "vratio": (g("rv20") / g("rv60")).clip(0.2, 5),
+        "tv_ma": g("tv_ma").clip(-1, 1), "tv_osc": g("tv_osc").clip(-1, 1),
     }
     return out
 
@@ -62,10 +68,11 @@ def flag_cols(fall_order):
     return list(SL.ORDER) + list(fall_order)
 
 
-def design(df, fall_order, mean=None, std=None):
+def design(df, fall_order, mean=None, std=None, tv=False):
     num = numeric(df)
-    N = np.column_stack([np.asarray(num[c], float) for c in NUM])
-    fill = np.array([0, -0.3, 0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, np.log(0.3), 1.0])
+    cols = NUM + (NUM_TV if tv else [])
+    N = np.column_stack([np.asarray(num[c], float) for c in cols])
+    fill = np.array([0, -0.3, 0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, np.log(0.3), 1.0] + ([0.0, 0.0] if tv else []))
     N = np.where(np.isnan(N), fill[None, :], N)
     if mean is None:
         mean, std = N.mean(axis=0), N.std(axis=0)
@@ -78,8 +85,8 @@ def design(df, fall_order, mean=None, std=None):
     return np.column_stack([np.ones(len(df)), Z, F, M]), mean, std
 
 
-def names(fall_order):
-    return ["intercept"] + NUM + ["flag:" + k for k in flag_cols(fall_order)] + ["market:" + m for m in MARKETS]
+def names(fall_order, tv=False):
+    return ["intercept"] + NUM + (NUM_TV if tv else []) + ["flag:" + k for k in flag_cols(fall_order)] + ["market:" + m for m in MARKETS]
 
 
 def pinball(y, q, p):
@@ -89,9 +96,15 @@ def pinball(y, q, p):
 
 def fit_and_check(A, fall_order, cut):
     """A: stock-days (sampled) with features, flags, market, large, sigma and the y/end columns. Returns the 'forecast' block."""
-    out = dict(horizons=H, quantiles=Q, ridge=RIDGE, step=STEP, features=names(fall_order), cut=str(pd.Timestamp(cut).date()), h={})
+    out = dict(horizons=H, quantiles=Q, ridge=RIDGE, step=STEP, features=names(fall_order), features_tv=names(fall_order, True), cut=str(pd.Timestamp(cut).date()), h={})
     X_all, mean, std = design(A, fall_order)
     out.update(mean=[float(x) for x in mean], std=[float(x) for x in std])
+    has_tv = all(c in A for c in NUM_TV)
+    if has_tv:
+        XC_all, mean_c, std_c = design(A, fall_order, tv=True)
+        out.update(mean_tv=[float(x) for x in mean_c], std_tv=[float(x) for x in std_c])
+        penC = np.full(XC_all.shape[1], RIDGE)
+        penC[0] = 0.0
     pen = np.full(X_all.shape[1], RIDGE)
     pen[0] = 0.0
     for h in H:
@@ -122,26 +135,46 @@ def fit_and_check(A, fall_order, cut):
         lB = np.mean([pinball(yte, ste * (bq[i] + tB), p) for i, p in enumerate(Q)])
         cov_B = float(np.mean((yte >= ste * (bq[0] + tB)) & (yte <= ste * (bq[2] + tB))))
         dB = float(np.mean(np.sign(tB) == np.sign(yte / ste - bq[1])))
-        out["h"][str(h)] = dict(coef=[float(x) for x in w], resid_q=rq, base_q=bq, n_build=int(tr.sum()), n_check=int(te.sum()),
-                                loss_model=float(lm), loss_base=float(lb), gain=float(1 - lm / lb), cover_model=cov_m, cover_base=cov_b, side_right=dm,
-                                use=bool(lB < lb), use_A=bool(lm < lb), coefB=[float(x) for x in wB], tilt_mean=float(np.mean(X_all[tr] @ wB)), loss_B=float(lB), gain_B=float(1 - lB / lb),
-                                cover_B=cov_B, side_right_B=dB)
+        rec = dict(coef=[float(x) for x in w], resid_q=rq, base_q=bq, n_build=int(tr.sum()), n_check=int(te.sum()),
+                   loss_model=float(lm), loss_base=float(lb), gain=float(1 - lm / lb), cover_model=cov_m, cover_base=cov_b, side_right=dm,
+                   use_A=bool(lm < lb), coefB=[float(x) for x in wB], tilt_mean=float(np.mean(X_all[tr] @ wB)), loss_B=float(lB), gain_B=float(1 - lB / lb),
+                   cover_B=cov_B, side_right_B=dB)
+        losses = {"none": lb, "B": lB}
+        if has_tv:
+            # variant C: B plus TradingView's two ratings
+            XCt = XC_all[tr]
+            wC = np.linalg.solve(XCt.T @ XCt + np.diag(penC), XCt.T @ (zt - dmean))
+            mC = float(np.mean(XCt @ wC))
+            tC = XC_all[te] @ wC - mC
+            lC = np.mean([pinball(yte, ste * (bq[i] + tC), p) for i, p in enumerate(Q)])
+            rec.update(coefC=[float(x) for x in wC], tilt_mean_C=mC, loss_C=float(lC), gain_C=float(1 - lC / lb),
+                       cover_C=float(np.mean((yte >= ste * (bq[0] + tC)) & (yte <= ste * (bq[2] + tC)))),
+                       side_right_C=float(np.mean(np.sign(tC) == np.sign(yte / ste - bq[1]))),
+                       tv_weight=[float(x) for x in wC[1 + len(NUM):1 + len(NUM) + len(NUM_TV)]])
+            losses["C"] = lC
+        kind = min(losses, key=losses.get)        # the lowest check-years loss: no signal, B, or B with TradingView's ratings (C)
+        rec.update(kind=kind, use=kind != "none")
+        out["h"][str(h)] = rec
     return out
 
 
 def forecast(fc, row_df, fall_order):
     """row_df: a one-row DataFrame with the inputs of the latest close. Returns per horizon [q25, q50, q75] log changes and the kind used."""
     X, _, _ = design(row_df, fall_order, np.array(fc["mean"]), np.array(fc["std"]))
+    XCr = design(row_df, fall_order, np.array(fc["mean_tv"]), np.array(fc["std_tv"]), tv=True)[0] if "mean_tv" in fc else None
     sig = float(row_df["sigma"].iloc[0])
     out = []
     for h in H:
         m = fc["h"][str(h)]
         sc = sig * np.sqrt(h / 252)
         base = [sc * b for b in m["base_q"]]
-        if m["use"]:
+        kind = m.get("kind", "B" if m["use"] else "none")
+        if kind == "C" and XCr is not None:
+            tilt = float(XCr[0] @ np.array(m["coefC"])) - m["tilt_mean_C"]
+        elif kind in ("B", "C"):
             tilt = float(X[0] @ np.array(m["coefB"])) - m["tilt_mean"]
-            q = [sc * (b + tilt) for b in m["base_q"]]
         else:
-            q = base
-        out.append(dict(q=[round(x, 4) for x in q], base=[round(x, 4) for x in base], kind="model" if m["use"] else "no_signal"))
+            tilt = None
+        q = [sc * (b + tilt) for b in m["base_q"]] if tilt is not None else base
+        out.append(dict(q=[round(x, 4) for x in q], base=[round(x, 4) for x in base], kind="model" if tilt is not None else "no_signal", variant=kind))
     return out

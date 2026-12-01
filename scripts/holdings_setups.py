@@ -37,12 +37,23 @@ OUT, LOG, STUDY, HSTUDY, PORT = "data/holdings_setups.json", "data/holdings_log.
 SETUPS_CUR, CFC_OUT = "data/setups.json", "data/setups_forecast.json"   # Table C's candidates (read only) and their forecast (written)
 SCHEMA = 3
 TV_COLS = ["name", "description", "type", "exchange", "country", "currency", "close", "open", "high", "low", "volume", "RSI", "MACD.macd", "MACD.signal",
-           "ATR", "SMA50", "SMA200", "price_52_week_high", "average_volume_60d_calc", "market_cap_basic", "earnings_release_next_date"]
+           "ATR", "SMA50", "SMA200", "price_52_week_high", "average_volume_60d_calc", "market_cap_basic", "earnings_release_next_date",
+           "Recommend.MA", "Recommend.Other", "Recommend.All"]   # TradingView's technical ratings (moving averages, oscillators, summary)
 TV_MIN = ["name", "description", "type", "exchange", "country", "currency", "close", "volume", "RSI", "MACD.macd", "MACD.signal", "SMA50", "SMA200",
           "market_cap_basic", "earnings_release_next_date"]
 MISMATCH = 0.01
 SESSION = {"USA": (570, 960), "Canada": (570, 960), "Sweden": (540, 1050), "Denmark": (540, 1050), "Norway": (540, 1050), "Germany": (540, 1050),
            "Finland": (600, 1110)}   # regular session in the exchange's own time, minutes after midnight
+
+
+def use_live_tv(fcm, tvr, live_now, tvc, close):
+    """Which TradingView ratings feed the forecast: TradingView's own (live screener values) when the recomputed ones were shown to agree
+    closely with them (correlation 0.8+ in the monthly study), the market is closed and TradingView's close is the same candle; else the recomputed ones."""
+    ag = (fcm or {}).get("tv_agreement") or {}
+    good = all((ag.get(k) or {}).get("corr", 0) >= 0.8 for k in ("ma", "osc"))
+    if good and not live_now and tvr.get("tv_ma") is not None and tvr.get("tv_osc") is not None and tvc and close and abs(close / tvc - 1) <= 0.005:
+        return "tradingview"
+    return "recomputed"
 
 
 def in_session(mk, tzname, now):
@@ -288,7 +299,7 @@ def main():
         nxt_d = datetime.datetime.fromtimestamp(nxt, datetime.timezone.utc).date().isoformat() if nxt and nxt > now.timestamp() else None
         tvr = dict(close=tvc, rsi=num(t.get("RSI")), macdh=((num(t.get("MACD.macd")) - num(t.get("MACD.signal"))) / tvc if num(t.get("MACD.macd")) is not None and num(t.get("MACD.signal")) is not None and tvc else None),
                    atr=(num(t.get("ATR")) / tvc if num(t.get("ATR")) and tvc else None), sma50=num(t.get("SMA50")), sma200=num(t.get("SMA200")),
-                   hi52=num(t.get("price_52_week_high")), vr=(num(t.get("volume")) / num(t.get("average_volume_60d_calc")) if num(t.get("volume")) and num(t.get("average_volume_60d_calc")) else None))
+                   hi52=num(t.get("price_52_week_high")), tv_ma=num(t.get("Recommend.MA")), tv_osc=num(t.get("Recommend.Other")), tv_all=num(t.get("Recommend.All")), vr=(num(t.get("volume")) / num(t.get("average_volume_60d_calc")) if num(t.get("volume")) and num(t.get("average_volume_60d_calc")) else None))
         comp = dict(close=fmt(r_now.c), rsi=fmt(r_now.rsi), macdh=fmt(r_now.macdh), atr=fmt(r_now.atr), sma50=fmt(r_now.sma50), sma200=fmt(r_now.sma200), hi52=fmt(r_now.hi52), vr=fmt(r_now.vr))
         common = dict(sym=s, name=c["name"], market=mk, cur=t.get("currency"), size=size, last_date=r_now.date.strftime("%Y-%m-%d"), last_close=fmt(r_now.c),
                       earnings_next=nxt_d, tv={k: fmt(v) for k, v in tvr.items()}, computed=comp)
@@ -364,7 +375,12 @@ def main():
         if fcm:
             one = df.iloc[[-1]].copy()
             one["market"] = mk
+            tv_src = use_live_tv(fcm, tvr, live_now, tvc, float(r_now.c))
+            if tv_src == "tradingview":   # TradingView's own ratings for the same (completed) candle, as on its chart
+                one["tv_ma"], one["tv_osc"] = tvr["tv_ma"], tvr["tv_osc"]
             fc = FC.forecast(fcm, one, HF.FALL_ORDER)
+            for x in fc:
+                x["tv_source"] = tv_src
             ld = r_now.date.date()
             for x, h in zip(fc, FC.H):
                 x["date"] = XC.trading_days_after(mk, ld, h).isoformat()
