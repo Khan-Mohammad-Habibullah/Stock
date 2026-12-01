@@ -195,6 +195,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
   #setups table.su-mini th, #setups table.su-mini td { padding: 3px 18px 3px 0; text-align: left; font-weight: normal; white-space: nowrap; }
   #setups table.su-mini th { color: var(--color-fg-muted); }
   #setups .su-ml { display: block; margin: 2px 0; }
+  #su-c td.su-mo { white-space: nowrap; min-width: 6.5rem; }
   #setups ul.su-list { margin: 4px 0 0; padding-left: 1.2em; }
   .scr-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
   .scr-tabs button { font: inherit; font-size: var(--cds-font-size-caption); padding: 5px 12px; border: 1px solid var(--color-border-line); border-radius: 999px; background: var(--color-bg); color: var(--color-fg); cursor: pointer; }
@@ -1059,6 +1060,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     </div>
     <div class="tbl-wrap"><table class="hold scr" id="su-c"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="su-c-live"></p>
+    <p class="hs-note" id="su-c-fc"></p>
     <p class="hs-note" id="su-c-how"></p>
     <h3 id="su-rm-h">Removed in the last 5 rebuilds</h3>
     <p class="hs-note" id="su-rm-note"></p>
@@ -3586,7 +3588,36 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         return g;
       });
     };
-    const drawC = table('su-c', SU.C, [
+    // ---- Table C columns in the order of "Rise setups in your holdings" (My holdings tab), with setup day, change since then and the forecast
+    const fcOfC = (c) => (SU.fc && SU.fc.stocks ? SU.fc.stocks[c.sym] : null);
+    const fcChgC = (c, m) => { const h = fcOfC(c); return h && h.fc ? Math.exp(h.fc[m].q[1]) - 1 : null; };
+    const fcCellC = (c, m) => {
+      const h = fcOfC(c); if (!h || !h.fc) return td('—', 'su-mo sec');
+      const x = h.fc[m], b = h.last_close;
+      return lines([pxTxt(b * Math.exp(x.q[1]), c.cur) + ' (' + sgn((Math.exp(x.q[1]) - 1) * 100) + ')', pxTxt(b * Math.exp(x.q[0])) + ' – ' + pxTxt(b * Math.exp(x.q[2])), 'by ' + dTxt(x.date) + (x.kind === 'model' ? '' : ' · no-signal')], 'su-mo');
+    };
+    const sinceC = (c) => (c.stock_entry_close ? px(c) / c.stock_entry_close - 1 : null);
+    const agoC = (c) => { const r = SU.fc && SU.fc.recent_days && SU.fc.recent_days[c.market]; if (!r || !c.stock_entry_bar || !c.bar_date) return null; const n = r.filter((d) => d > c.stock_entry_bar && d <= c.bar_date).length; return r[0] <= c.stock_entry_bar ? n : null; };
+    const FC_TIP_C = (m) => 'Forecast for the close about ' + (m + 1) + ' month' + (m ? 's' : '') + ' (' + 21 * (m + 1) + ' trading days) after the latest close: the middle number, its change from the latest close, and a range that held about half of the outcomes when the model was checked. The same model as the forecast columns on the My holdings tab; a statistical estimate from past data, not a promise.';
+    const suOrderC = (cols) => {
+      const add = [
+        { k: 'since', label: 'This stock since the setup day', cls: 'num', dir: -1, val: sinceC, cell: (c) => (sinceC(c) == null ? td('—', 'num') : lines([sgn(sinceC(c) * 100), 'from ' + pxTxt(c.stock_entry_close, c.cur)], 'num')), tip: 'Change from the close on the setup day to the latest price.' },
+        { k: 'sd', label: 'Setup day', cls: 'sm', dir: -1, val: (c) => c.stock_entry_bar, cell: (c) => { if (!c.stock_entry_bar) return td('—', 'sm'); const n = agoC(c); return lines([dTxt(c.stock_entry_bar), n == null ? '' : n === 0 ? 'latest close' : n + ' trading day' + (n === 1 ? '' : 's') + ' ago'], 'sm'); }, tip: 'The day the stock’s current run of the setup started. The target, the deadline and the typical date count from it.' },
+      ].concat([0, 1, 2, 3, 4, 5].map((m) => ({ k: 'f' + m, label: 'Forecast: month ' + (m + 1), cls: 'su-mo', dir: -1, val: (c) => fcChgC(c, m), cell: (c) => fcCellC(c, m), tip: FC_TIP_C(m) })));
+      const all = cols.concat(add);
+      const order = ['name', 'st', 'px', 'tgt', 'since', 'sd', 'typ', 'dl', 'f0', 'f1', 'f2', 'f3', 'f4', 'f5', 'market', 'setups', 'rate', 'est', 'inv', 'why', 'live', 'prev', 'brk', 'sup', 'res', 'earn'];
+      const out = order.map((k) => all.find((c) => c.k === k));
+      if (out.some((c) => !c) || out.length !== all.length) { console.error('Table C: column order does not match the columns'); return all; }
+      return out;
+    };
+    function fcNoteC() {
+      const el = $('su-c-fc'); if (!el) return;
+      const f = SU.fc;
+      if (!f) { el.textContent = 'Forecast columns: not available yet; they are written by the daily rebuild of the holdings tables (about 06:20 Stockholm time).'; return; }
+      const stale = SU.cur && f.setups_built && SU.cur.built_local && f.setups_built !== SU.cur.built_local;
+      el.textContent = 'Forecast columns: for each candidate, the close about 1 to 6 months (21 to 126 trading days) after its latest close, from the same model as the forecast columns of the holdings tables on the My holdings tab (fitted on data before ' + dTxt(f.cut) + ', checked unchanged since). Each cell shows the middle number with its change, a range that held about half of the outcomes, and the date. In that check the model was only slightly better than a forecast with no signals (each stock’s volatility and the average drift), so the range is the useful part; it does not forecast the market as a whole, and very volatile stocks get unreliable middle numbers. Computed ' + dTxt(f.built_local.slice(0, 10)) + ' at ' + f.built_local.slice(11, 16) + ' Stockholm time' + (stale ? '; the candidate list was rebuilt after that, so a new name shows “—” until the next rebuild.' : '.') + (f.missing && f.missing.length ? ' No forecast for ' + f.missing.length + ' candidate' + (f.missing.length === 1 ? '' : 's') + ' (no daily history).' : '');
+    }
+    const drawC = table('su-c', SU.C, suOrderC([
       { k: 'name', label: 'Stock', val: (c) => c.name, cell: (c) => nameTd(c.sym, c.name) },
       { k: 'market', label: 'Market', cls: 'sec', val: (c) => c.market, cell: (c) => c.market },
       { k: 'setups', label: 'Matching setups (historical success rate)', cls: 'sm', val: (c) => c.ms.length, dir: -1, cell: (c) => {
@@ -3622,7 +3653,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       { k: 'inv', label: 'Invalidation level (distance)', cls: 'sm', val: (c) => c.invalid, cell: (c) => distTxt(c.invalid, c), tip: 'The price at which the setup no longer holds. If the price trades below it the row is flagged at once and the name is removed at the next daily rebuild.' },
       { k: 'earn', label: 'Next earnings', cls: 'sec', val: (c) => c.earnings_next, cell: (c) => (c.earnings_next ? dTxt(c.earnings_next) : '—') },
       { k: 'st', label: 'Status', val: (c) => (c._below.length ? 0 : c._new ? 1 : 2), cell: (c) => (c._below.length ? chipTd('Below invalidation', 'e2', 'The price is under the invalidation level of: ' + c._below.map(setupName).join('; ') + '. The name stays until the next daily rebuild.') : c._new ? chipTd('New', 'b2', 'Added in the latest rebuild') : !c._comp ? chipTd('One condition short', 'am') : chipTd('Listed since ' + dTxt(c._since), 'n')) },
-    ], candRows, (c) => {
+    ]), candRows, (c) => {
       const w = document.createElement('div');
       w.append(para(c.name + ' · ' + c.market + ' · ' + c.size + ' cap (rank ' + c.rank + ') · close ' + pxTxt(c.close, c.cur) + ' on ' + dTxt(c.bar_date) + ' · matches ' + c.ms.length + (c.ms.length === 1 ? ' setup' : ' setups') + ', best historical success rate first.'));
       if (c.target != null) w.append(para('Setup day ' + dTxt(c.stock_entry_bar) + ' at a close of ' + pxTxt(c.stock_entry_close, c.cur) + ' · target ' + pxTxt(c.target, c.cur) + ' · deadline ' + dTxt(c.deadline) + (c.est ? ' · estimated success rate ' + fmtPct(c.est.est, 0) + ' (range ' + (c.est.lo * 100).toFixed(0) + '–' + (c.est.hi * 100).toFixed(0) + '%, ' + (c.est.kind === 'model' ? 'model' : 'setup average') + ')' : '') + (c.typ ? ' · typical date if reached ' + dTxt(c.typ[1]) + ' (middle half of past cases: ' + dTxt(c.typ[0]) + ' to ' + dTxt(c.typ[2]) + ')' : '') + '.'));
@@ -3726,6 +3757,8 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       const errs = [];
       try { SU.study = await getJson('data/setups_study.json'); const sel = $('su-setup'); if (sel.options.length === 1) SU.study.order.forEach((k) => { const o = document.createElement('option'); o.value = k; o.textContent = SU.study.setups[k].name; sel.appendChild(o); }); } catch (e) { errs.push('the historical study'); }
       try { SU.cur = await getJson('data/setups.json'); } catch (e) { errs.push('the current candidates'); }
+      try { SU.fc = await getJson('data/setups_forecast.json'); } catch (e) { SU.fc = null; }
+      fcNoteC();
       if (errs.length) SU.err = 'Could not load ' + errs.join(' or ') + ' yet. They are written by the scheduled rebuilds; try again after the next one.';
       paintNotes(); drawAll(); refreshLive();
     }
