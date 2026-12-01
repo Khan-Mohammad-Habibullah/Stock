@@ -7,7 +7,7 @@ For the current month and the next eleven:
     forecast from the holdings forecast model (scripts/holdings_forecast.py: the stock's volatility, its chart readings, the setups and fall rules,
     and TradingView's moving-average and oscillator ratings where they made the check better), applied to the holding's value at the base close;
     holdings the model does not cover (funds, short histories) get the no-signal forecast (their own volatility and the average drift);
-    beyond six months only the average drift is added;
+    a smooth curve through the six horizons gives each month's share (beyond six months the curve is extended);
   * the highest and lowest point within the month (date, percent since the previous month-end, SEK), by the methods that were most accurate on
     past months (scripts/holdings_month_path.py, "methods").
 Inputs are the files the daily jobs write: data/holdings_setups.json (per-holding forecasts, made from the latest close), data/holdings_study.json
@@ -56,12 +56,14 @@ def month_end(market, y, m):
 
 
 def q_at(fc, h):
-    """Middle log change after h trading days, from the forecast at 21..126 days (linear between them, average drift beyond 126)."""
-    hs = [0] + FC.H
-    qs = [0.0] + [x["q"][1] for x in fc]
-    if h <= hs[-1]:
-        return float(np.interp(h, hs, qs))
-    return qs[-1] + (h - hs[-1]) * fc[-1]["base"][1] / hs[-1]
+    """Middle log change after h trading days. The model fits each horizon (21..126 days) separately, so the differences between
+    neighbouring horizons, which are what a single month's change is made of, are mostly noise; a smooth curve q(h) = a*h + b*sqrt(h)
+    (a drift plus a volatility-shaped part, zero at h = 0) is fitted through the six forecasts by least squares and used for every month."""
+    hs = np.array(FC.H, float)
+    qs = np.array([x["q"][1] for x in fc], float)
+    X = np.column_stack([hs, np.sqrt(hs)])
+    a, b = np.linalg.lstsq(X, qs, rcond=None)[0]
+    return float(a * h + b * np.sqrt(h))
 
 
 def no_signal(sigma, model):
