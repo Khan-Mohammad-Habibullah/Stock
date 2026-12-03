@@ -3,6 +3,7 @@
 
   python3 scripts/setups_study.py                 # fetch universe + bars, run, write
   python3 scripts/setups_study.py --dump FILE     # use a saved dump (scripts/setups_data.py output) instead of fetching
+  python3 scripts/setups_study.py --goal m1       # the same setups judged on +10% within 21 trading days -> data/setups_study_m1.json (Table D)
 Runs on the first weekend of each month from GitHub Actions (see .github/workflows/setups-study.yml).
 """
 import argparse
@@ -16,6 +17,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(__file__))
+import goals as G
 import setups_data as SD
 import setups_lib as SL
 import setups_model as SM
@@ -121,8 +123,11 @@ def notes(U, bars, err):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dump")
-    ap.add_argument("--out", default=OUT)
+    ap.add_argument("--out")
+    ap.add_argument("--goal", default="m2", help="m2: +20%% within 42 trading days (Tables A-C); m1: +10%% within 21 (Table D)")
     a = ap.parse_args()
+    G.use(a.goal)
+    a.out = a.out or G.path(OUT)
     if a.dump:
         D = SD.load(a.dump)
         U, err = D["universe"], D["errors"]
@@ -144,7 +149,7 @@ def main():
     out = dict(
         built=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="minutes"),
         period=dict(from_=SL.STUDY_FROM, to=str(A[A.hit.notna()].date.max().date()), data_to=str(last.date()), split=SL.SPLIT),
-        horizon=SL.HORIZON, rise=SL.RISE, min_cases=SL.MIN_CASES,
+        goal=a.goal, horizon=SL.HORIZON, rise=SL.RISE, min_cases=SL.MIN_CASES,
         stocks=dict(total=sum(len(v) for v in U.values()), with_data=len(bars), per_market={k: len(v) for k, v in U.items()}),
         stock_days=int(A[(A.date >= SL.STUDY_FROM) & A.hit.notna()].shape[0]),
         setups={k: dict(name=SL.SETUPS[k]["name"], short=SL.SETUPS[k]["short"], conditions=[c[1] for c in SL.SETUPS[k]["conds"]], group=SL.SETUPS[k].get("group", "core"), added=SL.SETUPS[k].get("added")) for k in SL.ORDER},
@@ -152,7 +157,7 @@ def main():
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     json.dump(out, open(a.out, "w"), separators=(",", ":"))
     # Table C always uses the latest study's success rates: update them in the current candidate file without touching its names
-    cur = os.path.join(os.path.dirname(a.out) or ".", "setups.json")
+    cur = os.path.join(os.path.dirname(a.out) or ".", G.path("setups.json"))
     if os.path.exists(cur):
         C = json.load(open(cur))
         rt = {(s["setup"], s["market"]): s for s in stats}

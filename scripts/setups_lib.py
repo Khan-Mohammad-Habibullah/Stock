@@ -241,8 +241,9 @@ def characteristics(r):
 
 
 # ---------------------------------------------------------------- the test over every stock and every day
-def decluster(idx_by_sym, gap=HORIZON):
-    """Keep a stock's first signal, then ignore its next ones for 42 sessions, so one move is not counted several times."""
+def decluster(idx_by_sym, gap=None):
+    """Keep a stock's first signal, then ignore its next ones for HORIZON sessions (42; 21 for the one-month goal), so one move is not counted several times."""
+    gap = HORIZON if gap is None else gap
     keep = []
     for s, idxs in idx_by_sym.items():
         last = -10 ** 9

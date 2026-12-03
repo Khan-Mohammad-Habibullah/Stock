@@ -42,6 +42,7 @@ BLOCK = BEGIN + r'''
     <p class="hs-note hsx-warn" id="hsx-up-warn" hidden></p>
     <div class="scr-tabs" id="hsx-up-tabs" role="group" aria-label="Market for the holdings setups table"></div>
     <div class="ctl"><select id="hsx-up-cnt" aria-label="How many of the setup's conditions are met"></select><select id="hsx-up-str" aria-label="Signal strength" hidden></select><span class="count" id="hsx-up-shown"></span></div>
+    <p class="hs-note" id="hsx-up-one" hidden></p>
     <div class="tbl-wrap"><table class="hold scr" id="hsx-up-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="hsx-up-empty" hidden></p>
     <p class="hs-note" id="hsx-up-live"></p>
@@ -57,6 +58,7 @@ BLOCK = BEGIN + r'''
     <p class="hs-note hsx-warn" id="hsx-fall-warn" hidden></p>
     <div class="scr-tabs" id="hsx-fall-tabs" role="group" aria-label="Market for the holdings fall table"></div>
     <div class="ctl"><select id="hsx-fall-cnt" aria-label="How many of the rule's conditions are met"></select><select id="hsx-fall-str" aria-label="Signal strength" hidden></select><span class="count" id="hsx-fall-shown"></span></div>
+    <p class="hs-note" id="hsx-fall-one" hidden></p>
     <div class="tbl-wrap" id="hsx-fall-wrap"><table class="hold scr" id="hsx-fall-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="hsx-fall-empty" hidden></p>
     <p class="hs-note" id="hsx-fall-live"></p>
@@ -217,8 +219,45 @@ BLOCK = BEGIN + r'''
       return w;
     };
 
+    // ---- one table per holding: a stock listed in both tables is shown only in the one where it applies more, decided in this order:
+    // 1. a Strong / Very strong tag now (the re-checked tag), the higher one wins; 2. where it stands: its setup still matches on the latest close,
+    // then still in play (no longer matching), then finished (goal already reached, or past its invalidation level); 3. the newer setup day.
+    // Judged on the daily rebuild's closes, so a stock does not jump between the tables during the day.
+    const TIER_RANK = { very_strong: 2, strong: 1 };
+    const stateRank = (r, side) => (r.status === (side === 'rise' ? 'reached' : 'fell') || r.status === (side === 'rise' ? 'below' : 'above') ? 0 : r.status === 'still' ? 2 : 1);
+    const homeKey = (r, side) => [TIER_RANK[curTag(r)] || 0, stateRank(r, side), r.setup_day];
+    const ST_TXT = { rise: { reached: 'reached +20%', below: 'below its invalidation level', still: 'still matching', gone: 'no longer matching' },
+      fall: { fell: 'fell 20%', above: 'above its invalidation level', still: 'still matching', gone: 'no longer matching' } };
+    function assignHome(d) {
+      const fallBy = new Map((d.fall_all || []).map((r) => [r.sym, r]));
+      (d.up || []).concat(d.fall_all || []).forEach((r) => { r._home = true; r._other = null; r._why = ''; });
+      (d.up || []).forEach((u) => {
+        const f = fallBy.get(u.sym); if (!f) return;
+        const a = homeKey(u, 'rise'), b = homeKey(f, 'fall');
+        let i = 0; while (i < a.length && a[i] === b[i]) i++;
+        const upWins = i === a.length || a[i] > b[i], w = upWins ? u : f, wSide = upWins ? 'rise' : 'fall', l = upWins ? f : u, lSide = upWins ? 'fall' : 'rise';
+        const why = i === 0 ? 'it has a ' + tagName(curTag(w)) + ' signal here now' + (curTag(l) ? ', against ' + tagName(curTag(l)) + ' in the other table' : ' and none in the other table')
+          : i === 1 ? (stateRank(w, wSide) === 2 ? 'its ' + (wSide === 'rise' ? 'setup' : 'fall pattern') + ' still matches on the latest close' : 'it is still in play here') + ', while the other one ' + (stateRank(l, lSide) === 0 ? 'is already finished (' + ST_TXT[lSide][l.status] + ')' : 'no longer matches')
+          : i === 2 ? 'its signal here is the newer one (' + dT(w.setup_day, false) + ', against ' + dT(l.setup_day, false) + ')'
+          : 'both started on the same day and are alike, so the rise table is used';
+        u._home = upWins; f._home = !upWins; u._other = f; f._other = u; u._why = f._why = why;
+      });
+    }
+    const otherPara = (r, side) => {
+      const o = r._other; if (!o) return null;
+      const oSide = side === 'rise' ? 'fall' : 'rise';
+      return para('Also listed for the ' + (oSide === 'rise' ? 'rise table: a rise setup (' + sname(o.best) : 'fall table: a fall pattern (' + fname(o.best)) + ') from ' + dT(o.setup_day) + ', ' + (ST_TXT[oSide][o.status] || o.status) + ', signal ' + tagName(curTag(o)) + '. Shown in this table only, because ' + r._why + '.');
+    };
+    function oneNote(kind) {
+      const d = HX.d, side = kind === 'up' ? 'rise' : 'fall', rows = kind === 'up' ? d.up : d.fall_all || [], st = HX[kind], x = $('hsx-' + kind + '-one');
+      const away = rows.filter((r) => r._home === false && inM(r, st)).length, here = rows.filter((r) => r._home && r._other && inM(r, st)).length;
+      x.hidden = st.cnt !== 'all' || !(away || here);
+      x.textContent = 'One table per holding: a stock that is in both tables is shown only where it applies more: first the one with a Strong or Very strong signal now, then the one whose ' + (side === 'rise' ? 'setup' : 'pattern') + ' still matches on the latest close, then the one still in play (goal not yet reached and not past its invalidation level), then the newer setup day. ' +
+        (here ? here + ' shown here are also in the ' + (side === 'rise' ? 'fall' : 'rise') + ' table; ' : '') + (away ? away + ' are shown in the ' + (side === 'rise' ? 'fall' : 'rise') + ' table instead.' : 'none are moved to the other table.') + ' Click a row to see the other table’s setup.';
+    }
+
     // ---- upside table
-    const upRows = () => (HX.d ? HX.d.up.filter((r) => inM(r, HX.up) && (HX.up.str === 'all' || (r.edge && (HX.up.str === 'strong' ? !!r.edge.tag : r.edge.tag === 'very_strong')))).map((r) => Object.assign(r, { _cls: (r.levels.invalid != null && nowPx(r) < r.levels.invalid && r.status !== 'reached') ? 'hsx-below' : '' })) : []);
+    const upRows = () => (HX.d ? HX.d.up.filter((r) => r._home !== false && inM(r, HX.up) && (HX.up.str === 'all' || (HX.up.str === 'strong' ? !!curTag(r) : curTag(r) === 'very_strong'))).map((r) => Object.assign(r, { _cls: (r.levels.invalid != null && nowPx(r) < r.levels.invalid && r.status !== 'reached') ? 'hsx-below' : '' })) : []);
     const upStatus = (r) => {
       const p = nowPx(r);
       if (r.status === 'reached' || (r.target != null && p >= r.target)) return chip('Reached +20%', 'b2', 'A close at or above the target since the setup day.');
@@ -230,18 +269,25 @@ BLOCK = BEGIN + r'''
     const FCK = [0, 1, 2, 3, 4, 5].map((m) => 'f' + m);
     // ---- signal strength from the stronger model (edge_model.py): chance of +20% and of -20%, and the Strong tag where it held up on the check years
     const goal = (side) => (side === 'rise' ? '+20%' : '−20%');
-    const edgeTip = (side) => 'Chance that the stock closes at least 20% ' + (side === 'rise' ? 'above' : 'below') + ' the setup-day close within 42 trading days, from a model fitted on past setup days of this table (build years) on many well-documented technical factors (momentum, short-term reversal, distance from the 52-week high and low, moving-average trend, volatility and squeeze, volume and on-balance volume, RSI, RSI-2, stochastic, Williams %R, ADX, MACD, TradingView’s ratings, market breadth and relative strength), the setups and rules, the market and the stock’s volatility. “Very strong”: the top 10% of past setup days by that chance; “Strong”: the top 25%. A tag is used only where such cases reached the goal clearly more often on the check years.';
+    const edgeTip = (side) => 'Chance now: the chance that the stock still closes at least 20% ' + (side === 'rise' ? 'above' : 'below') + ' the setup-day close (this row’s target) by its deadline, re-checked at every daily rebuild from the setup-day chance, the move still needed measured against the stock’s volatility over the days left, the change since the setup day and the days gone. Setup day: the chance on the setup day, from a model fitted on past setup days of this table on many well-documented technical factors (momentum, short-term reversal, distance from the 52-week high and low, moving-average trend, volatility and squeeze, volume and on-balance volume, RSI, RSI-2, stochastic, Williams %R, ADX, MACD, TradingView’s ratings, market breadth and relative strength), the setups and rules, the market and the stock’s volatility. “Very strong”: the setup day was in the top 10% of past setup days by that chance AND the chance now is still at least as high as that level; “Strong”: the same with the top 25%. The tag is dropped as soon as the chance now falls below its level. A tag is used only where such cases reached the goal clearly more often on the check years.';
     const edgeM = (side) => (HX.d && HX.d.edge ? HX.d.edge['setup_' + side] : null);
     const edgeOn = (side) => { const m = edgeM(side); return !!(m && Object.values(m.tiers || {}).some((t) => t.passed)); };
     const TAGS = { very_strong: ['Very strong', 'b2'], strong: ['Strong', 'b1'] };
-    const edgeCol = (side) => ({ k: 'edge', label: 'Signal strength (chance of ' + goal(side) + ')', cls: 'sm', dir: -1, val: (r) => (r.edge ? r.edge.p : null), tip: edgeTip(side),
+    // the tag shown now: the daily re-check when it is in use (edge_live), otherwise the setup-day tag
+    const curTag = (r) => (r.edge_live ? r.edge_live.tag : (r.edge ? r.edge.tag : null));
+    const edgeVal = (r) => (r.edge_live && r.edge_live.p != null ? r.edge_live.p : (r.edge ? r.edge.p : null));
+    const tagName = (t) => (TAGS[t] ? TAGS[t][0] : 'Normal');
+    const LIVE_WHY = { reached: 'Goal reached', deadline: 'Deadline passed' };
+    const tagTip = (t, side) => (t === 'very_strong' ? 'Top 10% of past setup days by the chance of ' + goal(side) + ', and the chance now is still at that level.' : 'Top 25% of past setup days by the chance of ' + goal(side) + ', and the chance now is still at that level.');
+    const edgeCol = (side) => ({ k: 'edge', label: 'Signal strength (chance of ' + goal(side) + ')', cls: 'sm', dir: -1, val: edgeVal, tip: edgeTip(side),
       cell: (r) => {
-        const e = r.edge, n = r.edge_now; if (!e || e.p == null) return tdL(['—'], 'sm');
+        const e = r.edge, L = r.edge_live; if (!e || e.p == null) return tdL(['—'], 'sm');
         const lk = e.linked && e.linked.length ? 'moves with ' + e.linked.slice(0, 3).join(', ') + (e.linked.length > 3 ? ' and ' + (e.linked.length - 3) + ' more tagged' : '') + ' (one bet)' : '';
-        const x = tdL(['Chance of ' + goal(side) + ': ' + pct(e.p) + ' (setup day)', n && n.p != null ? 'now: ' + pct(n.p) : '', lk], 'sm');
-        if (edgeOn(side)) {
-          const t = TAGS[e.tag], s0 = el('span', 'hsx-ml', '');
-          s0.appendChild(t ? chip(t[0], side === 'rise' ? t[1] : 'e2', t[0] === 'Very strong' ? 'In the top 10% of past setup days by the chance of ' + goal(side) + '.' : 'In the top 25% of past setup days by the chance of ' + goal(side) + '.') : el('span', 'hsx-sub', 'Normal'));
+        const x = tdL(L ? [L.p != null ? 'Chance now: ' + pct(L.p) : (LIVE_WHY[L.why] || '—'), 'Setup day: ' + tagName(e.tag) + ', chance ' + pct(e.p), L.why === 'below' ? 'Tag dropped: the chance now is below its level' : '', lk]
+                           : ['Chance of ' + goal(side) + ': ' + pct(e.p) + ' (setup day)', r.edge_now && r.edge_now.p != null ? 'now: ' + pct(r.edge_now.p) : '', lk], 'sm');
+        if (edgeOn(side) && !(L && LIVE_WHY[L.why])) {
+          const tg = curTag(r), t = TAGS[tg], s0 = el('span', 'hsx-ml', '');
+          s0.appendChild(t ? chip(t[0], side === 'rise' ? t[1] : 'e2', L ? tagTip(tg, side) : (tg === 'very_strong' ? 'In the top 10% of past setup days by the chance of ' + goal(side) + '.' : 'In the top 25% of past setup days by the chance of ' + goal(side) + '.')) : el('span', 'hsx-sub', 'Normal'));
           x.insertBefore(s0, x.firstChild);
         }
         return x;
@@ -281,6 +327,7 @@ BLOCK = BEGIN + r'''
     function box() { const w = el('div'); w.style.maxWidth = '72rem'; w.style.position = 'sticky'; w.style.left = '0'; return w; }
     const upDetail = (r) => {
       const w = box();
+      const op = otherPara(r, 'rise'); if (op) w.appendChild(op);
       w.appendChild(para(r.name + ' · ' + r.market + ' · ' + r.size + ' cap · setup day ' + dT(r.setup_day) + ' at a close of ' + px(r.setup_close, r.cur) + ' · target ' + px(r.target, r.cur) + ' · deadline ' + dT(r.deadline) + ' · latest close ' + px(r.last_close, r.cur) + ' on ' + dT(r.last_date) + (r.earnings_next ? ' · next earnings ' + dT(r.earnings_next) + ' (TradingView)' : '') + '.'));
       r.setups.forEach((m) => {
         const h = para(sname(m.setup) + ' · historical success rate ' + (m.rate == null ? 'too few cases' : pct(m.rate, 1) + ' of ' + m.n) + ' · matched on ' + m.days.map((d) => dT(d, false)).join(', ') + (m.run_start < m.first ? ' (run started ' + dT(m.run_start) + ')' : '') + ' · conditions on the latest close:'); h.style.color = 'var(--color-fg)'; h.style.marginTop = '10px';
@@ -327,6 +374,7 @@ BLOCK = BEGIN + r'''
     const fallFoot = (c) => (c.k === 'name' ? el('td', null, 'All stocks, any day') : /^m\d$/.test(c.k) && HX.st ? monthCell(HX.st.base_paths.All, +c.k.slice(1), 'below') : el('td'));
     const fallDetail = (r) => {
       const w = box();
+      const op = otherPara(r, 'fall'); if (op) w.appendChild(op);
       w.appendChild(para(r.name + ' · ' + r.market + ' · setup day ' + dT(r.setup_day) + ' at ' + px(r.setup_close, r.cur) + ' · level ' + px(r.level, r.cur) + ' · deadline ' + dT(r.deadline) + ' · lowest close since ' + px(r.min_since, r.cur) + '.'));
       r.rules.forEach((m) => { const h = para(fname(m.rule) + ' · matched on ' + m.days.map((d) => dT(d, false)).join(', ') + ' · conditions on the latest close:'); h.style.color = 'var(--color-fg)'; w.append(h, checklist(m.conds)); });
       const P = HX.st && HX.st.fall.paths[r.best];
@@ -340,7 +388,7 @@ BLOCK = BEGIN + r'''
       w.appendChild(readings(r));
       return w;
     };
-    const fallRows = () => (HX.d ? (HX.d.fall_all || []).filter((r) => inM(r, HX.fall) && (HX.fall.str === 'all' || (r.edge && (HX.fall.str === 'strong' ? !!r.edge.tag : r.edge.tag === 'very_strong')))).map((r) => Object.assign(r, { _cls: (r.level != null && nowPx(r) > r.level && r.status !== 'fell') ? 'hsx-below' : '' })) : []);
+    const fallRows = () => (HX.d ? (HX.d.fall_all || []).filter((r) => r._home !== false && inM(r, HX.fall) && (HX.fall.str === 'all' || (HX.fall.str === 'strong' ? !!curTag(r) : curTag(r) === 'very_strong'))).map((r) => Object.assign(r, { _cls: (r.level != null && nowPx(r) > r.level && r.status !== 'fell') ? 'hsx-below' : '' })) : []);
     const drawFall = table('hsx-fall-t', HX.fall, { cols: () => (HX.fall.cnt === 'all' ? FALL_COLS : nearCols('fall')), rows: () => (HX.fall.cnt === 'all' ? fallRows() : nearRows('fall')),
       detail: (r) => (r._near ? nearDetail('fall')(r) : fallDetail(r)), foot: null, footOn: () => false });
 
@@ -373,7 +421,7 @@ BLOCK = BEGIN + r'''
       { k: 'from', label: 'Came from', val: (r) => r.side, cell: (r) => { const x = el('td'); const f = FROM[r.side]; x.appendChild(chip(f[0], f[1], f[2])); return x; }, tip: 'Which of the two tables above the row was in.' },
       { k: 'res', label: 'Goal reached by the deadline?', cls: 'sm', w: 'mid', dir: -1, val: (r) => (r.outcome ? (r.outcome.achieved ? 1 : 0) : null), cell: resCell, tip: 'Rise table: a close at least 20% above the setup-day close within 42 trading days. Fall table: a close at least 20% below it within 42 trading days. Judged on the same daily closes as the tables.' },
       { k: 'end', label: 'Status on its last day in the table', cls: 'sm', w: 'mid', val: (r) => r.end_status, cell: (r) => tdL([END_TXT[r.end_status] || r.end_status || '—', r.seen ? 'on ' + dT(r.seen) : '', r.moved ? 'moved here ' + dT(r.moved, false) : ''], 'sm'), tip: 'The Status column as the table last showed it. A row moves here the day after its deadline, or later if it still matched then, once it no longer does.' },
-      { k: 'edge', label: 'Signal strength (chance of its goal)', cls: 'sm', dir: -1, w: 'wide', val: (r) => (r.edge ? r.edge.p : null), cell: (r) => (r.side === 'rise' ? edgeR : edgeF).cell(r), tip: 'As the table showed it: the chance of the table’s goal on the setup day (and on its last day in the table), with the Strong / Very strong tag.' },
+      { k: 'edge', label: 'Signal strength (chance of its goal)', cls: 'sm', dir: -1, w: 'wide', val: (r) => (r.edge ? r.edge.p : null), cell: (r) => (r.side === 'rise' ? edgeR : edgeF).cell(r), tip: 'As the table showed it on its last day: the chance of the table’s goal on the setup day and the tag it had then, and the chance now or why it no longer applied (goal reached or deadline passed).' },
       { k: 'px', label: 'Price now', cls: 'num sec', val: (r) => nowPx(r), cell: (r) => tdL([px(nowPx(r), r.cur), sg(nowPx(r) / r.setup_close - 1) + ' since the setup day'], 'num sec') },
       { k: 'tgt', label: 'Target price', cls: 'num sm', val: (r) => dTgt(r), cell: (r) => tdL([px(dTgt(r), r.cur), r.side === 'rise' ? 'setup-day close + 20%' : 'setup-day close − 20%'], 'num sm') },
       { k: 'atdl', label: 'Close at the deadline', cls: 'num', dir: -1, val: (r) => (r.outcome ? r.outcome.end_chg : null), cell: (r) => { const o = r.outcome || {}; return o.end_close == null ? tdL(['—'], 'num') : tdL([px(o.end_close, r.cur), sg(o.end_chg) + ' since the setup day', 'on ' + dT(o.end_date, false)], 'num'); }, tip: 'The close on the deadline day (or the last close before it) and its change from the setup-day close.' },
@@ -425,7 +473,7 @@ BLOCK = BEGIN + r'''
         let t = (side === 'rise' ? 'Rise table: ' : 'Fall table: ') + hit + ' of ' + rs.length + ' finished setups ' + (side === 'rise' ? 'reached +20%' : 'fell 20%') + ' by the deadline (' + pct(hit / rs.length) + ')';
         if (ests.length) t += '; the estimated rate shown for them averaged ' + pct(avg(ests, (x) => x.est.est)) + (ests.length < rs.length ? ' (' + ests.length + ' with an estimate)' : '');
         if (eds.length) t += ' and the signal strength ' + pct(avg(eds, (x) => x.edge.p));
-        ['very_strong', 'strong'].forEach((tg) => { const g = rs.filter((r) => r.edge && r.edge.tag === tg); if (g.length) t += '; ' + (tg === 'very_strong' ? 'Very strong' : 'Strong') + ': ' + g.filter((r) => r.outcome.achieved).length + ' of ' + g.length; });
+        ['very_strong', 'strong'].forEach((tg) => { const g = rs.filter((r) => r.edge && r.edge.tag === tg); if (g.length) t += '; tagged ' + (tg === 'very_strong' ? 'Very strong' : 'Strong') + ' on the setup day: ' + g.filter((r) => r.outcome.achieved).length + ' of ' + g.length; });
         parts.push(t + '.');
       });
       return parts.length ? parts.join(' ') + (all.length < 30 ? ' Still few cases, so these rates move a lot with each new one.' : '') : '';
@@ -500,7 +548,13 @@ BLOCK = BEGIN + r'''
       let t = 'Signal strength: the chance of ' + goal(side) + ' within 42 trading days, from a model fitted on this table’s past setup days on many well-documented technical factors, the setups and rules, the market and the stock’s volatility (strongest inputs: ' + inputs + '), refitted every month on all data up to then. ';
       t += 'Tested the way it is used: for each quarter since ' + dT(E.cut) + ' it was refitted only on data known before that quarter. Then all setup days of this table ' + what + ' within 42 trading days in ' + f(m.check.all.hit) + ' of ' + n_(m.check.all.n) + ' cases; “Strong or very strong” (top 25%) in ' + f(st.hit) + ' of ' + n_(st.n) + ' (worst quarter ' + f(st.worst_quarter) + '); “Very strong” (top 10%) in ' + f(vs.hit) + ' of ' + n_(vs.n) + ' (by quarter from ' + f(vs.worst_quarter) + ' to ' + f(vs.best_quarter) + ', median ' + f(vs.median_quarter) + '; quarters with at least 10 cases). The chance shown is recalibrated on those results, so on past cases it matched what happened. ';
       t += 'Risk: the higher chances come mostly from more volatile stocks, so tagged cases also ' + opp + ' more often (' + f(st.other) + ' of the strong ones, against ' + f(m.check.all.other) + ' of all setup days)' + (side === 'fall' && st.other > st.hit ? ', for this table even more often than they ' + what + ': treat a fall tag as “a big move is likely”, not as a reliable call on the direction' : '') + '. Tagged holdings that move together (correlation 0.6 or more over 60 days) are marked “one bet”: they tend to win or lose together, so several of them are not several chances. ';
-      if (L) t += L.judged ? 'Live record (tags given at the time, judged at the deadline): ' + L.hits + ' of ' + L.judged + ' reached the goal (' + f(L.rate) + '; they were given ' + f(L.avg_p) + ' on average).' + (L.suspended ? ' ⚠ That is below the rate of all setup days, so the tags are switched off until the record improves.' : ' Tags switch off automatically if, after 20 judged cases, they do worse than all setup days.') : 'Live record: tags are logged from now on and judged at their deadline; they switch off automatically if, after 20 judged cases, they do worse than all setup days.';
+      const LV = m.live, R = (HX.d.live_recheck || {})[side];
+      if (LV && LV.passed && LV.tiers) {
+        const a = LV.tiers.very_strong || {}, b = LV.tiers.strong || {}, g = (o) => (o && o.hit != null ? f(o.hit) : '—');
+        t += 'Daily re-check: a listed row keeps its tag only while its chance now (same target, same deadline) is still at or above the tag’s level; otherwise the tag is dropped. Checked on the rows of setups since ' + dT(LV.check_from) + ', with the re-check fitted only on earlier rows: on the days a row showed “Very strong”, the stock went on to reach the target by the deadline in ' + g(a.live) + ' of cases, against ' + g(a.fixed) + ' with the tag fixed on the setup day; “Strong or very strong”: ' + g(b.live) + ' against ' + g(b.fixed) + '. Rows that lost their tag reached it in only ' + g(b.dropped) + '. Part of this comes from rows that had already moved toward the target, so read a tag as “still on track”, not as an early call. ';
+        if (R) t += R.judged ? 'Live record of the re-checked tags (each tagged row and day, judged at the deadline): ' + R.hits + ' of ' + R.judged + ' reached the goal (' + f(R.rate) + ', ' + R.setups + ' setups).' + (R.suspended ? ' ⚠ That is below the rate of all listed rows on the check years, so the tags are switched off until the record improves. ' : ' ') : 'Live record of the re-checked tags: logged from ' + (R.since ? dT(R.since) : 'now on') + ' and judged at each deadline; they switch off automatically if, after 20 judged setups, they do worse than all listed rows did on the check years. ';
+      }
+      if (L) t += L.judged ? 'Live record of setup-day tags (given at the time, judged at the deadline): ' + L.hits + ' of ' + L.judged + ' reached the goal (' + f(L.rate) + '; they were given ' + f(L.avg_p) + ' on average).' + (L.suspended ? ' ⚠ That is below the rate of all setup days, so the tags are switched off until the record improves.' : ' Tags switch off automatically if, after 20 judged cases, they do worse than all setup days.') : 'Live record of setup-day tags: logged from now on and judged at their deadline; they switch off automatically if, after 20 judged cases, they do worse than all setup days.';
       return t;
     }
     $('hsx-up-cnt').addEventListener('change', (e) => { HX.up.cnt = e.target.value; HX.up.open = null; HX.up.k = e.target.value === 'all' ? 'rate' : 'nrate'; HX.up.dir = -1; paint(); });
@@ -532,6 +586,7 @@ BLOCK = BEGIN + r'''
       if (!d) return;
       HX.w = weights();
       HX.fcMap = new Map((d.stocks || []).map((h) => [h.sym, h]));
+      assignHome(d);
       const latest = Object.values(d.last_bar).sort().pop();
       $('hsx-up-note').textContent = 'Your stock holdings that showed one of the twelve setups of “Setups before 20% rises” (Strategy tab), measured with the same rules. A holding is listed from its setup day until its deadline (42 trading days later), even if it no longer matches, reaches the target or falls below its invalidation level; the Status column shows where it stands. After the deadline it moves to “Finished setups in your holdings” below, with whether it reached +20%, unless it still matches on the latest close; then it stays here until it no longer does. Click a row for the conditions, the levels and the readings. Names are added and removed only at the daily rebuild; the price and the distances refresh every minute. The last six columns are a forecast for each stock from its latest close.';
       const newOnes = d.up.some((r) => r.setups.some((m) => isNew(m.setup)));
@@ -543,6 +598,7 @@ BLOCK = BEGIN + r'''
       const where = (st) => (st.mkt === 'All' ? '' : ' in ' + st.mkt);
       $('hsx-up-t').parentNode.hidden = !nu; $('hsx-up-empty').hidden = !!nu;
       $('hsx-up-shown').textContent = nu + (nu === 1 ? ' holding shown' : ' holdings shown');
+      oneNote('up');
       $('hsx-up-empty').textContent = HX.up.cnt === 'all' ? 'None of your holdings' + where(HX.up) + ' has a setup whose deadline has not passed (' + d.checked + ' holdings checked, latest close ' + dT(latest) + ').' : 'None of your holdings' + where(HX.up) + ' meets exactly ' + HX.up.cnt + ' of a setup’s conditions on the latest close.';
       const lu = d.live_up;
       $('hsx-up-live').className = 'hs-note' + (lu.warn ? ' hsx-warn' : '');
@@ -564,6 +620,7 @@ BLOCK = BEGIN + r'''
       const nf = drawFall();
       $('hsx-fall-wrap').hidden = !nf;
       $('hsx-fall-shown').textContent = nf + (nf === 1 ? ' holding shown' : ' holdings shown');
+      oneNote('fall');
       $('hsx-fall-empty').hidden = !!nf;
       $('hsx-fall-empty').textContent = HX.fall.cnt === 'all' ? 'None of your holdings' + where(HX.fall) + ' has a fall setup whose deadline has not passed (' + d.checked + ' holdings checked, latest close ' + dT(latest) + ').' : 'None of your holdings' + where(HX.fall) + ' meets exactly ' + HX.fall.cnt + ' of a rule’s conditions on the latest close.';
       const lf = d.live_fall;
@@ -619,15 +676,76 @@ BLOCK = BEGIN + r'''
 ''' + END + "\n"
 
 
+BEGIN_M1, END_M1 = "<!-- BEGIN one-month holdings setup tables (scripts/patch_holdings_setups.py) -->", "<!-- END one-month holdings setup tables -->"
+INTRO_M1 = ('  <p class="hs-note hsm-intro">The same two tables for a smaller, quicker move: a close at least 10% above (rise) or below (fall) the '
+            'setup-day close within one month (21 trading days). The setups and the fall rules are the same as in the tables above; their historical '
+            'rates, the estimates, the signal strength, the target, the typical date and the deadline are worked out again for this goal, from their own '
+            'monthly study. A holding can be in these tables and in the ones above at the same time.</p>\n')
+
+
+def variant_m1(block):
+    """The one-month copy of the block: its own element ids and classes (hsm-), its own data files (*_m1.json) and every text and number
+    of the goal (+10% / −10% within 21 trading days instead of +20% / −20% within 42). Stops if a text it expects is missing, and checks
+    that nothing of the original goal is left."""
+    b = block[len(BEGIN):]
+    exact = [   # (old, new, count): phrases first, so the general rules below do not half-change them
+        ("Rise setups in your holdings (+20% within 42 trading days)", "Rise setups in your holdings (+10% within one month)", 2),
+        ("Fall patterns in your holdings (&minus;20% within two months)", "Fall patterns in your holdings (&minus;10% within one month)", 1),
+        ("Fall patterns in your holdings (−20% within two months)", "Fall patterns in your holdings (−10% within one month)", 1),
+        ("Finished setups in your holdings (deadline passed)", "Finished one-month setups in your holdings (deadline passed)", 1),
+        ("“Finished setups in your holdings”", "“Finished one-month setups in your holdings”", 2),
+        ("“Finished setups”", "“Finished one-month setups”", 4),
+        ("From the latest monthly study of “Setups before 20% rises”, all markets together.",
+         "From the latest monthly study of the twelve setups judged on +10% within 21 trading days (Table D on the Strategy tab), all markets together.", 1),
+        ("showed one of the twelve setups of “Setups before 20% rises” (Strategy tab), measured with the same rules.",
+         "showed one of the twelve setups of “Setups before 20% rises” (Strategy tab), measured with the same rules but judged on a rise of 10% within one month (Table D on the Strategy tab lists the same for every stock).", 1),
+        ("a monthly study on the same stock list and daily bars as “Setups before 20% rises”",
+         "a monthly study on the same stock list and daily bars as “Setups before 20% rises”, judged on a fall of 10% within one month", 1),
+        ("but they were first tested against a 10% fall within a month and a fall of more than 20% within three, and this single 20% outcome was chosen afterwards to simplify the table, so the test is less independent than it looks.",
+         "and a 10% fall within a month was one of the three outcomes they were first tested against (the table above uses a 20% fall within two months), so the test is less independent than it looks.", 1),
+        (" rules were tested against three different outcomes before this single 20% outcome was chosen, so one passing can be luck",
+         " rules were tested against three different outcomes, this one among them, so one passing can be luck", 1),
+        ("The same estimate as Table C on the Strategy tab", "The same estimate as Table D on the Strategy tab", 1),
+        ("(the same model as Table C on the Strategy tab)", "(the same model as Table D on the Strategy tab)", 1),
+        ("r.setup_close * (1 - 0.20)", "r.setup_close * (1 - 0.10)", 2),
+        ("data/holdings_setups.json", "data/holdings_setups_m1.json", 1),
+        ("data/holdings_study.json", "data/holdings_study_m1.json", 1),
+        ("data/setups_study.json", "data/setups_study_m1.json", 1),
+        ("data/holdings_setups_done.json", "data/holdings_setups_done_m1.json", 2),
+        ("window.__hsx", "window.__hsm", 1),
+        ("var(--color-warn) 20%", "var(--color-warn) @@KEEP20@@", 1),
+        ("“Setups before 20% rises”", "“Setups before @@KEEP20@@ rises”", 2),
+    ]
+    for old, new, n in exact:
+        k = b.count(old)
+        if k != n:
+            raise SystemExit("one-month copy: expected %d of %r, found %d" % (n, old[:80], k))
+        b = b.replace(old, new)
+    b = re.sub(r"\b42\b", "21", b)
+    b = re.sub(r"\btwo months\b", "one month", b)
+    b = re.sub(r"(?<!\d)2 months\b", "1 month", b)
+    b = b.replace("20%", "10%").replace("@@KEEP20@@", "20%")
+    b = b.replace("hsx-", "hsm-").replace("hsx_", "hsm_")
+    b = b.replace('  <div class="hsm-block" id="hsm-up">', INTRO_M1 + '  <div class="hsm-block" id="hsm-up">', 1)
+    left = [m.group(0) for m in re.finditer(r"[^\n]{0,40}(?:\b42\b|two months|(?<![\d.])0\.20\b|hsx|_m1_m1)[^\n]{0,20}", b)]
+    left += [m.group(0) for m in re.finditer(r"[^\n]{0,40}20%[^\n]{0,30}", b) if "Setups before 20% rises" not in m.group(0) and "color-warn) 20%" not in m.group(0)]
+    if left:
+        raise SystemExit("one-month copy: the original goal is still in: %s" % left[:5])
+    assert INTRO_M1 in b
+    return BEGIN_M1 + b + "\n" + END_M1 + "\n"
+
+
 def main():
     s = open(PAGE, encoding="utf-8").read()
-    if BEGIN in s:
-        i, j = s.index(BEGIN), s.index(END) + len(END) + 1
-        s = s[:i] + s[j:]
+    for b0, e0 in ((BEGIN, END), (BEGIN_M1, END_M1)):
+        if b0 in s:
+            i, j = s.index(b0), s.index(e0) + len(e0) + 1
+            s = s[:i] + s[j:]
     assert s.count(ANCHOR) == 1
-    s = s.replace(ANCHOR, BLOCK + ANCHOR, 1)
+    m1 = variant_m1(BLOCK.replace("\n" + END + "\n", ""))
+    s = s.replace(ANCHOR, BLOCK + m1 + ANCHOR, 1)
     open(PAGE, "w", encoding="utf-8").write(s)
-    print("inserted", len(BLOCK), "characters")
+    print("inserted", len(BLOCK), "+", len(m1), "characters")
 
 
 if __name__ == "__main__":

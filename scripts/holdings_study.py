@@ -10,6 +10,9 @@
   3. Estimated rates for a fall (logistic regression fitted on the build years only, kept only if it beats the plain rule rate on the check years).
 
   python3 scripts/holdings_study.py [--dump FILE] [--out data/holdings_study.json]
+  python3 scripts/holdings_study.py --goal m1   # the one-month tables: the same rules judged on 10% within 21 trading days
+                                                # -> data/holdings_study_m1.json and data/edge_model_m1.json (the forecast model is the
+                                                # original goal's, it does not depend on the goal, so it is not refitted here)
 """
 import argparse
 import datetime
@@ -21,6 +24,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(__file__))
+import goals as G
 import holdings_falls as HF
 import holdings_forecast as FC
 import edge_model as EM
@@ -87,9 +91,12 @@ def rate_part(X, col, bcol):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dump")
-    ap.add_argument("--out", default=OUT)
-    ap.add_argument("--edge", default="data/edge_model.json")
+    ap.add_argument("--out")
+    ap.add_argument("--edge")
+    ap.add_argument("--goal", default="m2", help="m2: 20%% within 42 trading days; m1: 10%% within 21")
     a = ap.parse_args()
+    GL = G.use(a.goal)
+    a.out, a.edge = a.out or G.path(OUT), a.edge or G.path("data/edge_model.json")
     if a.dump:
         D = SD.load(a.dump)
         U = D["universe"]
@@ -146,10 +153,14 @@ def main():
         print("edge model %s: AUC %.3f (volatility only %.3f), Brier %.4f (%.4f); top inputs %s" % (sd_, edge[sd_]["auc"], edge[sd_]["auc_vol_only"], edge[sd_]["brier"], edge[sd_]["brier_vol_only"],
               ", ".join("%s %+.2f" % (t["feature"], t["weight"]) for t in edge[sd_]["top"][:8])))
     del ED
-    FA = pd.concat(fc_parts, ignore_index=True)
-    fcast = FC.fit_and_check(FA, HF.FALL_ORDER, pd.Timestamp(SL.SPLIT))
-    fcast["tv_agreement"] = tv_agreement(tv_last)
-    del fc_parts, FA
+    if a.goal == "m2":
+        FA = pd.concat(fc_parts, ignore_index=True)
+        fcast = FC.fit_and_check(FA, HF.FALL_ORDER, pd.Timestamp(SL.SPLIT))
+        fcast["tv_agreement"] = tv_agreement(tv_last)
+        del FA
+    else:
+        fcast = None     # the forecast columns do not depend on the goal: the tables use the original study's model
+    del fc_parts
     A = SL.run_study(F)                                  # adds the volatility bucket (vb) exactly as the study does
     A["market"] = A.sym.map(market_of)
     A["large"] = (A.sym.map(size_of) == "Large").astype(int)
@@ -224,16 +235,16 @@ def main():
         up_paths=up, base_paths=base_paths,
         fall=dict(rules=rules, order=HF.FALL_ORDER, passed=[k for k in HF.FALL_ORDER if rules[k]["passed"]], base=base_fall, paths=fall_paths, models=models,
                   bar=dict(edge_min=HF.EDGE_MIN, max_share=HF.MAX_SHARE, min_cases=SL.MIN_CASES, horizon=HF.M2, fall=HF.FALL, gap=HF.FALL_GAP)),
-        stock_days=int(len(P)), stocks=int(P.sym.nunique()), forecast=fcast)
+        stock_days=int(len(P)), stocks=int(P.sym.nunique()), forecast=fcast, goal=a.goal, horizon=HF.M2, move=HF.FALL)
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     json.dump(rnd(out), open(a.out, "w"), separators=(",", ":"))
     for k in HF.FALL_ORDER:
         r = rules[k]["results"]
-        print("%-10s pass=%-5s fall of 20%%/2m: build %s (n %d, base %s) check %s (n %d, base %s) all %s | %s" % (
+        print(("%-10s pass=%-5s fall of " + G.pct(HF.FALL).replace("%", "%%") + " in " + str(HF.M2) + "d: build %s (n %d, base %s) check %s (n %d, base %s) all %s | %s") % (
             k, rules[k]["passed"], r["build"]["fall"]["rate"], r["build"]["fall"]["n"], r["build"]["fall"]["matched"],
             r["check"]["fall"]["rate"], r["check"]["fall"]["n"], r["check"]["fall"]["matched"], r["all"]["fall"]["rate"], "; ".join(rules[k]["why_not"])))
     print("fall models:", {c: (m["kind"], round(m["brier_model"], 4), round(m["brier_setup"], 4)) for c, m in models.items()})
-    for h, m in fcast["h"].items():
+    for h, m in ((fcast or {}).get("h") or {}).items():
         print("forecast h=%s: chosen %s, loss none %.5f / B %.5f / C (with TradingView ratings) %s / none_abs %.5f / B_abs %.5f, gain chosen %+.2f%%, side right C %s, TradingView weights %s" % (
             h, m["kind"], m["loss_base"], m["loss_B"], ("%.5f" % m["loss_C"]) if "loss_C" in m else "-", m["loss_none_abs"], m["loss_B_abs"], m["gain_chosen"] * 100,
             ("%.1f%%" % (m["side_right_C"] * 100)) if "side_right_C" in m else "-", m.get("tv_weight")))

@@ -33,6 +33,7 @@ import holdings_falls as HF
 import holdings_forecast as FC
 import edge_features as EF
 import edge_model as EM
+import goals as G
 import setups_daily as SDLY          # read-only: the 'why it matches' texts
 import setups_data as SD
 import setups_lib as SL
@@ -169,14 +170,21 @@ def main():
     ap.add_argument("--dump")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--now")
-    ap.add_argument("--out", default=OUT)
-    ap.add_argument("--log", default=LOG)
-    ap.add_argument("--done", default=DONE)
-    ap.add_argument("--hstudy", default=HSTUDY)
-    ap.add_argument("--cfc", default=CFC_OUT, help="forecasts for the current candidates of Table C (Strategy tab)")
-    ap.add_argument("--edge", default=EDGE_FILE, help="the setup-day model and its daily re-check (written monthly by holdings_study.py)")
-    ap.add_argument("--setups", default=SETUPS_CUR, help="Table C's current candidates (read only)")
+    ap.add_argument("--out")
+    ap.add_argument("--log")
+    ap.add_argument("--done")
+    ap.add_argument("--hstudy")
+    ap.add_argument("--cfc", help="forecasts for the current candidates of Table C (Strategy tab)")
+    ap.add_argument("--edge", help="the setup-day model and its daily re-check (written monthly by holdings_study.py)")
+    ap.add_argument("--setups", help="Table C's current candidates (read only)")
+    ap.add_argument("--study", help="the setups study (success rates, estimate model)")
+    ap.add_argument("--goal", default="m2", help="m2: the tables for 20%% within 42 trading days (files as named above); m1: the one-month "
+                    "tables, 10%% within 21 trading days (every file with _m1: holdings_setups_m1.json, ..., setups_forecast_m1.json for Table D)")
     a = ap.parse_args()
+    G.use(a.goal)
+    for k_, v_ in (("out", OUT), ("log", LOG), ("done", DONE), ("hstudy", HSTUDY), ("cfc", CFC_OUT), ("edge", EDGE_FILE), ("setups", SETUPS_CUR), ("study", STUDY)):
+        if getattr(a, k_) is None:
+            setattr(a, k_, G.path(v_))
     now = datetime.datetime.fromisoformat(a.now) if a.now else datetime.datetime.now(datetime.timezone.utc)
     local = now.astimezone(STO)
     prev = json.load(open(a.out)) if os.path.exists(a.out) else None
@@ -186,8 +194,10 @@ def main():
             print("before 06:15 Stockholm; a later run will do it"); return
         if prev and prev.get("built_local", "")[:10] == local.date().isoformat() and prev.get("built_local", "")[11:16] >= "06:15":
             print("already rebuilt today"); return
-    study = json.load(open(STUDY))
+    study = json.load(open(a.study))
     hstudy = json.load(open(a.hstudy)) if os.path.exists(a.hstudy) else None
+    if a.goal != "m2" and not (hstudy or {}).get("forecast") and os.path.exists(HSTUDY):
+        hstudy = dict(hstudy or {}, forecast=json.load(open(HSTUDY)).get("forecast"))     # the forecast columns do not depend on the goal: the original study's model
     stats = {(s["setup"], s["market"]): s for s in study["stats"]}
     srate = lambda k: (stats[(k, "All")]["hits"] / stats[(k, "All")]["n"]) if (k, "All") in stats and stats[(k, "All")].get("rate") is not None else None
     model = study.get("model")
@@ -690,7 +700,7 @@ def main():
         after = df[df.date > pd.Timestamp(e["setup_day"])].c.values
         if e["kind"] == "tag_rise" or e["kind"] == "tag_fall":
             w = after[:SL.HORIZON]
-            hit = len(w) and (w.max() >= e["entry_close"] * 1.2 if e["kind"] == "tag_rise" else w.min() <= e["entry_close"] * 0.8)
+            hit = len(w) and (w.max() >= e["entry_close"] * (1 + SL.RISE) if e["kind"] == "tag_rise" else w.min() <= e["entry_close"] * (1 - HF.FALL))
             if hit:
                 e.update(status="hit")
             elif len(w) >= SL.HORIZON:
@@ -724,7 +734,7 @@ def main():
     for mk in need:
         if prev and prev.get("built_local", "")[:10] != local.date().isoformat() and mk in last_bar and (prev.get("last_bar") or {}).get(mk) == last_bar[mk].strftime("%Y-%m-%d"):
             notes.append("%s: no new daily candle since the last rebuild (market closed)" % mk)
-    out = dict(schema=SCHEMA, built=now.isoformat(timespec="minutes"), built_local=local.isoformat(timespec="minutes"), test=bool(a.dump),
+    out = dict(schema=SCHEMA, goal=a.goal, move_up=SL.RISE, move_down=HF.FALL, built=now.isoformat(timespec="minutes"), built_local=local.isoformat(timespec="minutes"), test=bool(a.dump),
                last_bar={mk: d.strftime("%Y-%m-%d") for mk, d in last_bar.items()}, window=SL.HORIZON, window_fall=HF.M2,
                checked=evaluated, held=len(pos),
                up=sorted(rows_up, key=lambda r: -(srate(r["best"]) or 0)), fall=rows_fall, fall_all=rows_fall_all, stocks=held, not_covered=sorted(not_covered, key=lambda x: x["name"]), mismatch=mism,

@@ -9,6 +9,9 @@ name: Update holdings setup tables
 #   * monthly study on the first weekend of the month at 09:00 UTC, after the existing setups study (07:00 UTC)
 #   * after each successful rebuild of Table C's candidates, when the list changed (for Table C's forecast columns)
 #   * on demand (Actions tab -> Update holdings setup tables -> Run workflow; tick "study" to rerun the study too)
+# The one-month tables ("Rise setups in your holdings (+10% within one month)", "Fall patterns in your holdings (−10% within one month)" and
+# their finished rows) and Table D's forecast columns come from the same scripts with --goal m1: every file with _m1 in its name. A failure
+# there never holds back the original tables.
 on:
   schedule:
     - cron: "20 4 * * 2-6"
@@ -22,13 +25,17 @@ on:
   # when the model code changes, so the tables use it at once (the study reruns if the model file lacks the daily re-check)
   push:
     branches: [main]
-    paths: [scripts/edge_model.py, scripts/holdings_study.py, scripts/holdings_setups.py]
+    paths: [scripts/edge_model.py, scripts/holdings_study.py, scripts/holdings_setups.py, scripts/goals.py]
   workflow_dispatch:
     inputs:
       study:
         description: "Rerun the monthly study as well"
         type: boolean
         default: false
+      goals:
+        description: "Which tables: m2 = +20% / −20% within 42 trading days, m1 = +10% / −10% within 21"
+        type: string
+        default: "m2 m1"
 
 permissions:
   contents: write
@@ -48,10 +55,16 @@ jobs:
       - name: What to run
         id: mode
         run: |
-          study=no; skip=no; force=no
+          study=no; skip=no; force=no; study_m1=no
           if [ "${{ github.event_name }}" = "workflow_run" ]; then
             if [ "${{ github.event.workflow_run.conclusion }}" != "success" ]; then echo "The candidate rebuild did not succeed; skipping."; skip=yes
-            elif python3 -c "import json,sys; a=json.load(open('data/setups.json')).get('built_local'); b=json.load(open('data/setups_forecast.json')).get('setups_built'); sys.exit(0 if a==b else 1)" 2>/dev/null; then echo "Table C's forecasts are already for this candidate list; skipping."; skip=yes
+            elif python3 -c "
+          import json, os, sys
+          for c, f in (('data/setups.json', 'data/setups_forecast.json'), ('data/setups_m1.json', 'data/setups_forecast_m1.json')):
+              if not os.path.exists(c): continue
+              a = json.load(open(c)).get('built_local'); b = json.load(open(f)).get('setups_built') if os.path.exists(f) else None
+              if a != b: sys.exit(1)
+          " 2>/dev/null; then echo "The forecasts of Tables C and D are already for these candidate lists; skipping."; skip=yes
             else force=yes; fi
           fi
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.study }}" = "true" ]; then study=yes; fi
@@ -63,6 +76,11 @@ jobs:
           if [ "${{ github.event_name }}" = "push" ]; then force=yes; fi
           # a model file written before the daily re-check of listed rows existed: rerun the study once so the re-check is fitted and tested
           python3 -c "import json,sys; m=json.load(open('data/edge_model.json')); sys.exit(0 if all('live' in (m.get('setup_' + s) or {}) for s in ('rise', 'fall')) else 1)" 2>/dev/null || study=yes
+          if [ "$study" = yes ] || [ ! -f data/holdings_study_m1.json ] || [ ! -f data/edge_model_m1.json ]; then study_m1=yes; fi
+          goals="${{ inputs.goals }}"; [ -n "$goals" ] || goals="m2 m1"
+          case " $goals " in *" m2 "*) ;; *) study=no ;; esac
+          case " $goals " in *" m1 "*) ;; *) study_m1=no ;; esac
+          echo "goals=$goals" >> "$GITHUB_OUTPUT"; echo "study_m1=$study_m1" >> "$GITHUB_OUTPUT"
           echo "study=$study" >> "$GITHUB_OUTPUT"; echo "skip=$skip" >> "$GITHUB_OUTPUT"; echo "force=$force" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
         if: steps.mode.outputs.skip == 'no'
@@ -73,16 +91,27 @@ jobs:
       - name: Monthly study (fall rules and the six-month paths)
         if: steps.mode.outputs.skip == 'no' && steps.mode.outputs.study == 'yes'
         run: python3 scripts/holdings_study.py
+      - name: Monthly study for the one-month tables
+        if: steps.mode.outputs.skip == 'no' && steps.mode.outputs.study_m1 == 'yes'
+        run: python3 scripts/holdings_study.py --goal m1 || echo "::warning::the one-month study failed"
       - name: Daily rebuild of the two tables
         if: steps.mode.outputs.skip == 'no'
         run: |
-          if [ "${{ steps.mode.outputs.study }}" = "yes" ] || [ "${{ steps.mode.outputs.force }}" = "yes" ]; then python3 scripts/holdings_setups.py --force; else python3 scripts/holdings_setups.py; fi
+          goals="${{ steps.mode.outputs.goals }}"
+          case " $goals " in *" m2 "*)
+            if [ "${{ steps.mode.outputs.study }}" = "yes" ] || [ "${{ steps.mode.outputs.force }}" = "yes" ]; then python3 scripts/holdings_setups.py --force; else python3 scripts/holdings_setups.py; fi ;; esac
+          case " $goals " in *" m1 "*)
+            f=""; if [ "${{ steps.mode.outputs.study_m1 }}" = "yes" ] || [ "${{ steps.mode.outputs.force }}" = "yes" ]; then f="--force"; fi
+            python3 scripts/holdings_setups.py --goal m1 $f || echo "::warning::the one-month tables failed" ;; esac
       - name: Commit and push
         if: steps.mode.outputs.skip == 'no'
         run: |
           git config user.name "holdings-setups-bot"
           git config user.email "actions@users.noreply.github.com"
-          for f in data/holdings_setups.json data/holdings_log.json data/holdings_setups_done.json data/holdings_study.json data/setups_forecast.json data/edge_model.json; do [ -f "$f" ] && git add "$f"; done
+          for f in data/holdings_setups.json data/holdings_log.json data/holdings_setups_done.json data/holdings_study.json data/setups_forecast.json data/edge_model.json \
+                   data/holdings_setups_m1.json data/holdings_log_m1.json data/holdings_setups_done_m1.json data/holdings_study_m1.json data/setups_forecast_m1.json data/edge_model_m1.json; do
+            [ -f "$f" ] && git add "$f"
+          done
           if git diff --cached --quiet; then
             echo "Nothing changed."
             exit 0

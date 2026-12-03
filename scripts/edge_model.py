@@ -59,7 +59,7 @@ def prepare(df, market):
     df = EF.stock_features(df)
     if HF.FALL_ORDER[0] not in df:
         df = HF.apply_fall_rules(df)
-    df = EF.outcomes(df)
+    df = EF.outcomes(df, h=SL.HORIZON, up=SL.RISE, down=HF.FALL)     # the goal in use (goals.py): 42 days / 20% or 21 days / 10%
     df = df.copy()
     df["market"] = market
     return df, pd.DataFrame({"date": df.date.values, "market": market, "r21": df.r21.values, "r63": df.r63.values})
@@ -203,7 +203,15 @@ def study_setups(S, cut, out, paths=None):
 # change since the setup day (log) and the share of the 42 days gone. A tag is kept only while the chance now is at or above that tier's
 # cut-off; on the check years this picked listed rows that reached the target far more often than tags fixed on the setup day.
 LIVE_FROM = "2023-01-01"      # walk-forward chances from this quarter on feed the re-check (its own check uses only rows from SPLIT)
-GOAL = {"rise": 1 + SL.RISE, "fall": 1 - HF.FALL}
+
+
+class _Goal(dict):
+    """The target as a multiple of the setup-day close for the goal in use (read at call time, so goals.use() can switch it)."""
+    def __getitem__(self, side):
+        return 1 + SL.RISE if side == "rise" else 1 - HF.FALL
+
+
+GOAL = _Goal()
 LIVE_LAM = 1.0
 
 

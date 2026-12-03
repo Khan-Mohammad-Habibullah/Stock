@@ -5,6 +5,7 @@ Runs from GitHub Actions at 06:00 Stockholm time, Tuesday to Saturday (after all
 candles are used: a bar dated today in its exchange's time zone is dropped.
 
   python3 scripts/setups_daily.py [--dump FILE] [--force] [--out data/setups.json] [--study data/setups_study.json] [--log data/setups_log.json]
+  python3 scripts/setups_daily.py --goal m1   # Table D: the same setups judged on +10% within 21 trading days -> data/setups_m1.json, data/setups_log_m1.json
 """
 import argparse
 import datetime
@@ -18,6 +19,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(__file__))
+import goals as G
 import setups_data as SD
 import exchange_calendar as XC
 import setups_lib as SL
@@ -94,10 +96,14 @@ def main():
     ap.add_argument("--dump")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--now")
-    ap.add_argument("--out", default="data/setups.json")
-    ap.add_argument("--study", default="data/setups_study.json")
-    ap.add_argument("--log", default="data/setups_log.json")
+    ap.add_argument("--out")
+    ap.add_argument("--study")
+    ap.add_argument("--log")
+    ap.add_argument("--goal", default="m2", help="m2: +20%% within 42 trading days (Table C); m1: +10%% within 21 (Table D)")
     a = ap.parse_args()
+    GL = G.use(a.goal)
+    a.out, a.study, a.log = a.out or G.path("data/setups.json"), a.study or G.path("data/setups_study.json"), a.log or G.path("data/setups_log.json")
+    UP = GL["up_txt"]
     now = datetime.datetime.fromisoformat(a.now) if a.now else datetime.datetime.now(datetime.timezone.utc)
     local = now.astimezone(STO)
     prev = json.load(open(a.out)) if os.path.exists(a.out) else None
@@ -269,17 +275,17 @@ def main():
         if len(after) < SL.HORIZON:
             reason = "no recent prices or left the stock list"
         elif after.c.max() >= oc["entry_close"] * (1 + SL.RISE):
-            reason = "deadline passed: reached +20%"
+            reason = "deadline passed: reached " + UP
         elif oc.get("invalid") and (after.c < oc["invalid"]).any():
-            reason = "deadline passed: missed +20% (closed below its invalidation level on the way)"
+            reason = "deadline passed: missed " + UP + " (closed below its invalidation level on the way)"
         else:
-            reason = "deadline passed: missed +20%"
+            reason = "deadline passed: missed " + UP
         removed.append(dict(sym=s, name=oc["name"], market=oc["market"], setup=k, removed_on=today_s, seq=seq, reason=reason,
                             first_seen=oc["first_seen"], entry_close=oc["entry_close"], cur=oc["cur"], last_close=fmt(df.c.iloc[-1])))
     for oc, eb in expired:   # still matching, but the 42 trading days of the old case are over: it leaves with its outcome and the stock re-enters as a new case
         df = F[oc["sym"]]
         after = df[df.date > pd.Timestamp(eb)].head(SL.HORIZON)
-        reason = "deadline passed: reached +20%" if len(after) and after.c.max() >= oc["entry_close"] * (1 + SL.RISE) else "deadline passed: missed +20%"
+        reason = "deadline passed: reached " + UP if len(after) and after.c.max() >= oc["entry_close"] * (1 + SL.RISE) else "deadline passed: missed " + UP
         removed.append(dict(sym=oc["sym"], name=oc["name"], market=oc["market"], setup=oc["setup"], removed_on=today_s, seq=seq, reason=reason,
                             first_seen=oc["first_seen"], entry_close=oc["entry_close"], cur=oc["cur"], last_close=fmt(df.c.iloc[-1])))
     # ---- the log of every complete candidate and what became of it
@@ -323,7 +329,7 @@ def main():
     live_est = dict(resolved=len(ests), avg_est=(float(np.mean([x[0] for x in ests])) if ests else None), actual=(float(np.mean([x[1] for x in ests])) if ests else None))
     live_est["warn"] = bool(len(ests) >= 30 and live_est["actual"] < live_est["avg_est"] - 0.10)   # the estimates are running too high
     out = dict(
-        schema=SCHEMA, built=now.isoformat(timespec="minutes"), built_local=local.isoformat(timespec="minutes"), seq=seq,
+        schema=SCHEMA, goal=a.goal, horizon=SL.HORIZON, rise=SL.RISE, built=now.isoformat(timespec="minutes"), built_local=local.isoformat(timespec="minutes"), seq=seq,
         bar_date=max(last_bar.values()) if last_bar else None, last_bar=last_bar, carried=carried, errors=notes_err,
         skipped=[dict(sym=s, reason=r) for s, r in sorted(err.items())],
         universe={k: len(v) for k, v in U.items()}, first_run=prev is None,
