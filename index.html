@@ -572,6 +572,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     <p class="hs-note hsx-warn" id="hsx-up-warn" hidden></p>
     <div class="scr-tabs" id="hsx-up-tabs" role="group" aria-label="Market for the holdings setups table"></div>
     <div class="ctl"><select id="hsx-up-cnt" aria-label="How many of the setup's conditions are met"></select><select id="hsx-up-str" aria-label="Signal strength" hidden></select><span class="count" id="hsx-up-shown"></span></div>
+    <p class="hs-note" id="hsx-up-one" hidden></p>
     <div class="tbl-wrap"><table class="hold scr" id="hsx-up-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="hsx-up-empty" hidden></p>
     <p class="hs-note" id="hsx-up-live"></p>
@@ -587,6 +588,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     <p class="hs-note hsx-warn" id="hsx-fall-warn" hidden></p>
     <div class="scr-tabs" id="hsx-fall-tabs" role="group" aria-label="Market for the holdings fall table"></div>
     <div class="ctl"><select id="hsx-fall-cnt" aria-label="How many of the rule's conditions are met"></select><select id="hsx-fall-str" aria-label="Signal strength" hidden></select><span class="count" id="hsx-fall-shown"></span></div>
+    <p class="hs-note" id="hsx-fall-one" hidden></p>
     <div class="tbl-wrap" id="hsx-fall-wrap"><table class="hold scr" id="hsx-fall-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="hsx-fall-empty" hidden></p>
     <p class="hs-note" id="hsx-fall-live"></p>
@@ -747,8 +749,45 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       return w;
     };
 
+    // ---- one table per holding: a stock listed in both tables is shown only in the one where it applies more, decided in this order:
+    // 1. a Strong / Very strong tag now (the re-checked tag), the higher one wins; 2. where it stands: its setup still matches on the latest close,
+    // then still in play (no longer matching), then finished (goal already reached, or past its invalidation level); 3. the newer setup day.
+    // Judged on the daily rebuild's closes, so a stock does not jump between the tables during the day.
+    const TIER_RANK = { very_strong: 2, strong: 1 };
+    const stateRank = (r, side) => (r.status === (side === 'rise' ? 'reached' : 'fell') || r.status === (side === 'rise' ? 'below' : 'above') ? 0 : r.status === 'still' ? 2 : 1);
+    const homeKey = (r, side) => [TIER_RANK[curTag(r)] || 0, stateRank(r, side), r.setup_day];
+    const ST_TXT = { rise: { reached: 'reached +20%', below: 'below its invalidation level', still: 'still matching', gone: 'no longer matching' },
+      fall: { fell: 'fell 20%', above: 'above its invalidation level', still: 'still matching', gone: 'no longer matching' } };
+    function assignHome(d) {
+      const fallBy = new Map((d.fall_all || []).map((r) => [r.sym, r]));
+      (d.up || []).concat(d.fall_all || []).forEach((r) => { r._home = true; r._other = null; r._why = ''; });
+      (d.up || []).forEach((u) => {
+        const f = fallBy.get(u.sym); if (!f) return;
+        const a = homeKey(u, 'rise'), b = homeKey(f, 'fall');
+        let i = 0; while (i < a.length && a[i] === b[i]) i++;
+        const upWins = i === a.length || a[i] > b[i], w = upWins ? u : f, wSide = upWins ? 'rise' : 'fall', l = upWins ? f : u, lSide = upWins ? 'fall' : 'rise';
+        const why = i === 0 ? 'it has a ' + tagName(curTag(w)) + ' signal here now' + (curTag(l) ? ', against ' + tagName(curTag(l)) + ' in the other table' : ' and none in the other table')
+          : i === 1 ? (stateRank(w, wSide) === 2 ? 'its ' + (wSide === 'rise' ? 'setup' : 'fall pattern') + ' still matches on the latest close' : 'it is still in play here') + ', while the other one ' + (stateRank(l, lSide) === 0 ? 'is already finished (' + ST_TXT[lSide][l.status] + ')' : 'no longer matches')
+          : i === 2 ? 'its signal here is the newer one (' + dT(w.setup_day, false) + ', against ' + dT(l.setup_day, false) + ')'
+          : 'both started on the same day and are alike, so the rise table is used';
+        u._home = upWins; f._home = !upWins; u._other = f; f._other = u; u._why = f._why = why;
+      });
+    }
+    const otherPara = (r, side) => {
+      const o = r._other; if (!o) return null;
+      const oSide = side === 'rise' ? 'fall' : 'rise';
+      return para('Also listed for the ' + (oSide === 'rise' ? 'rise table: a rise setup (' + sname(o.best) : 'fall table: a fall pattern (' + fname(o.best)) + ') from ' + dT(o.setup_day) + ', ' + (ST_TXT[oSide][o.status] || o.status) + ', signal ' + tagName(curTag(o)) + '. Shown in this table only, because ' + r._why + '.');
+    };
+    function oneNote(kind) {
+      const d = HX.d, side = kind === 'up' ? 'rise' : 'fall', rows = kind === 'up' ? d.up : d.fall_all || [], st = HX[kind], x = $('hsx-' + kind + '-one');
+      const away = rows.filter((r) => r._home === false && inM(r, st)).length, here = rows.filter((r) => r._home && r._other && inM(r, st)).length;
+      x.hidden = st.cnt !== 'all' || !(away || here);
+      x.textContent = 'One table per holding: a stock that is in both tables is shown only where it applies more: first the one with a Strong or Very strong signal now, then the one whose ' + (side === 'rise' ? 'setup' : 'pattern') + ' still matches on the latest close, then the one still in play (goal not yet reached and not past its invalidation level), then the newer setup day. ' +
+        (here ? here + ' shown here are also in the ' + (side === 'rise' ? 'fall' : 'rise') + ' table; ' : '') + (away ? away + ' are shown in the ' + (side === 'rise' ? 'fall' : 'rise') + ' table instead.' : 'none are moved to the other table.') + ' Click a row to see the other table’s setup.';
+    }
+
     // ---- upside table
-    const upRows = () => (HX.d ? HX.d.up.filter((r) => inM(r, HX.up) && (HX.up.str === 'all' || (HX.up.str === 'strong' ? !!curTag(r) : curTag(r) === 'very_strong'))).map((r) => Object.assign(r, { _cls: (r.levels.invalid != null && nowPx(r) < r.levels.invalid && r.status !== 'reached') ? 'hsx-below' : '' })) : []);
+    const upRows = () => (HX.d ? HX.d.up.filter((r) => r._home !== false && inM(r, HX.up) && (HX.up.str === 'all' || (HX.up.str === 'strong' ? !!curTag(r) : curTag(r) === 'very_strong'))).map((r) => Object.assign(r, { _cls: (r.levels.invalid != null && nowPx(r) < r.levels.invalid && r.status !== 'reached') ? 'hsx-below' : '' })) : []);
     const upStatus = (r) => {
       const p = nowPx(r);
       if (r.status === 'reached' || (r.target != null && p >= r.target)) return chip('Reached +20%', 'b2', 'A close at or above the target since the setup day.');
@@ -818,6 +857,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     function box() { const w = el('div'); w.style.maxWidth = '72rem'; w.style.position = 'sticky'; w.style.left = '0'; return w; }
     const upDetail = (r) => {
       const w = box();
+      const op = otherPara(r, 'rise'); if (op) w.appendChild(op);
       w.appendChild(para(r.name + ' · ' + r.market + ' · ' + r.size + ' cap · setup day ' + dT(r.setup_day) + ' at a close of ' + px(r.setup_close, r.cur) + ' · target ' + px(r.target, r.cur) + ' · deadline ' + dT(r.deadline) + ' · latest close ' + px(r.last_close, r.cur) + ' on ' + dT(r.last_date) + (r.earnings_next ? ' · next earnings ' + dT(r.earnings_next) + ' (TradingView)' : '') + '.'));
       r.setups.forEach((m) => {
         const h = para(sname(m.setup) + ' · historical success rate ' + (m.rate == null ? 'too few cases' : pct(m.rate, 1) + ' of ' + m.n) + ' · matched on ' + m.days.map((d) => dT(d, false)).join(', ') + (m.run_start < m.first ? ' (run started ' + dT(m.run_start) + ')' : '') + ' · conditions on the latest close:'); h.style.color = 'var(--color-fg)'; h.style.marginTop = '10px';
@@ -864,6 +904,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const fallFoot = (c) => (c.k === 'name' ? el('td', null, 'All stocks, any day') : /^m\d$/.test(c.k) && HX.st ? monthCell(HX.st.base_paths.All, +c.k.slice(1), 'below') : el('td'));
     const fallDetail = (r) => {
       const w = box();
+      const op = otherPara(r, 'fall'); if (op) w.appendChild(op);
       w.appendChild(para(r.name + ' · ' + r.market + ' · setup day ' + dT(r.setup_day) + ' at ' + px(r.setup_close, r.cur) + ' · level ' + px(r.level, r.cur) + ' · deadline ' + dT(r.deadline) + ' · lowest close since ' + px(r.min_since, r.cur) + '.'));
       r.rules.forEach((m) => { const h = para(fname(m.rule) + ' · matched on ' + m.days.map((d) => dT(d, false)).join(', ') + ' · conditions on the latest close:'); h.style.color = 'var(--color-fg)'; w.append(h, checklist(m.conds)); });
       const P = HX.st && HX.st.fall.paths[r.best];
@@ -877,7 +918,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       w.appendChild(readings(r));
       return w;
     };
-    const fallRows = () => (HX.d ? (HX.d.fall_all || []).filter((r) => inM(r, HX.fall) && (HX.fall.str === 'all' || (HX.fall.str === 'strong' ? !!curTag(r) : curTag(r) === 'very_strong'))).map((r) => Object.assign(r, { _cls: (r.level != null && nowPx(r) > r.level && r.status !== 'fell') ? 'hsx-below' : '' })) : []);
+    const fallRows = () => (HX.d ? (HX.d.fall_all || []).filter((r) => r._home !== false && inM(r, HX.fall) && (HX.fall.str === 'all' || (HX.fall.str === 'strong' ? !!curTag(r) : curTag(r) === 'very_strong'))).map((r) => Object.assign(r, { _cls: (r.level != null && nowPx(r) > r.level && r.status !== 'fell') ? 'hsx-below' : '' })) : []);
     const drawFall = table('hsx-fall-t', HX.fall, { cols: () => (HX.fall.cnt === 'all' ? FALL_COLS : nearCols('fall')), rows: () => (HX.fall.cnt === 'all' ? fallRows() : nearRows('fall')),
       detail: (r) => (r._near ? nearDetail('fall')(r) : fallDetail(r)), foot: null, footOn: () => false });
 
@@ -1075,6 +1116,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       if (!d) return;
       HX.w = weights();
       HX.fcMap = new Map((d.stocks || []).map((h) => [h.sym, h]));
+      assignHome(d);
       const latest = Object.values(d.last_bar).sort().pop();
       $('hsx-up-note').textContent = 'Your stock holdings that showed one of the twelve setups of “Setups before 20% rises” (Strategy tab), measured with the same rules. A holding is listed from its setup day until its deadline (42 trading days later), even if it no longer matches, reaches the target or falls below its invalidation level; the Status column shows where it stands. After the deadline it moves to “Finished setups in your holdings” below, with whether it reached +20%, unless it still matches on the latest close; then it stays here until it no longer does. Click a row for the conditions, the levels and the readings. Names are added and removed only at the daily rebuild; the price and the distances refresh every minute. The last six columns are a forecast for each stock from its latest close.';
       const newOnes = d.up.some((r) => r.setups.some((m) => isNew(m.setup)));
@@ -1086,6 +1128,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       const where = (st) => (st.mkt === 'All' ? '' : ' in ' + st.mkt);
       $('hsx-up-t').parentNode.hidden = !nu; $('hsx-up-empty').hidden = !!nu;
       $('hsx-up-shown').textContent = nu + (nu === 1 ? ' holding shown' : ' holdings shown');
+      oneNote('up');
       $('hsx-up-empty').textContent = HX.up.cnt === 'all' ? 'None of your holdings' + where(HX.up) + ' has a setup whose deadline has not passed (' + d.checked + ' holdings checked, latest close ' + dT(latest) + ').' : 'None of your holdings' + where(HX.up) + ' meets exactly ' + HX.up.cnt + ' of a setup’s conditions on the latest close.';
       const lu = d.live_up;
       $('hsx-up-live').className = 'hs-note' + (lu.warn ? ' hsx-warn' : '');
@@ -1107,6 +1150,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       const nf = drawFall();
       $('hsx-fall-wrap').hidden = !nf;
       $('hsx-fall-shown').textContent = nf + (nf === 1 ? ' holding shown' : ' holdings shown');
+      oneNote('fall');
       $('hsx-fall-empty').hidden = !!nf;
       $('hsx-fall-empty').textContent = HX.fall.cnt === 'all' ? 'None of your holdings' + where(HX.fall) + ' has a fall setup whose deadline has not passed (' + d.checked + ' holdings checked, latest close ' + dT(latest) + ').' : 'None of your holdings' + where(HX.fall) + ' meets exactly ' + HX.fall.cnt + ' of a rule’s conditions on the latest close.';
       const lf = d.live_fall;
