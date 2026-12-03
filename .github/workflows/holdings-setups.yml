@@ -19,6 +19,10 @@ on:
   workflow_run:
     workflows: ["Update setups before 20% rises (daily)"]
     types: [completed]
+  # when the model code changes, so the tables use it at once (the study reruns if the model file lacks the daily re-check)
+  push:
+    branches: [main]
+    paths: [scripts/edge_model.py, scripts/holdings_study.py, scripts/holdings_setups.py]
   workflow_dispatch:
     inputs:
       study:
@@ -56,6 +60,9 @@ jobs:
             if { [ "$w" = 6 ] && [ "$d" -le 7 ]; } || { [ "$w" = 7 ] && [ "$d" = 1 ]; }; then study=yes; else echo "Not the first weekend of the month; skipping."; skip=yes; fi
           fi
           [ -f data/holdings_study.json ] || study=yes
+          if [ "${{ github.event_name }}" = "push" ]; then force=yes; fi
+          # a model file written before the daily re-check of listed rows existed: rerun the study once so the re-check is fitted and tested
+          python3 -c "import json,sys; m=json.load(open('data/edge_model.json')); sys.exit(0 if all('live' in (m.get('setup_' + s) or {}) for s in ('rise', 'fall')) else 1)" 2>/dev/null || study=yes
           echo "study=$study" >> "$GITHUB_OUTPUT"; echo "skip=$skip" >> "$GITHUB_OUTPUT"; echo "force=$force" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
         if: steps.mode.outputs.skip == 'no'

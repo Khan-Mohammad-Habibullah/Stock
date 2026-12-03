@@ -104,13 +104,14 @@ def main():
     F = SS.build_frames(bars, market_of)                 # the existing study's frames: features, market washout, the twelve rules
     FCK = ["sym", "date", "c", "atr", "from52h", "rsi", "vs50", "vs200", "slope50", "vr", "breadth", "r21", "r63", "r126", "sigma", "rv20", "rv60", "tv_ma", "tv_osc"] + \
           ["y%d" % h for h in FC.H] + ["end%d" % h for h in FC.H]
-    fc_parts, tv_last, e_parts, e_cs, e_setup = [], {}, [], [], []
+    fc_parts, tv_last, e_parts, e_cs, e_setup, paths = [], {}, [], [], [], {}
     ECOLS = list(dict.fromkeys(["sym", "date", "market", "rv20", "atr", "y_rise", "y_fall"] + [c for c in EM.EF.FEATURES if c not in ("mkt_r21", "mkt_r63", "rs63")] + SL.ORDER + HF.FALL_ORDER))
     for s in list(F):
         df = HF.apply_fall_rules(F[s])
         df = HF.outcomes(df)
         df = FC.add_inputs(df)
         tv_last[s] = (float(df.c.iloc[-1]), float(df.tv_ma.iloc[-1]), float(df.tv_osc.iloc[-1]))
+        paths[s] = (df.date.values.astype("datetime64[ns]"), df.c.values.astype(float))     # the daily closes, for the re-check of listed rows
         part = df[df.date >= SL.STUDY_FROM].iloc[::FC.STEP][FCK + SL.ORDER + HF.FALL_ORDER].copy()
         part["market"], part["large"] = market_of[s], int(size_of.get(s) == "Large")
         fc_parts.append(part)
@@ -128,13 +129,17 @@ def main():
     ED = EM.add_market(pd.concat(e_parts, ignore_index=True), M)
     del e_parts, e_cs
     edge = EM.study(ED, SL.SPLIT)
-    edge = EM.study_setups(EM.add_market(pd.concat(e_setup, ignore_index=True), M), SL.SPLIT, edge)
-    del e_setup
+    edge = EM.study_setups(EM.add_market(pd.concat(e_setup, ignore_index=True), M), SL.SPLIT, edge, paths=paths)
+    del e_setup, paths
     for sd_ in ("rise", "fall"):
         m_ = edge["setup_" + sd_]
         print("setup-day model %s (walk-forward): AUC %.3f; all setup days check %.3f (opposite %.3f, n %d); %s; calibration %s" % (sd_, m_["auc"] or 0, m_["check"]["all"]["hit"] or 0, m_["check"]["all"]["other"] or 0, m_["check"]["all"]["n"],
               "; ".join("%s: check %.3f (opposite %.3f, n %d), worst quarter %.3f, median quarter %.3f, passed %s" % (k, t["check"]["hit"] or 0, t["check"]["other"] or 0, t["check"]["n"], t["check"]["worst_quarter"] or 0, t["check"]["median_quarter"] or 0, t["passed"]) for k, t in m_["tiers"].items()),
               m_.get("calibration")))
+        lv = m_.get("live") or {}
+        print("  daily re-check %s: passed %s; %s" % (sd_, lv.get("passed"), "; ".join("%s: fixed tag %.3f (%d rows, %d setups) -> kept %.3f (%d rows, %d setups), dropped %.3f" % (
+              k, t["fixed"]["hit"] or 0, t["fixed"]["row_days"], t["fixed"]["setups"], t["live"]["hit"] or 0, t["live"]["row_days"], t["live"]["setups"], t["dropped"]["hit"] or 0)
+              for k, t in (lv.get("tiers") or {}).items())))
     edge["built"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="minutes")
     json.dump(rnd(edge, 6), open(a.edge, "w"), separators=(",", ":"))
     for sd_ in ("rise", "fall"):

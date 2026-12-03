@@ -123,7 +123,7 @@ def _pred(rows, w, mean, std):
     return SM.predict(design(raw(rows), mean, std), w)
 
 
-def study_setups(S, cut, out):
+def study_setups(S, cut, out, paths=None):
     """S: EVERY setup day (rise setups or fall rules) from SL.STUDY_FROM with features, outcomes and the run starts (<flag>_st).
     For each table:
       * walk-forward check: for every quarter from SPLIT, a model fitted only on that table's setup days whose outcome was known before the
@@ -132,7 +132,8 @@ def study_setups(S, cut, out):
       * tiers: Very strong = top 10%, Strong = top 25% of the run starts known at the time (by that model's chance); judged on the check quarters,
         overall and quarter by quarter; a tier is used only if it reached the goal at least PASS_RATIO times as often as all setup days;
       * calibration: the out-of-sample chances against what happened (logistic recalibration), so the chance shown matches past outcomes;
-      * the model used from now on is fitted on ALL setup days whose outcome is known (the latest data)."""
+      * the model used from now on is fitted on ALL setup days whose outcome is known (the latest data);
+      * with paths (sym -> (dates, closes)): the daily re-check of listed rows (study_live), from walk-forward chances since LIVE_FROM."""
     cut = pd.Timestamp(cut)
     S = S[S.y_rise.notna() & S.y_fall.notna()]
     for side, flags, y, yo in (("rise", SL.ORDER, "y_rise", "y_fall"), ("fall", HF.FALL_ORDER, "y_fall", "y_rise")):
@@ -142,7 +143,8 @@ def study_setups(S, cut, out):
         T_["start"] = T_[stc].fillna(False).any(axis=1) if stc else True
         T_["q"] = T_.date.dt.to_period("Q")
         oos = []
-        for q in sorted(T_[T_.date >= cut].q.unique()):
+        start = min(cut, pd.Timestamp(LIVE_FROM)) if paths is not None else cut     # earlier quarters only feed the daily re-check (below)
+        for q in sorted(T_[T_.date >= start].q.unique()):
             known = q.start_time - pd.Timedelta(days=65)          # outcome (42 trading days) known before the quarter began
             tr = T_[T_.date < known]
             if len(tr) < 500:
@@ -153,9 +155,11 @@ def study_setups(S, cut, out):
             if not len(te):
                 continue
             p = _pred(te, w, mu, sd)
-            oos.append(pd.DataFrame({"q": str(q), "p": p, "y": te[y].values, "yo": te[yo].values,
-                                     "very_strong": p >= np.quantile(ptr, 0.90), "strong": p >= np.quantile(ptr, 0.75)}))
-        O = pd.concat(oos, ignore_index=True) if oos else pd.DataFrame(columns=["q", "p", "y", "yo", "very_strong", "strong"])
+            t10, t25 = np.quantile(ptr, 0.90), np.quantile(ptr, 0.75)
+            oos.append(pd.DataFrame({"q": str(q), "p": p, "y": te[y].values, "yo": te[yo].values, "very_strong": p >= t10, "strong": p >= t25,
+                                     "thr_very_strong": t10, "thr_strong": t25, "sym": te.sym.values, "date": te.date.values, "rv20": te.rv20.values}))
+        OA = pd.concat(oos, ignore_index=True) if oos else pd.DataFrame(columns=["q", "p", "y", "yo", "very_strong", "strong", "date"])
+        O = OA[pd.to_datetime(OA.date) >= cut] if len(OA) else OA
         res = dict(check=dict(all=dict(n=int(len(O)), hit=float(O.y.mean()) if len(O) else None, other=float(O.yo.mean()) if len(O) else None)),
                    auc=auc(O.y.values.astype(float), O.p.values) if len(O) else None, tiers={}, walk_forward=True, quarters=sorted(O.q.unique().tolist()))
         allq = O.groupby("q").y.mean() if len(O) else pd.Series(dtype=float)
@@ -187,8 +191,127 @@ def study_setups(S, cut, out):
                    fit_to=str(T_.date.max().date()), all_starts=dict(n=int(T_.start.sum()), hit=float(T_[T_.start][y].mean())))
         imp = sorted(zip(columns(), w[1:]), key=lambda t: -abs(t[1]))[:12]
         res["top"] = [dict(feature=f, weight=float(x)) for f, x in imp]
+        if paths is not None and len(OA):
+            res["live"] = study_live(OA, paths, side, cut, res)
         out["setup_" + side] = res
     return out
+
+
+# ---- daily re-check of listed rows. A row stays listed for 42 trading days after its setup day, but its setup-day chance is fixed while the
+# price moves. The chance now (of reaching the same target, setup-day close +20% or -20%, by the same deadline) comes from a small logistic
+# model on: the setup-day chance (logit), the move still needed in units of the stock's setup-day volatility over the days left (z), the
+# change since the setup day (log) and the share of the 42 days gone. A tag is kept only while the chance now is at or above that tier's
+# cut-off; on the check years this picked listed rows that reached the target far more often than tags fixed on the setup day.
+LIVE_FROM = "2023-01-01"      # walk-forward chances from this quarter on feed the re-check (its own check uses only rows from SPLIT)
+GOAL = {"rise": 1 + SL.RISE, "fall": 1 - HF.FALL}
+LIVE_LAM = 1.0
+
+
+def _logit(p):
+    p = np.clip(np.asarray(p, float), 1e-4, 1 - 1e-4)
+    return np.log(p / (1 - p))
+
+
+def live_design(lp0, c0, ck, rv, k, side):
+    """Inputs of the re-check for listed rows: k = trading days since the setup day (0 = the setup day), ck = close now."""
+    c0, ck, rv, k = (np.asarray(v, float) for v in (c0, ck, rv, k))
+    left = np.maximum(SL.HORIZON - k, 1)
+    tgt = c0 * GOAL[side]
+    gap = np.log(tgt / ck) if side == "rise" else np.log(ck / tgt)
+    z = gap / (np.clip(rv, 0.05, 3) * np.sqrt(left / 252.0))
+    lp0 = np.broadcast_to(np.asarray(lp0, float), z.shape)
+    return np.column_stack([np.ones(z.shape), lp0, np.clip(z, -3, 8), np.log(ck / c0), k / SL.HORIZON])
+
+
+def live_rows(OA, paths, side):
+    """One row per listed day of every walk-forward run start: day k = 0..41 after the setup day, until the target is reached.
+    y = the target is reached after day k by the deadline."""
+    H = SL.HORIZON
+    parts = []
+    for sym, g in OA.groupby("sym", sort=False):
+        if sym not in paths:
+            continue
+        d, c = paths[sym]
+        idx = np.searchsorted(d, pd.to_datetime(g.date).values)
+        for i, r in zip(idx, g.itertuples(index=False)):
+            if i >= len(d) or d[i] != np.datetime64(pd.Timestamp(r.date)) or not np.isfinite(r.rv20) or r.rv20 <= 0:
+                continue
+            w = c[i + 1:i + 1 + H]
+            if len(w) < H:
+                continue
+            c0 = c[i]
+            hitv = w >= c0 * GOAL[side] if side == "rise" else w <= c0 * GOAL[side]
+            hd = int(np.argmax(hitv)) + 1 if hitv.any() else H + 1
+            ks = np.arange(0, min(hd, H))
+            ck = np.concatenate([[c0], w])[ks]
+            parts.append(pd.DataFrame({"sym": sym, "d0": r.date, "q": r.q, "k": ks, "c0": c0, "ck": ck, "rv": r.rv20, "lp0": float(_logit(r.p)),
+                                       "very_strong": bool(r.very_strong), "strong": bool(r.strong), "thr_very_strong": r.thr_very_strong,
+                                       "thr_strong": r.thr_strong, "y": float(hd <= H)}))
+    return pd.concat(parts, ignore_index=True) if parts else None
+
+
+def study_live(OA, paths, side, cut, res):
+    """Fit the re-check on listed rows of setups before SPLIT (minus 65 days, so every outcome was known), judge it unchanged on the rows of
+    setups from SPLIT: for each tier, the rows whose setup day was in the tier (tag fixed on the setup day) against the rows that also had
+    a chance now at or above the tier's cut-off. Passed if the re-checked rows reached the target more often for every tier.
+    The re-check used from now on is fitted on all rows (outcome known)."""
+    R = live_rows(OA, paths, side)
+    if R is None or not len(R):
+        return None
+    d0 = pd.to_datetime(R.d0)
+    X = live_design(R.lp0, R.c0, R.ck, R.rv, R.k, side)
+    trm = (d0 < cut - pd.Timedelta(days=65)).values
+    tem = (d0 >= cut).values
+    if trm.sum() < 2000 or tem.sum() < 2000:
+        return dict(passed=False, why="too few rows", n_build=int(trm.sum()), n_check=int(tem.sum()))
+    w = SM.fit_logit(X[trm], R.y.values[trm], lam=LIVE_LAM)
+    pl = SM.predict(X, w)
+    T = R[tem].assign(pl=pl[tem])
+
+    def grp(G):
+        return dict(row_days=int(len(G)), hit=(float(G.y.mean()) if len(G) else None), setups=int(G.groupby(["sym", "d0"]).ngroups) if len(G) else 0)
+    tiers, ok = {}, True
+    for name, _ in TIERS:
+        fixed = T[T[name]]
+        kept = fixed[fixed.pl >= fixed["thr_" + name]]
+        dropped = fixed[fixed.pl < fixed["thr_" + name]]
+        byq = kept.groupby("q").y.agg(["mean", "size"])
+        byf = fixed.groupby("q").y.mean()
+        tiers[name] = dict(fixed=grp(fixed), live=grp(kept), dropped=grp(dropped),
+                           by_quarter={str(k_): dict(hit=float(v["mean"]), n=int(v["size"]), fixed=float(byf.get(k_, np.nan))) for k_, v in byq.iterrows()})
+        if (res["tiers"].get(name) or {}).get("passed"):
+            ok = ok and kept.groupby(["sym", "d0"]).ngroups >= SL.MIN_CASES and len(kept) and len(fixed) and kept.y.mean() > fixed.y.mean()
+    wa = SM.fit_logit(X, R.y.values, lam=LIVE_LAM)          # used from now on: every listed row with a known outcome
+    return dict(passed=bool(ok), coef=[float(x) for x in w], coef_now=[float(x) for x in wa], inputs=["const", "logit chance on the setup day", "z: move still needed / (volatility x sqrt(days left / 252))", "log change since the setup day", "share of the 42 days gone"],
+                n_build=int(trm.sum()), n_check=int(tem.sum()), n_fit=int(len(R)), base_check=float(T.y.mean()), tiers=tiers,
+                calibration=SM.groups(T.pl.values, T.y.values), build_from=str(d0[trm].min().date()), check_from=str(cut.date()))
+
+
+def setup_raw(model, df, side):
+    """The setup-day model's raw chance (the scale of the tier cut-offs) for one row."""
+    m = model.get("setup_" + side)
+    if not m:
+        return None
+    return float(SM.predict(design(raw(df), m["mean"], m["std"]), np.array(m["coef"]))[0])
+
+
+def score_live(model, side, p_raw, c0, ck, rv, k):
+    """Chance now of reaching the row's target by its deadline, and the tag that still holds now (None if none): a tier is kept only if the
+    setup-day chance was in it AND the chance now is at or above its cut-off. Returns (None, None) when the re-check did not pass its test
+    (then the setup-day tag is used as before) or the row is past its deadline."""
+    m = model.get("setup_" + side) or {}
+    lv = m.get("live")
+    if not lv or not lv.get("passed") or p_raw is None or k >= SL.HORIZON or not (rv and rv > 0):
+        return None, None
+    X = live_design(_logit(p_raw), [c0], [ck], [rv], [k], side)
+    p = float(SM.predict(X, np.array(lv["coef_now"]))[0])
+    tag = None
+    for name, _ in TIERS:
+        t = m["tiers"].get(name) or {}
+        if t.get("passed") and t.get("threshold") is not None and p_raw >= t["threshold"] and p >= t["threshold"]:
+            tag = name
+            break
+    return p, tag
 
 
 def calibrated(m, p):

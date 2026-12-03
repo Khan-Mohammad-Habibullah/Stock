@@ -174,6 +174,8 @@ def main():
     ap.add_argument("--done", default=DONE)
     ap.add_argument("--hstudy", default=HSTUDY)
     ap.add_argument("--cfc", default=CFC_OUT, help="forecasts for the current candidates of Table C (Strategy tab)")
+    ap.add_argument("--edge", default=EDGE_FILE, help="the setup-day model and its daily re-check (written monthly by holdings_study.py)")
+    ap.add_argument("--setups", default=SETUPS_CUR, help="Table C's current candidates (read only)")
     a = ap.parse_args()
     now = datetime.datetime.fromisoformat(a.now) if a.now else datetime.datetime.now(datetime.timezone.utc)
     local = now.astimezone(STO)
@@ -246,7 +248,7 @@ def main():
             covered.setdefault(s, dict(sym=s, name=t.get("description") or s, market=HF.MKT_OF_EXCHANGE[ex], tv=t, log_only=True))
     # the current candidates of Table C on the Strategy tab: their markets' stock lists are fetched too, so they get the same forecast as the holdings
     try:
-        SCUR = json.load(open(SETUPS_CUR))
+        SCUR = json.load(open(a.setups))
         cand = {c["sym"]: c["market"] for c in SCUR.get("candidates", []) if c.get("market") in {m["k"] for m in SD.MARKETS}}
     except Exception:
         SCUR, cand = {}, {}
@@ -283,7 +285,7 @@ def main():
     SL.add_washout(Fu, uni_mk)
     br = pd.concat([pd.DataFrame({"mk": uni_mk[s], "date": df.date.values, "breadth": df.breadth.values}) for s, df in Fu.items()]).drop_duplicates(["mk", "date"]).set_index(["mk", "date"]).breadth
     # the stronger rise/fall model (edge_model.py, fitted monthly): market medians of the 1- and 3-month returns for its inputs
-    EDGE = json.load(open(EDGE_FILE)) if os.path.exists(EDGE_FILE) else None
+    EDGE = json.load(open(a.edge)) if os.path.exists(a.edge) else None
     M_edge = None
     if EDGE:
         xs = []
@@ -319,6 +321,44 @@ def main():
             return dict(p=round(p, 3), tag=tag, strong=bool(tag))
         pr, pf = EM.score(EDGE, df_.iloc[[i]])
         return dict(p=round(float(pr[0] if side == "rise" else pf[0]), 3))
+
+    # the daily re-check of listed rows (edge_model.study_live): the chance now of reaching the row's own target by its deadline, and the tag
+    # that still holds (a tier is kept only while the chance now is at or above its cut-off). Its own live record (one entry per tagged row
+    # and day, judged at the deadline) suspends a side's re-checked tags if, after 20 judged setups, they reached the target less often than
+    # all listed rows did on the check years.
+    live_rec, live_susp = {}, {}
+    for side_ in ("rise", "fall"):
+        es = [e for e in LOGD if e.get("kind") == "live_" + side_]
+        done = [e for e in es if e.get("status") in ("hit", "missed")]
+        lvm = (((EDGE or {}).get("setup_" + side_) or {}).get("live") or {})
+        base = lvm.get("base_check")
+        nset = len({(e["sym"], e["setup_day"]) for e in done})
+        rate = float(np.mean([e["status"] == "hit" for e in done])) if done else None
+        live_susp[side_] = bool(nset >= 20 and base is not None and rate < base)
+        live_rec[side_] = dict(logged=len(es), judged=len(done), setups=nset, hits=sum(e["status"] == "hit" for e in done), rate=rate,
+                               avg_p=(float(np.mean([e["p"] for e in done])) if done else None), base=base, suspended=live_susp[side_],
+                               since=min([e["date"] for e in es] or [None]) if es else None,
+                               by_tag={t: dict(judged=len([e for e in done if e["tag"] == t]), hits=sum(e["status"] == "hit" for e in done if e["tag"] == t)) for t in ("very_strong", "strong")})
+
+    def edge_live(df_, sd, side, done_):
+        """The chance now of the row's target by its deadline and the tag that still holds; None when the re-check is not in use.
+        why: 'reached' (target already met), 'deadline' (past it), 'below' (the setup-day tag no longer holds: the chance now is under its cut-off)."""
+        m_ = (EDGE or {}).get("setup_" + side) or {}
+        if not (m_.get("live") or {}).get("passed"):
+            return None
+        k_ = len(df_) - 1 - sd
+        if done_:
+            return dict(p=None, tag=None, why="reached")
+        if k_ >= SL.HORIZON:
+            return dict(p=None, tag=None, why="deadline")
+        pr_ = EM.setup_raw(EDGE, df_.iloc[[sd]], side)
+        p_, tag_ = EM.score_live(EDGE, side, pr_, float(df_.c.iloc[sd]), float(df_.c.iloc[-1]), float(df_.rv20.iloc[sd]), k_)
+        if p_ is None:
+            return None
+        if live_susp.get(side):
+            tag_ = None
+        t0 = EM.score_setup(EDGE, df_.iloc[[sd]], side)[1]
+        return dict(p=round(p_, 3), tag=tag_, why=("below" if t0 and not tag_ else None), k=int(k_))
 
     last_bar = {}
     for mk in need:
@@ -410,7 +450,7 @@ def main():
                         target=fmt(target), typ=([XC.trading_days_after(mk, sd_date, max(1, int(round(q)))).isoformat() for q in dq] if dq else None),
                         deadline=XC.trading_days_after(mk, sd_date, SL.HORIZON).isoformat(), since=fmt(r_now.c / rsd.c - 1), max_since=fmt(mx),
                         levels={kk: fmt(vv) for kk, vv in lv.items()}, status=status, vb=(vbucket(edges, rsd.rv20) if edges else None),
-                        edge=edge_at(df, sd, "rise"), edge_now=edge_at(df, n - 1, "rise", now=True))
+                        edge=edge_at(df, sd, "rise"), edge_now=edge_at(df, n - 1, "rise", now=True), edge_live=edge_live(df, sd, "rise", status == "reached"))
         W = runs_in_window(df, SL.ORDER, W=SL.HORIZON)     # listed until the deadline: any setup that started within the last 42 trading days
         if any(w["starts_in"] for w in W.values()):
             rows_up.append(make_up(W, min(st for w in W.values() for st in w["starts_in"])))
@@ -437,7 +477,7 @@ def main():
                         typ=fall_dates(best, mk, sd_date),
                         est=ef, level=fmt(lvl), deadline=XC.trading_days_after(mk, sd_date, HF.M2).isoformat(),
                         since=fmt(r_now.c / rsd.c - 1), min_since=(fmt(float(after.min())) if len(after) else None), status=status,
-                        edge=edge_at(df, sd, "fall"), edge_now=edge_at(df, n - 1, "fall", now=True),
+                        edge=edge_at(df, sd, "fall"), edge_now=edge_at(df, n - 1, "fall", now=True), edge_live=edge_live(df, sd, "fall", status == "fell"),
                         vb=(vbucket(edges, rsd.rv20) if edges else None))
         for allowed, sink in ((passed, rows_fall), (HF.FALL_ORDER if frules else [], rows_fall_all)):
             Wf = runs_in_window(df, allowed, W=HF.M2) if allowed else {}     # listed until the deadline (42 trading days)
@@ -524,7 +564,19 @@ def main():
             after = df[df.date > pd.Timestamp(eb)] if eb else df.iloc[0:0]
             now_s = dict(date=ld.isoformat(), close=fmt(last.c), match={c["setup"]: bool(last.get(c["setup"], False)) for c in rs if c.get("setup") in df},
                          max_close=(fmt(after.c.max()) if len(after) else None), min_close=(fmt(after.c.min()) if len(after) else None), setup_day=eb)
-            cfc[s] = dict(last_close=fmt(one.c.iloc[0]), last_date=ld.isoformat(), fc=f, now=now_s)
+            # signal strength, as in "Rise setups in your holdings": the setup-day chance of +20% and its tag, and the daily re-check
+            ce = None
+            if EDGE and eb and (df.date == pd.Timestamp(eb)).any():
+                dfe = df
+                if "market" not in dfe or "mom12_1" not in dfe:
+                    dfe = EF.stock_features(df.copy())
+                    dfe["market"] = mk
+                    dfe = EM.add_market(dfe, M_edge)
+                sd_c = int(np.where(dfe.date.values == np.datetime64(pd.Timestamp(eb)))[0][0])
+                e0 = edge_at(dfe, sd_c, "rise")
+                tgt_c = float(dfe.c.iloc[sd_c]) * (1 + SL.RISE)
+                ce = dict(e0 or {}, setup_day=eb, live=edge_live(dfe, sd_c, "rise", bool(len(after) and after.c.max() >= tgt_c)))
+            cfc[s] = dict(last_close=fmt(one.c.iloc[0]), last_date=ld.isoformat(), fc=f, now=now_s, edge=ce)
             if mk not in recent:
                 recent[mk] = [d.strftime("%Y-%m-%d") for d in df.date.iloc[-80:]]
         except Exception as e:
@@ -532,12 +584,18 @@ def main():
             print("forecast for %s failed: %s" % (s, e))
     if cand:
         json.dump(dict(built=now.isoformat(timespec="minutes"), built_local=local.isoformat(timespec="minutes"), setups_built=SCUR.get("built_local"),
-                       cut=(fcm_c or {}).get("cut"), stocks=cfc, missing=cmiss, recent_days=recent), open(a.cfc, "w"), separators=(",", ":"))
+                       cut=(fcm_c or {}).get("cut"), stocks=cfc, missing=cmiss, recent_days=recent, live_recheck=live_rec.get("rise"),
+                       edge=((lambda m_: {k: v for k, v in m_.items() if k not in ("coef", "mean", "std")})((EDGE or {}).get("setup_rise") or {}) or None)),
+                  open(a.cfc, "w"), separators=(",", ":"))
         print("Table C forecasts: %d of %d candidates (missing %s)" % (len(cfc), len(cand), ", ".join(cmiss) or "none"))
 
     # ---- tagged holdings that move together (60-day daily returns, correlation 0.6 or more) count as one bet: they are shown as linked
+    def cur_tag(r):
+        """The tag shown now: the re-checked one when the re-check is in use, otherwise the setup-day tag."""
+        return (r["edge_live"] or {}).get("tag") if r.get("edge_live") is not None else (r.get("edge") or {}).get("tag")
+
     def link_groups(rows):
-        tagged = [r for r in rows if (r.get("edge") or {}).get("tag") and r["sym"] in frames]
+        tagged = [r for r in rows if cur_tag(r) and r["sym"] in frames]
         if len(tagged) < 2:
             return
         R = pd.concat({r["sym"]: frames[r["sym"]].set_index("date").c.astype(float).pct_change().tail(60) for r in tagged}, axis=1)
@@ -598,6 +656,14 @@ def main():
             if e_.get("tag") and ("tag_" + side_, r["sym"], r["setup_day"]) not in have:
                 LOGD.append(dict(kind="tag_" + side_, sym=r["sym"], name=r["name"], market=r["market"], setup_day=r["setup_day"], tag=e_["tag"], p=e_["p"],
                                  entry_close=r["setup_close"], first_seen=local.date().isoformat(), status="open"))
+    have_live = {(e["kind"], e["sym"], e["setup_day"], e["date"]) for e in LOGD if e["kind"].startswith("live_")}
+    for side_, rows_ in (("rise", rows_up), ("fall", rows_fall_all)):
+        for r in rows_:
+            el_ = r.get("edge_live") or {}
+            if el_.get("tag") and ("live_" + side_, r["sym"], r["setup_day"], r["last_date"]) not in have_live:
+                LOGD.append(dict(kind="live_" + side_, sym=r["sym"], name=r["name"], market=r["market"], setup_day=r["setup_day"], date=r["last_date"],
+                                 tag=el_["tag"], p=el_["p"], close=r["last_close"], target=fmt(r["setup_close"] * (1 + SL.RISE if side_ == "rise" else 1 - HF.FALL)),
+                                 deadline=r["deadline"], first_seen=local.date().isoformat(), status="open"))
     for r in rows_up:
         if ("up", r["sym"], r["setup_day"]) not in have:
             LOGD.append(dict(kind="up", sym=r["sym"], name=r["name"], market=r["market"], setup_day=r["setup_day"], setups=[x["setup"] for x in r["setups"]], best=r["best"],
@@ -614,6 +680,13 @@ def main():
         if e["status"] != "open" or e["sym"] not in frames:
             continue
         df = frames[e["sym"]]
+        if e["kind"].startswith("live_"):     # a re-checked tag on one day: did a close after that day reach the target by the deadline?
+            w = df[(df.date > pd.Timestamp(e["date"])) & (df.date <= pd.Timestamp(e["deadline"]))].c.values
+            if len(w) and (w.max() >= e["target"] if e["kind"] == "live_rise" else w.min() <= e["target"]):
+                e.update(status="hit")
+            elif df.date.iloc[-1] >= pd.Timestamp(e["deadline"]):
+                e.update(status="missed")
+            continue
         after = df[df.date > pd.Timestamp(e["setup_day"])].c.values
         if e["kind"] == "tag_rise" or e["kind"] == "tag_fall":
             w = after[:SL.HORIZON]
@@ -655,7 +728,7 @@ def main():
                last_bar={mk: d.strftime("%Y-%m-%d") for mk, d in last_bar.items()}, window=SL.HORIZON, window_fall=HF.M2,
                checked=evaluated, held=len(pos),
                up=sorted(rows_up, key=lambda r: -(srate(r["best"]) or 0)), fall=rows_fall, fall_all=rows_fall_all, stocks=held, not_covered=sorted(not_covered, key=lambda x: x["name"]), mismatch=mism,
-               fall_passed=passed, live_up=live_up, live_fall=live_fall, notes=notes, tv_columns=tv_cols, live_tags=live_tags,
+               fall_passed=passed, live_up=live_up, live_fall=live_fall, notes=notes, tv_columns=tv_cols, live_tags=live_tags, live_recheck=live_rec,
                edge=(dict(built=EDGE.get("built"), cut=EDGE.get("cut"), rise={k: EDGE["rise"][k] for k in ("auc", "auc_vol_only", "brier", "brier_vol_only", "base_check", "top")},
                           fall={k: EDGE["fall"][k] for k in ("auc", "auc_vol_only", "brier", "brier_vol_only", "base_check", "top")},
                           strong_rise=EDGE.get("strong_rise"), strong_fall=EDGE.get("strong_fall"), n_check=EDGE.get("n_check"),
