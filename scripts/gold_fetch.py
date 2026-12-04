@@ -11,6 +11,7 @@
 Public data only; run by .github/workflows/gold.yml. Each part that fails is reported and left out, never invented.
 """
 import csv
+import http.cookiejar
 import io
 import json
 import os
@@ -21,7 +22,8 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "data", "gold_history.json")
-UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36"
+_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))   # as the stock rebuild does
 
 
 def get(url, body=None, timeout=40):
@@ -30,21 +32,33 @@ def get(url, body=None, timeout=40):
     if body is not None:
         data = json.dumps(body).encode()
         hdr["Content-Type"] = "text/plain;charset=UTF-8"
-    for k in range(4):
+    for k in range(5):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=hdr), timeout=timeout) as r:
+            with _opener.open(urllib.request.Request(url, data=data, headers=hdr), timeout=timeout) as r:
                 return r.read()
         except urllib.error.HTTPError as e:
-            if e.code in (400, 404) or k == 3:
+            if e.code in (400, 404) or k == 4:
                 raise
+            if e.code == 429:   # Yahoo asks to slow down: wait longer each time
+                time.sleep(15 * (k + 1))
+                continue
         except Exception:
-            if k == 3:
+            if k == 4:
                 raise
-        time.sleep(2 * (k + 1))
+        time.sleep(3 * (k + 1))
 
 
 def yahoo_daily(sym):
-    j = json.loads(get("https://query1.finance.yahoo.com/v8/finance/chart/%s?period1=0&period2=%d&interval=1d" % (urllib.parse.quote(sym), int(time.time()) + 86400)))
+    err = None
+    for host in ("query1", "query2"):
+        try:
+            j = json.loads(get("https://%s.finance.yahoo.com/v8/finance/chart/%s?range=max&interval=1d" % (host, urllib.parse.quote(sym))))
+            break
+        except Exception as e:
+            err = e
+            time.sleep(5)
+    else:
+        raise err
     res = j["chart"]["result"][0]
     q = res["indicators"]["quote"][0]
     rows = []
@@ -59,6 +73,21 @@ def yahoo_daily(sym):
     for r in rows:
         seen[r[0]] = r
     return [seen[d] for d in sorted(seen)], res["meta"]
+
+
+def stooq_daily(sym):
+    """Daily bars from Stooq's CSV download (spot gold xauusd since 1793 in monthly steps, daily in recent decades)."""
+    txt = get("https://stooq.com/q/d/l/?s=%s&i=d" % sym).decode("utf-8", "replace")
+    rows = []
+    for r in list(csv.reader(io.StringIO(txt)))[1:]:
+        try:
+            o, h, l, c = (float(x) for x in r[1:5])
+            rows.append([r[0], o, h, l, c, float(r[5]) if len(r) > 5 and r[5] else 0])
+        except (ValueError, IndexError):
+            pass
+    if len(rows) < 100:
+        raise Exception("Stooq %s: %r" % (sym, txt[:120]))
+    return rows
 
 
 def long_monthly():
@@ -92,6 +121,25 @@ def long_monthly():
     except Exception as e:
         print("  World Bank fallback failed: %s" % e)
     return [], None
+
+
+def cpi_us():
+    """US consumer prices, monthly since 1913: github.com/datasets/cpi-us (from the BLS), FRED as a fallback."""
+    for url in ("https://raw.githubusercontent.com/datasets/cpi-us/main/data/cpiai.csv",
+                "https://raw.githubusercontent.com/datasets/cpi-us/master/data/cpiai.csv"):
+        try:
+            txt = get(url).decode("utf-8")
+            rows = []
+            for r in list(csv.reader(io.StringIO(txt)))[1:]:
+                try:
+                    rows.append((r[0][:7], float(r[1])))
+                except (ValueError, IndexError):
+                    pass
+            if rows:
+                return rows, url
+        except Exception as e:
+            print("  CPI from %s failed: %s" % (url, e))
+    return fred("CPIAUCSL"), "FRED CPIAUCSL"
 
 
 def fred(series):
@@ -142,25 +190,41 @@ def tv_check():
 def main():
     out = {"fetched": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "sources": {}}
     try:
+        old = json.load(open(OUT))
+    except Exception:
+        old = {}
+    try:
         d, meta = yahoo_daily("GC=F")
         out["daily"], out["sources"]["daily"] = d, "Yahoo Finance GC=F (COMEX gold futures, front month), %s" % meta.get("currency")
         print("daily gold: %d bars %s .. %s, last %.2f" % (len(d), d[0][0], d[-1][0], d[-1][4]))
     except Exception as e:
-        print("daily gold failed: %s" % e)
+        print("daily gold from Yahoo failed: %s" % e)
+        try:
+            d = stooq_daily("xauusd")
+            out["daily"], out["sources"]["daily"] = d, "Stooq XAUUSD (spot gold, USD per troy ounce)"
+            print("daily gold from Stooq: %d bars %s .. %s, last %.2f" % (len(d), d[0][0], d[-1][0], d[-1][4]))
+        except Exception as e2:
+            print("daily gold from Stooq failed: %s" % e2)
     try:
         d, _ = yahoo_daily("SEK=X")
         out["usdsek"] = [[r[0], r[4]] for r in d]
         out["sources"]["usdsek"] = "Yahoo Finance SEK=X"
         print("USD/SEK: %d days, last %.4f" % (len(d), d[-1][4]))
     except Exception as e:
-        print("USD/SEK failed: %s" % e)
+        print("USD/SEK from Yahoo failed: %s" % e)
+        try:
+            d = stooq_daily("usdsek")
+            out["usdsek"], out["sources"]["usdsek"] = [[r[0], r[4]] for r in d], "Stooq USDSEK"
+            print("USD/SEK from Stooq: %d days, last %.4f" % (len(d), d[-1][4]))
+        except Exception as e2:
+            print("USD/SEK from Stooq failed: %s" % e2)
     rows, url = long_monthly()
     if rows:
         out["monthly"], out["sources"]["monthly"] = rows, url
         print("long monthly gold: %d months %s .. %s" % (len(rows), rows[0][0], rows[-1][0]))
     try:
-        c = fred("CPIAUCSL")
-        out["cpi"], out["sources"]["cpi"] = c, "FRED CPIAUCSL"
+        c, src = cpi_us()
+        out["cpi"], out["sources"]["cpi"] = c, src
         print("CPI: %d months to %s" % (len(c), c[-1][0]))
     except Exception as e:
         print("CPI failed: %s" % e)
@@ -169,8 +233,14 @@ def main():
             out["tv"] = tv_check()
         except Exception as e:
             print("TradingView check failed: %s" % e)
+    for k in ("daily", "usdsek", "monthly", "cpi", "tv"):
+        if k not in out and k in old:   # a source failed today: keep the last good copy, and say so
+            out[k] = old[k]
+            out["sources"][k] = old.get("sources", {}).get(k)
+            out.setdefault("stale", []).append(k)
+            print("  kept the earlier copy of", k)
     if "daily" not in out:
-        sys.exit("no daily gold prices: keeping the old file")
+        sys.exit("no daily gold prices")
     json.dump(out, open(OUT, "w"), separators=(",", ":"))
     print("wrote", OUT, os.path.getsize(OUT), "bytes")
 
