@@ -1,0 +1,77 @@
+name: Gold forecasts
+
+on:
+  schedule:
+    # 06:35 UTC every day: the previous day's gold close is final (COMEX settles at 17:00 New York time)
+    - cron: "35 6 * * *"
+  workflow_dispatch:
+    inputs:
+      tv:
+        description: "Also check TradingView's screener columns for gold (slow)"
+        required: false
+        default: "no"
+      study:
+        description: "Run the forecast study again now (otherwise on the first day of each month)"
+        required: false
+        default: "no"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/gold.py"
+      - "scripts/gold_fetch.py"
+      - "scripts/gold_study.py"
+      - ".github/workflows/gold.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gold
+  cancel-in-progress: false
+
+jobs:
+  gold:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Python packages
+        run: pip install -q numpy openpyxl
+
+      - name: Fetch gold's price history
+        run: |
+          if [ "${{ github.event.inputs.tv }}" = "yes" ]; then python3 scripts/gold_fetch.py --tv; else python3 scripts/gold_fetch.py; fi
+
+      - name: Forecast study (first day of the month, when asked, or when it is missing)
+        run: |
+          if [ ! -f scripts/gold_study.py ]; then echo "no study script yet"; exit 0; fi
+          if [ "${{ github.event.inputs.study }}" = "yes" ] || [ ! -f data/gold_study.json ] || [ "$(date -u +%d)" = "01" ] || [ "${{ github.event_name }}" = "push" ]; then
+            python3 scripts/gold_study.py
+          else
+            echo "study kept from $(python3 -c 'import json;print(json.load(open("data/gold_study.json")).get("made"))')"
+          fi
+
+      - name: Forecasts
+        run: |
+          if [ -f scripts/gold.py ]; then python3 scripts/gold.py; else echo "no forecast script yet"; fi
+
+      - name: Commit and push if anything changed
+        run: |
+          git config user.name "gold-data-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/gold_history.json
+          for f in data/gold.json data/gold_study.json data/gold_log.json; do [ -f "$f" ] && git add "$f"; done
+          if git diff --cached --quiet; then
+            echo "No data changes, nothing to commit."
+          else
+            git commit -m "Update gold forecasts ($(date -u +%Y-%m-%d))"
+            for i in 1 2 3 4 5; do
+              git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0
+              sleep 10
+            done
+            exit 1
+          fi
