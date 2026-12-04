@@ -59,7 +59,7 @@ def load(cutoff=None):
     d = pd.DataFrame(h["daily"], columns=["date", "o", "h", "l", "c", "v"])
     d["date"] = pd.to_datetime(d["date"])
     d = d.set_index("date").astype(float)
-    d = d[d.index.dayofweek < 5]          # a few stray weekend rows in the futures series
+    d = d[d.index.day_of_week < 5]        # a few stray weekend rows in the futures series
     # gold trades through the night: a bar dated today is still open until the session ends (22:00 UTC; 21:00 in summer)
     now = datetime.datetime.now(datetime.timezone.utc)
     last_done = now.date() if now.hour >= 22 else now.date() - datetime.timedelta(days=1)
