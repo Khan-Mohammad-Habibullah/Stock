@@ -11,6 +11,7 @@
 Public data only; run by .github/workflows/gold.yml. Each part that fails is reported and left out, never invented.
 """
 import csv
+import datetime
 import http.cookiejar
 import io
 import json
@@ -19,6 +20,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+from zoneinfo import ZoneInfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "data", "gold_history.json")
@@ -65,33 +67,20 @@ def yahoo_daily(sym):
     if res["meta"].get("dataGranularity", "1d") != "1d":
         raise Exception("Yahoo gave %s bars, not daily" % res["meta"].get("dataGranularity"))
     q = res["indicators"]["quote"][0]
+    tz = ZoneInfo(res["meta"].get("exchangeTimezoneName") or "UTC")
     rows = []
     for i, t in enumerate(res.get("timestamp") or []):
         o, h, l, c, v = (q[k][i] for k in ("open", "high", "low", "close", "volume"))
         if c is None or c <= 0:
             continue
-        d = time.strftime("%Y-%m-%d", time.gmtime(t + res["meta"].get("gmtoffset", 0)))
+        # the bar's date in the exchange's own time zone (a fixed offset would shift every bar by a day in summer time)
+        d = datetime.datetime.fromtimestamp(t, tz).strftime("%Y-%m-%d")
         rows.append([d, o if o else c, h if h else c, l if l else c, c, v or 0])
     # one row per date (the latest wins)
     seen = {}
     for r in rows:
         seen[r[0]] = r
     return [seen[d] for d in sorted(seen)], res["meta"]
-
-
-def stooq_daily(sym):
-    """Daily bars from Stooq's CSV download (spot gold xauusd since 1793 in monthly steps, daily in recent decades)."""
-    txt = get("https://stooq.com/q/d/l/?s=%s&i=d" % sym).decode("utf-8", "replace")
-    rows = []
-    for r in list(csv.reader(io.StringIO(txt)))[1:]:
-        try:
-            o, h, l, c = (float(x) for x in r[1:5])
-            rows.append([r[0], o, h, l, c, float(r[5]) if len(r) > 5 and r[5] else 0])
-        except (ValueError, IndexError):
-            pass
-    if len(rows) < 100:
-        raise Exception("Stooq %s: %r" % (sym, txt[:120]))
-    return rows
 
 
 def long_monthly():
@@ -199,28 +188,15 @@ def main():
         old = {}
     try:
         d, meta = yahoo_daily("GC=F")
-        out["daily"], out["sources"]["daily"] = d, "Yahoo Finance GC=F (COMEX gold futures, front month), %s" % meta.get("currency")
         if len(d) < 5000:
             raise Exception("only %d daily bars" % len(d))
+        wk = [datetime.date.fromisoformat(r[0]).weekday() for r in d[-1000:]]
+        if wk.count(0) < 150 or wk.count(4) < 150 or wk.count(5) + wk.count(6) > 5:   # Mondays and Fridays present, no weekend bars
+            raise Exception("bar dates look shifted (weekday counts %s)" % [wk.count(k) for k in range(7)])
+        out["daily"], out["sources"]["daily"] = d, "Yahoo Finance GC=F (COMEX gold futures, front month), %s" % meta.get("currency")
         print("daily gold: %d bars %s .. %s, last %.2f" % (len(d), d[0][0], d[-1][0], d[-1][4]))
     except Exception as e:
         print("daily gold from Yahoo failed: %s" % e)
-        try:
-            d = stooq_daily("xauusd")
-            out["daily"], out["sources"]["daily"] = d, "Stooq XAUUSD (spot gold, USD per troy ounce)"
-            print("daily gold from Stooq: %d bars %s .. %s, last %.2f" % (len(d), d[0][0], d[-1][0], d[-1][4]))
-        except Exception as e2:
-            print("daily gold from Stooq failed: %s" % e2)
-    # spot gold (XAU/USD), the price TradingView's live page shows (TVC:GOLD): forecasts are built on it when it is there
-    try:
-        sp = stooq_daily("xauusd")
-        sp = [r for r in sp if r[0] >= "1990-01-01"]
-        if len(sp) < 5000:
-            raise Exception("only %d spot bars" % len(sp))
-        out["spot"], out["sources"]["spot"] = sp, "Stooq XAUUSD (spot gold, USD per troy ounce)"
-        print("spot gold: %d bars %s .. %s, last %.2f" % (len(sp), sp[0][0], sp[-1][0], sp[-1][4]))
-    except Exception as e:
-        print("spot gold from Stooq failed: %s" % e)
     try:
         d, _ = yahoo_daily("SEK=X")
         out["usdsek"] = [[r[0], r[4]] for r in d]
@@ -228,12 +204,6 @@ def main():
         print("USD/SEK: %d days, last %.4f" % (len(d), d[-1][4]))
     except Exception as e:
         print("USD/SEK from Yahoo failed: %s" % e)
-        try:
-            d = stooq_daily("usdsek")
-            out["usdsek"], out["sources"]["usdsek"] = [[r[0], r[4]] for r in d], "Stooq USDSEK"
-            print("USD/SEK from Stooq: %d days, last %.4f" % (len(d), d[-1][4]))
-        except Exception as e2:
-            print("USD/SEK from Stooq failed: %s" % e2)
     rows, url = long_monthly()
     if rows:
         out["monthly"], out["sources"]["monthly"] = rows, url
@@ -249,7 +219,7 @@ def main():
             out["tv"] = tv_check()
         except Exception as e:
             print("TradingView check failed: %s" % e)
-    for k in ("daily", "spot", "usdsek", "monthly", "cpi", "tv"):
+    for k in ("daily", "usdsek", "monthly", "cpi", "tv"):
         if k not in out and k in old:   # a source failed today: keep the last good copy, and say so
             out[k] = old[k]
             out["sources"][k] = old.get("sources", {}).get(k)
