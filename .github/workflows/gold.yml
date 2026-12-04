@@ -40,7 +40,7 @@ jobs:
           python-version: "3.12"
 
       - name: Python packages
-        run: pip install -q numpy openpyxl
+        run: pip install -q numpy pandas openpyxl
 
       - name: Fetch gold's price history
         run: |

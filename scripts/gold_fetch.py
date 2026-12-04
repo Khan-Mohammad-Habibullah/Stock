@@ -211,6 +211,16 @@ def main():
             print("daily gold from Stooq: %d bars %s .. %s, last %.2f" % (len(d), d[0][0], d[-1][0], d[-1][4]))
         except Exception as e2:
             print("daily gold from Stooq failed: %s" % e2)
+    # spot gold (XAU/USD), the price TradingView's live page shows (TVC:GOLD): forecasts are built on it when it is there
+    try:
+        sp = stooq_daily("xauusd")
+        sp = [r for r in sp if r[0] >= "1990-01-01"]
+        if len(sp) < 5000:
+            raise Exception("only %d spot bars" % len(sp))
+        out["spot"], out["sources"]["spot"] = sp, "Stooq XAUUSD (spot gold, USD per troy ounce)"
+        print("spot gold: %d bars %s .. %s, last %.2f" % (len(sp), sp[0][0], sp[-1][0], sp[-1][4]))
+    except Exception as e:
+        print("spot gold from Stooq failed: %s" % e)
     try:
         d, _ = yahoo_daily("SEK=X")
         out["usdsek"] = [[r[0], r[4]] for r in d]
@@ -239,7 +249,7 @@ def main():
             out["tv"] = tv_check()
         except Exception as e:
             print("TradingView check failed: %s" % e)
-    for k in ("daily", "usdsek", "monthly", "cpi", "tv"):
+    for k in ("daily", "spot", "usdsek", "monthly", "cpi", "tv"):
         if k not in out and k in old:   # a source failed today: keep the last good copy, and say so
             out[k] = old[k]
             out["sources"][k] = old.get("sources", {}).get(k)
