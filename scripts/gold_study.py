@@ -6,8 +6,9 @@ Every candidate method is tested walk-forward: each past forecast is made with o
 (models are refitted on every date, on the pairs whose outcome was already known). A method is chosen on one period and must also
 do better than the plain average drift on the later period it had not been chosen on; otherwise the average drift is used.
 
-  Middle (the most likely change):  no change · the average drift so far · the drift plus a tilt from one reading, fitted on past
-                                    data: recent returns (1 day to 12 months), 12-1 month momentum and its sign, distance from the 50-
+  Middle (the most likely change):  the baseline is gold's average monthly change since August 1971, scaled to the period (the
+                                    same for every horizon); candidates: no change · the average of the horizon's own past changes since
+                                    2000 · the baseline plus a tilt from one reading, slope fitted on past data: recent returns (1 day to 12 months), 12-1 month momentum and its sign, distance from the 50-
                                     and 200-day averages and from the 52-week high, RSI, TradingView's technical rating recomputed from
                                     daily bars (moving averages, oscillators, summary), the same calendar month in past years; for 3, 5
                                     and 10 years also gold's price after inflation against its average since 1971, and the last 5 years.
@@ -59,6 +60,10 @@ def load(cutoff=None):
     d["date"] = pd.to_datetime(d["date"])
     d = d.set_index("date").astype(float)
     d = d[d.index.dayofweek < 5]          # a few stray weekend rows in the futures series
+    # gold trades through the night: a bar dated today is still open until the session ends (22:00 UTC; 21:00 in summer)
+    now = datetime.datetime.now(datetime.timezone.utc)
+    last_done = now.date() if now.hour >= 22 else now.date() - datetime.timedelta(days=1)
+    d = d[d.index <= pd.Timestamp(last_done)]
     m = pd.Series({pd.Period(k, "M"): v for k, v in h["monthly"]}).sort_index()
     cpi = pd.Series({pd.Period(k, "M"): v for k, v in h["cpi"]}).sort_index()
     fx = pd.Series({pd.Timestamp(k): v for k, v in h.get("usdsek", [])}).sort_index()
@@ -164,13 +169,16 @@ def origins_daily(idx, size):
 
 
 # ------------------------------------------------------------------ walk-forward machinery
-def walk(o_dates, t_dates, y, X, eval_from):
+def walk(o_dates, t_dates, y, X, base=None):
     """Expanding fits for each origin with the pairs whose target date is not after it.
-    Returns per origin (from eval_from): the drift forecast and, for each feature, the drift + tilt forecast."""
+    Returns per origin: the average of the changes seen so far ("drift_same", for this horizon's own past periods) and, for each
+    feature, the baseline drift plus a tilt: slope x (reading - its average so far), the slope fitted on the past pairs."""
     order = np.argsort(t_dates, kind="stable")
     ts = t_dates[order]
     ys = y[order]
     out = {"drift": np.full(len(y), np.nan)}
+    if base is None:
+        base = None
     cs1 = np.concatenate([[0], np.cumsum(np.ones_like(ys))])
     csy = np.concatenate([[0], np.cumsum(ys)])
     k_at = np.searchsorted(ts, o_dates, side="right")         # usable pairs at each origin
@@ -189,10 +197,11 @@ def walk(o_dates, t_dates, y, X, eval_from):
         with np.errstate(invalid="ignore", divide="ignore"):
             den = n_ * sxx - sx * sx
             b = np.where(den > 1e-12 * np.maximum(n_, 1) ** 2, (n_ * sxy - sx * sy) / np.where(den == 0, 1, den), np.nan)
-            a = (sy - b * sx) / n_
-            pred = a + b * x
+            xbar = sx / n_
+            lvl = base if base is not None else out["drift"]
+            pred = lvl + b * (x - xbar)
+        pred = np.where(np.isfinite(b), pred, lvl)                # nothing to fit yet: the baseline
         pred[(n_ < 40) | ~np.isfinite(x)] = np.nan
-        pred = np.where(np.isfinite(b), pred, out["drift"])       # nothing to fit yet: the drift
         out[f] = pred
     return out
 
@@ -295,12 +304,14 @@ def study_daily(d, F, key, size):
             if prev.sum() >= 5:
                 seas[i] = y[prev].mean()
         X["season"] = seas
-    preds = walk(od, td, y, X, None)
+    # the baseline: gold's average monthly change since August 1971 (complete months before the origin's month), scaled to the period
+    mm = LONG["mean_by_month"]
+    per = idx[o].to_period("M") - 1
+    base = np.array([mm.get(p_, np.nan) for p_ in per]) * (days / 21.0)
+    preds = walk(od, td, y, X, base)
+    preds["drift_same"] = preds.pop("drift")              # the average of this horizon's own past changes since 2000: a candidate
+    preds["drift"] = base
     preds["zero"] = np.zeros(len(y))
-    if LONG is not None:   # the average monthly change since August 1971 (complete months before the origin), times the months ahead
-        mm = LONG["mean_by_month"]
-        per = idx[o].to_period("M") - 1
-        preds["drift71"] = np.array([mm.get(p_, np.nan) for p_ in per]) * (days / 21.0)
     odt = idx[o]
     m_choose = (odt >= CHOOSE[0]) & (odt <= CHOOSE[1])
     m_confirm = odt >= CONFIRM_FROM
@@ -369,13 +380,13 @@ def study_long(m, cpi, key, months):
     y = lp[t] - lp[o]
     od, td = o.astype(np.int64), t.astype(np.int64)        # month numbers
     X = {f: F[f].values[o] for f in ("r12", "r60", "value")}
-    preds = walk(od, td, y, X, None)
+    base = F["mu"].values[o] * months                       # average monthly change since 1971 x months ahead
+    preds = walk(od, td, y, X, base)
+    # the average of past h-month changes rests on a handful of independent periods: kept only as a candidate
+    preds["drift_same"] = preds.pop("drift")
+    preds["drift"] = base
     preds["zero"] = np.zeros(len(y))
-    preds["drift71"] = F["mu"].values[o] * months           # average monthly change since 1971 x months ahead
     preds["inflation"] = F["infl"].values[o] * months       # keeps its purchasing power: the last 10 years' inflation x months ahead
-    # the overlapping-window average of past h-month changes rests on a handful of independent periods: kept only as a candidate
-    preds["drift_overlap"] = preds.pop("drift")
-    preds["drift"] = preds["drift71"]
     odt = idx[o]
     m_choose = (odt >= pd.Period(LONG_CHOOSE[0], "M")) & (odt <= pd.Period(LONG_CHOOSE[1], "M"))
     m_confirm = odt >= pd.Period(LONG_CONFIRM_FROM, "M")
