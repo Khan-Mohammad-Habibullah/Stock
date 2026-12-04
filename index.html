@@ -271,6 +271,17 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
   .site-tabs a:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
   .pane { display: grid; gap: var(--cds-gap-xl); min-width: 0; }
   .pane[hidden] { display: none; }
+  /* parts of My holdings (scripts/patch_holdings_tabs.py) */
+  .sub-tabs { position: sticky; top: var(--hs-tabs-h, 56px); z-index: 25; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: thin; padding: 8px 0; margin-top: calc(-1 * var(--cds-gap-xl) + 8px); background: var(--color-bg); border-bottom: 1px solid var(--color-border-line); }
+  .sub-tabs button { flex: none; font: inherit; font-size: var(--cds-font-size-caption); font-weight: 500; padding: 6px 14px; border: 1px solid var(--color-border-line); border-radius: 999px; background: var(--color-bg); color: var(--color-fg-muted); cursor: pointer; white-space: nowrap; }
+  .sub-tabs button:hover { color: var(--color-fg); border-color: var(--color-fg-muted); }
+  .sub-tabs button[aria-selected="true"] { color: var(--color-fg); background: color-mix(in srgb, var(--color-fg) 10%, transparent); border-color: var(--color-fg); font-weight: 600; }
+  .sub-tabs button:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+  .subpane { display: grid; gap: var(--cds-gap-xl); min-width: 0; }
+  .subpane[hidden] { display: none; }
+  .subpane > section { scroll-margin-top: calc(var(--hs-tabs-h, 56px) + 64px); }
+  .hs-setups > .hsx-block:first-of-type, .hs-setups > .hsm-block:first-of-type { border-top: 0; padding-top: 0; }
+  @media (max-height: 640px) { .sub-tabs { position: static; } }
   @media (max-width: 600px) { .site-tabs .site-name { display: none; } .site-tabs a { flex: 1; text-align: center; padding: 7px 8px; } }
 
   :root { --pie-0:#3b6fb6; --pie-1:#d17a2e; --pie-2:#2f7d4f; --pie-3:#8a5bb5; --pie-4:#b6382c; --pie-5:#2b9aa6; --pie-6:#a8741a; --pie-7:#c2528b; --pie-8:#7a8f2e; --pie-9:#4a4a8a; --pie-10:#8a6a4a; --pie-other:#9a978c; }
@@ -354,6 +365,17 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     </details>
   </header>
 
+  <nav class="sub-tabs" id="hold-subtabs" role="tablist" aria-label="Parts of My holdings">
+    <button type="button" role="tab" id="st-overview" data-sub="overview" aria-controls="sub-overview" aria-selected="true" title="Month signal, long-term outlook, short against long term, and sell or add by December">Overview</button>
+    <button type="button" role="tab" id="st-table" data-sub="table" aria-controls="sub-table" aria-selected="false" title="Every holding with all of its readings, and the detail of the one you pick" tabindex="-1">Every holding</button>
+    <button type="button" role="tab" id="st-breakdown" data-sub="breakdown" aria-controls="sub-breakdown" aria-selected="false" title="What the portfolio is made of, by sector, country, market and more" tabindex="-1">Breakdown</button>
+    <button type="button" role="tab" id="st-monthly" data-sub="monthly" aria-controls="sub-monthly" aria-selected="false" title="Possible price of a holding at each month-end over the next year" tabindex="-1">Price by month</button>
+    <button type="button" role="tab" id="st-setups2" data-sub="setups2" aria-controls="sub-setups2" aria-selected="false" title="Rise setups (+20% within 42 trading days), fall patterns (−20% within two months) and finished setups" tabindex="-1">Setups: ±20% in 2 months</button>
+    <button type="button" role="tab" id="st-setups1" data-sub="setups1" aria-controls="sub-setups1" aria-selected="false" title="Rise setups (+10% within one month), fall patterns (−10% within one month) and finished one-month setups" tabindex="-1">Setups: ±10% in 1 month</button>
+    <button type="button" role="tab" id="st-etfs" data-sub="etfs" aria-controls="sub-etfs" aria-selected="false" title="Your ETFs looked through, and companies you own twice" tabindex="-1">ETFs</button>
+  </nav>
+
+  <div class="subpane" id="sub-overview" role="tabpanel" aria-labelledby="st-overview">
   <section class="hs-grid2" id="mix">
     <div class="hs-card" id="mix-oct">
       <h2><span class="mo">October</span><span class="mox2" hidden></span> <span id="mix-oct-t">signal</span></h2>
@@ -375,35 +397,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     </div>
   </section>
 
-  <section class="hs-card" id="breakdown">
-    <h2>Portfolio breakdown</h2>
-    <p class="hs-note">What the portfolio is made of, as a share of its total value. Pick how to slice it; each slice shows its name, its share and its value in SEK. Slices are coloured by money flow: red where money is leaving, green where it is coming in. Click a slice or a row to see the holdings inside it. It redraws with every update of your holdings and with the live prices.</p>
-    <div class="ctl">
-      <label class="lbl" for="bd-cat">Break down by</label>
-      <select id="bd-cat" aria-label="Break the portfolio down by"></select>
-      <select id="bd-col" aria-label="What the colours show">
-        <option value="flow">Colour by money flow</option>
-        <option value="cat">Colour by category</option>
-      </select>
-      <select id="bd-funds" aria-label="How to count ETFs">
-        <option value="theme">ETFs counted by what they hold</option>
-        <option value="own">ETFs as their own slice</option>
-      </select>
-      <span class="count" id="bd-count"></span>
-    </div>
-    <div class="bd-key" id="bd-key"><span>Money leaving</span><i aria-hidden="true"></i><span>Money coming in</span><span id="bd-keynote"></span></div>
-    <div class="bd-wrap">
-      <div class="bd-pie" id="bd-pie" role="img" aria-label="Pie chart of the portfolio; the table beside it lists every slice"></div>
-      <div class="tbl-wrap" style="max-height:none;border:0">
-        <table class="bd" id="bd-tbl"><thead><tr><th>Slice</th><th class="num">Share</th><th class="num">Value, SEK</th><th class="num">Holdings</th><th>Money flow</th></tr></thead><tbody id="bd-body"></tbody><tfoot id="bd-foot"></tfoot></table>
-      </div>
-    </div>
-    <p class="hs-note" id="bd-note">Money flow is the board's own reading (see "Where money is moving"): for sector, industry group and industry slices it is the money flow in that sector or industry in its home market, for every other slicing it is the money flow in the stocks themselves. A slice's score is the average of its holdings' scores (-7.5 to +7.5) weighted by value; +1.5 or more reads as money coming in, -1.5 or less as money leaving, and beyond 4.5 as strong. Holdings with no flow reading are left out of the average. Sector, industry group and industry use the standard GICS names; they are TradingView's industry labels translated to GICS, with a short list of well-known companies set by hand where the two differ, so a few companies may sit one industry off. Country is where the company is based or incorporated (Medtronic and Eaton are Irish-domiciled). Funds are placed by the theme they track. Amounts are the latest price times your quantity.</p>
-  </section>
-
   <section class="hs-card" id="quadrant">
     <h2>Short term against long term</h2>
-    <p class="hs-note">Each circle is a holding, sized by its value. Right means stronger <span class="mo">October</span> signals, up means a better outlook over the horizon you pick. Hover for details, click to open it in the table.</p>
+    <p class="hs-note">Each circle is a holding, sized by its value. Right means stronger <span class="mo">October</span> signals, up means a better outlook over the horizon you pick. Hover for details, click to open it in Every holding.</p>
     <div class="ctl">
       <label class="lbl" for="q-h">Long term means</label>
       <select id="q-h">
@@ -415,7 +411,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
 
   <section class="hs-card" id="december">
     <h2>Sell or add by December</h2>
-    <p class="hs-note">Each holding is scored on four things: whether money is entering or leaving its sector in its own market (for an ETF, the companies it holds most of), its <span class="mo">October</span> signal, its 1-year outlook, and its own money flow. The lowest scores are flagged to consider selling or trimming, the highest to consider adding. These are signals to weigh, not instructions. In an ISK, selling has no tax effect either way. Click a holding to see it in full.</p>
+    <p class="hs-note">Each holding is scored on four things: whether money is entering or leaving its sector in its own market (for an ETF, the companies it holds most of), its <span class="mo">October</span> signal, its 1-year outlook, and its own money flow. The lowest scores are flagged to consider selling or trimming, the highest to consider adding. These are signals to weigh, not instructions. In an ISK, selling has no tax effect either way. Click a holding to see it in full in Every holding.</p>
     <div class="ctl">
       <select id="d-mkt" aria-label="Which holdings">
         <option value="nonus">Outside the US</option><option value="">All markets</option><option value="US">US stocks</option><option value="Sweden">Sweden</option><option value="Norway">Norway</option><option value="Denmark">Denmark</option><option value="Germany">Germany</option><option value="Finland">Finland</option><option value="Canada">Canada</option><option value="etf">ETFs</option>
@@ -427,7 +423,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       <div class="dlist"><h3>Consider adding</h3><ol id="d-add"></ol></div>
     </div>
   </section>
+  </div>
 
+  <div class="subpane" id="sub-table" role="tabpanel" aria-labelledby="st-table" hidden>
   <section class="hs-card" id="holdings">
     <h2>Every holding</h2>
     <p class="hs-note">Click a column to sort and a row to see every indicator for that holding. Prices are in each listing's own currency. Money flow ranks each stock against its own market to the latest daily close (it needs a year of every stock in the market, so it comes from the morning rebuild): its 12-month trend counts three parts, heavy-volume buying over 60 days and 20-day Chaikin money flow one part each; "strong" is the top or bottom 10% with at least 20 million kronor traded a day.</p>
@@ -505,6 +503,42 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     </div>
   </section>
 
+  <section class="hs-card" id="detail">
+    <div class="detail" id="det">
+      <p class="hs-note" id="det-empty">Pick a holding in the table above to see all of its indicators here. A click on a holding in Overview or ETFs brings you here too.</p>
+    </div>
+  </section>
+  </div>
+
+  <div class="subpane" id="sub-breakdown" role="tabpanel" aria-labelledby="st-breakdown" hidden>
+  <section class="hs-card" id="breakdown">
+    <h2>Portfolio breakdown</h2>
+    <p class="hs-note">What the portfolio is made of, as a share of its total value. Pick how to slice it; each slice shows its name, its share and its value in SEK. Slices are coloured by money flow: red where money is leaving, green where it is coming in. Click a slice or a row to see the holdings inside it. It redraws with every update of your holdings and with the live prices.</p>
+    <div class="ctl">
+      <label class="lbl" for="bd-cat">Break down by</label>
+      <select id="bd-cat" aria-label="Break the portfolio down by"></select>
+      <select id="bd-col" aria-label="What the colours show">
+        <option value="flow">Colour by money flow</option>
+        <option value="cat">Colour by category</option>
+      </select>
+      <select id="bd-funds" aria-label="How to count ETFs">
+        <option value="theme">ETFs counted by what they hold</option>
+        <option value="own">ETFs as their own slice</option>
+      </select>
+      <span class="count" id="bd-count"></span>
+    </div>
+    <div class="bd-key" id="bd-key"><span>Money leaving</span><i aria-hidden="true"></i><span>Money coming in</span><span id="bd-keynote"></span></div>
+    <div class="bd-wrap">
+      <div class="bd-pie" id="bd-pie" role="img" aria-label="Pie chart of the portfolio; the table beside it lists every slice"></div>
+      <div class="tbl-wrap" style="max-height:none;border:0">
+        <table class="bd" id="bd-tbl"><thead><tr><th>Slice</th><th class="num">Share</th><th class="num">Value, SEK</th><th class="num">Holdings</th><th>Money flow</th></tr></thead><tbody id="bd-body"></tbody><tfoot id="bd-foot"></tfoot></table>
+      </div>
+    </div>
+    <p class="hs-note" id="bd-note">Money flow is the board's own reading (see "Where money is moving"): for sector, industry group and industry slices it is the money flow in that sector or industry in its home market, for every other slicing it is the money flow in the stocks themselves. A slice's score is the average of its holdings' scores (-7.5 to +7.5) weighted by value; +1.5 or more reads as money coming in, -1.5 or less as money leaving, and beyond 4.5 as strong. Holdings with no flow reading are left out of the average. Sector, industry group and industry use the standard GICS names; they are TradingView's industry labels translated to GICS, with a short list of well-known companies set by hand where the two differ, so a few companies may sit one industry off. Country is where the company is based or incorporated (Medtronic and Eaton are Irish-domiciled). Funds are placed by the theme they track. Amounts are the latest price times your quantity.</p>
+  </section>
+  </div>
+
+  <div class="subpane" id="sub-monthly" role="tabpanel" aria-labelledby="st-monthly" hidden>
   <section class="hs-card" id="monthly">
     <h2>Possible price, month by month</h2>
     <p class="hs-note">For each month-end over the next year: a likely low and a likely high (half of outcomes fall between them) and the most likely price in the middle. The side with the better chance of being reached is in bold, with each side's chance beside it; where the two chances are within 3 points of each other neither is bold. Chance of most likely is the chance of landing in that middle band rather than beyond either tail, which is why it is close to 50% throughout. The middle is each holding's expected price: its 1-year score as the starting drift, TradingView's weekly, monthly and daily technical ratings for the next few months, and the analysts' average price target (counted at half, since targets run optimistic) for the months after. A range with a modest tilt, not a forecast.</p>
@@ -530,16 +564,10 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       </table>
     </div>
   </section>
-  <section class="hs-card" id="detail">
-    <div class="detail" id="det">
-      <p class="hs-note" id="det-empty">Pick a holding in the table or the chart to see all of its indicators here.</p>
-    </div>
-  </section>
+  </div>
 
-  <section class="hs-card" id="etfs">
-    <h2>Your ETFs, looked through</h2>
-    <p class="hs-note">What each fund holds, what it costs, how it overlaps with the rest of your portfolio, and whether money is flowing into its biggest holdings. The 1-year return is from TradingView's Xetra prices in euros to 13 October; longer-run returns are the issuer's or data site's, as dated.</p>
-    <div class="etf-grid" id="etf-cards"></div>
+  <div class="subpane" id="sub-setups2" role="tabpanel" aria-labelledby="st-setups2" hidden>
+  <section class="hs-card hs-setups" id="hsetups-2m">
 <!-- BEGIN holdings setup tables (scripts/patch_holdings_setups.py) -->
   <style>
     .hsx-block { display: grid; gap: var(--cds-gap-md); min-width: 0; padding-top: 16px; border-top: 1px solid var(--color-border-line); }
@@ -1204,6 +1232,11 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
   });
   </script>
 <!-- END holdings setup tables -->
+  </section>
+  </div>
+
+  <div class="subpane" id="sub-setups1" role="tabpanel" aria-labelledby="st-setups1" hidden>
+  <section class="hs-card hs-setups" id="hsetups-1m">
 <!-- BEGIN one-month holdings setup tables (scripts/patch_holdings_setups.py) -->
   <style>
     .hsm-block { display: grid; gap: var(--cds-gap-md); min-width: 0; padding-top: 16px; border-top: 1px solid var(--color-border-line); }
@@ -1230,7 +1263,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     #hsm-dn table td.hsm-mo { white-space: nowrap; min-width: 6.5rem; }
     #hsm-up details summary, #hsm-fall details summary { cursor: pointer; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
   </style>
-  <p class="hs-note hsm-intro">The same two tables for a smaller, quicker move: a close at least 10% above (rise) or below (fall) the setup-day close within one month (21 trading days). The setups and the fall rules are the same as in the tables above; their historical rates, the estimates, the signal strength, the target, the typical date and the deadline are worked out again for this goal, from their own monthly study. A holding can be in these tables and in the ones above at the same time.</p>
+  <p class="hs-note hsm-intro">The same two tables for a smaller, quicker move: a close at least 10% above (rise) or below (fall) the setup-day close within one month (21 trading days). The setups and the fall rules are the same as in “Setups: ±20% in 2 months”; their historical rates, the estimates, the signal strength, the target, the typical date and the deadline are worked out again for this goal, from their own monthly study. A holding can be in these tables and in those of “Setups: ±20% in 2 months” at the same time.</p>
   <div class="hsm-block" id="hsm-up">
     <h3 class="h3">Rise setups in your holdings (+10% within one month)</h3>
     <p class="hs-note" id="hsm-up-note">Loading&hellip;</p>
@@ -1822,7 +1855,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       $('hsm-fall-live').hidden = !passed.length && !lf.logged;
       $('hsm-fall-live').className = 'hs-note' + (lf.warn ? ' hsm-warn' : '');
       $('hsm-fall-live').textContent = !passed.length && !lf.logged ? '' : lf.resolved >= 20 ? (lf.warn ? '⚠ The live record is more than 10 points under the historical rate: ' : 'Live record: ') + pct(lf.rate) + ' of ' + lf.resolved + ' judged cases fell 10% within one month, against a historical ' + pct(lf.hist) + '.' : 'Live record: ' + lf.resolved + ' of ' + lf.logged + ' logged cases judged so far; shown from 20.';
-      $('hsm-fall-how').textContent = 'How it is worked out: the rules, the cases and the base rates come from a monthly study on the same stock list and daily bars as “Setups before 20% rises”, judged on a fall of 10% within one month, with one case per stock and rule every 21 trading days, rules judged on the years before ' + (st ? dT(st.period.split) : '1 Jul 2024') + ' and checked unchanged on the years since. The six rules were written down before any testing, and a 10% fall within a month was one of the three outcomes they were first tested against (the table above uses a 10% fall within one month), so the test is less independent than it looks. Because the rules were written with the whole period in view, the check years are not fully independent either, and the stock list leaves out companies that fell and dropped out, which makes falls look rarer than they were. The six forecast columns are the same per-stock forecast as in the rise table above (from the latest close, explained under that table). It describes past chart patterns and is not advice.';
+      $('hsm-fall-how').textContent = 'How it is worked out: the rules, the cases and the base rates come from a monthly study on the same stock list and daily bars as “Setups before 20% rises”, judged on a fall of 10% within one month, with one case per stock and rule every 21 trading days, rules judged on the years before ' + (st ? dT(st.period.split) : '1 Jul 2024') + ' and checked unchanged on the years since. The six rules were written down before any testing, and a 10% fall within a month was one of the three outcomes they were first tested against (the fall table in “Setups: ±20% in 2 months” uses a 20% fall within 2 months), so the test is less independent than it looks. Because the rules were written with the whole period in view, the check years are not fully independent either, and the stock list leaves out companies that fell and dropped out, which makes falls look rarer than they were. The six forecast columns are the same per-stock forecast as in the rise table above (from the latest close, explained under that table). It describes past chart patterns and is not advice.';
       if (st) {
         const R = st.fall.rules;
         const f = (v) => (v && v.n ? pct(v.rate, 1) + ' (same-volatility base ' + pct(v.matched, 1) + ', ' + v.n.toLocaleString('en-GB') + ' cases)' : '—');
@@ -1869,6 +1902,14 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
   });
   </script>
 <!-- END one-month holdings setup tables -->
+  </section>
+  </div>
+
+  <div class="subpane" id="sub-etfs" role="tabpanel" aria-labelledby="st-etfs" hidden>
+  <section class="hs-card" id="etfs">
+    <h2>Your ETFs, looked through</h2>
+    <p class="hs-note">What each fund holds, what it costs, how it overlaps with the rest of your portfolio, and whether money is flowing into its biggest holdings. The 1-year return is from TradingView's Xetra prices in euros to 13 October; longer-run returns are the issuer's or data site's, as dated.</p>
+    <div class="etf-grid" id="etf-cards"></div>
     <h3 class="h3" id="twice">Companies you own twice</h3>
     <p class="hs-note">Direct holdings that are also in an ETF's top 10, and semiconductors as a theme. The ETF part is your ETF value times the company's weight in the fund. For the theme, only chip makers in each fund's top 10 are counted (all of the VanEck fund), so it is a minimum.</p>
     <div class="tbl-wrap">
@@ -1884,7 +1925,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       </table>
     </div>
   </section>
-
+  </div>
   </div>
 
   <div class="pane" id="pane-strategy" role="tabpanel" aria-labelledby="tab-strategy" hidden>
@@ -3312,6 +3353,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       (!state.mkt || r.market === state.mkt));
   }
   function select(sym, scrollTable) {
+    if (scrollTable !== false && scrollTable !== 'monthly' && window.__holdSub) window.__holdSub.show('table', { scroll: false });
     state.sel = sym;
     const picked = rowsAll().find((x) => x.sym === sym);
     // a pick made outside the table must also show up in the table: clear any filter that hides it
@@ -6569,6 +6611,65 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
 </script>
 
 <script>
+  // ---------- parts of My holdings (scripts/patch_holdings_tabs.py) ----------
+  (function () {
+    const nav = document.getElementById('hold-subtabs');
+    if (!nav) return;
+    const btns = [...nav.querySelectorAll('button[role="tab"]')];
+    const keys = btns.map((b) => b.dataset.sub);
+    const part = (k) => document.getElementById('sub-' + k);
+    const STORE = 'hs.holdingsPart';
+    const holdingsPane = document.getElementById('pane-holdings');
+    const siteTabs = document.querySelector('.site-tabs');
+    // the bar stays just under the page tabs, whatever their height (they wrap on narrow screens)
+    const setTop = () => document.documentElement.style.setProperty('--hs-tabs-h', (siteTabs ? siteTabs.offsetHeight : 0) + 'px');
+    setTop();
+    if (window.ResizeObserver && siteTabs) new ResizeObserver(setTop).observe(siteTabs); else window.addEventListener('resize', setTop);
+    const fromHash = () => { const m = /^#my-holdings\/([\w-]+)$/.exec(location.hash); return m && keys.includes(m[1]) ? m[1] : null; };
+    const saved = () => { try { const v = localStorage.getItem(STORE); return keys.includes(v) ? v : null; } catch (e) { return null; } };
+    const stickyH = () => {
+      let h = 0;
+      if (siteTabs && getComputedStyle(siteTabs).position === 'sticky') h += siteTabs.offsetHeight;
+      if (getComputedStyle(nav).position === 'sticky') h += nav.offsetHeight;
+      return h;
+    };
+    let cur = null;
+    function show(k, opt) {
+      opt = opt || {};
+      if (!keys.includes(k)) k = keys[0];
+      const changed = cur !== k;
+      cur = k;
+      btns.forEach((b) => { const on = b.dataset.sub === k; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; });
+      keys.forEach((x) => { part(x).hidden = x !== k; });
+      try { localStorage.setItem(STORE, k); } catch (e) { /* private mode: the address still keeps the part */ }
+      if (!holdingsPane.hidden) { const h = '#my-holdings/' + k; if (location.hash !== h) history.replaceState(null, '', h); }
+      if (!changed) return;
+      // charts are sized from their box, so draw them again now that this part is visible
+      requestAnimationFrame(() => {
+        if (window.dash && dash.redraw) { window.__liveTick = true; try { dash.redraw(); } finally { window.__liveTick = false; } }
+      });
+      // scrolled down past the bar: start the new part at its top
+      if (opt.scroll !== false) {
+        const y = part(k).getBoundingClientRect().top + window.scrollY - stickyH() - 12;
+        if (window.scrollY > y) window.scrollTo({ top: Math.max(0, y) });
+      }
+    }
+    window.__holdSub = { show: show, current: () => cur, hash: () => '#my-holdings' + (cur ? '/' + cur : '') };
+    btns.forEach((b, i) => {
+      b.addEventListener('click', () => show(b.dataset.sub));
+      b.addEventListener('keydown', (e) => {
+        const n = e.key === 'ArrowRight' ? (i + 1) % btns.length : e.key === 'ArrowLeft' ? (i + btns.length - 1) % btns.length : e.key === 'Home' ? 0 : e.key === 'End' ? btns.length - 1 : -1;
+        if (n < 0) return;
+        e.preventDefault();
+        btns[n].focus(); btns[n].scrollIntoView({ block: 'nearest', inline: 'nearest' }); show(btns[n].dataset.sub);
+      });
+    });
+    window.addEventListener('hashchange', () => { const k = fromHash(); if (k) show(k); });
+    show(fromHash() || saved() || keys[0], { scroll: false });
+  })();
+</script>
+
+<script>
   // ---------- two pages: My holdings and Strategy ----------
   (function () {
     const tabs = [...document.querySelectorAll('.site-tabs a[role="tab"]')];
@@ -6590,7 +6691,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         });
       }
     }
-    window.__showTab = (name) => { if (location.hash !== HASH[name]) history.replaceState(null, '', HASH[name]); show(name); };
+    window.__showTab = (name) => { const h = name === 'holdings' && window.__holdSub ? window.__holdSub.hash() : HASH[name]; if (location.hash !== h) history.replaceState(null, '', h); show(name); };
     tabs.forEach((a, i) => {
       a.addEventListener('click', (e) => { e.preventDefault(); window.__showTab(a.dataset.tab); window.scrollTo({ top: 0 }); });
       a.addEventListener('keydown', (e) => {

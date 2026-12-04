@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """index.html: insert the holdings tables ("Rise setups in your holdings (+20% within 42 trading days)", "Fall patterns in your holdings (−20% within two months)"
 and "Finished setups in your holdings": the rows of both whose deadline has passed and that no longer match, with whether they reached their goal) on the
-My holdings tab, just before "Companies you own twice", as ONE self-contained block (its own HTML, CSS and JavaScript, IDs and classes prefixed hsx-).
-Nothing else in the page is edited. Running it again replaces the block.
+My holdings tab as ONE self-contained block (its own HTML, CSS and JavaScript, IDs and classes prefixed hsx-), plus its one-month copy (hsm-).
+Running it again replaces each block where it is (since 4 Dec 2026 each sits in its own part of My holdings, "Setups: ±20% in 2 months" and
+"Setups: ±10% in 1 month", see scripts/patch_holdings_tabs.py); a page without the blocks gets them just before "Companies you own twice".
+Nothing else in the page is edited.
 """
 import re
 
@@ -677,10 +679,11 @@ BLOCK = BEGIN + r'''
 
 
 BEGIN_M1, END_M1 = "<!-- BEGIN one-month holdings setup tables (scripts/patch_holdings_setups.py) -->", "<!-- END one-month holdings setup tables -->"
+TAB2 = "“Setups: ±20% in 2 months”"   # the part of My holdings with the original tables (the label of its tab)
 INTRO_M1 = ('  <p class="hs-note hsm-intro">The same two tables for a smaller, quicker move: a close at least 10% above (rise) or below (fall) the '
-            'setup-day close within one month (21 trading days). The setups and the fall rules are the same as in the tables above; their historical '
+            'setup-day close within one month (21 trading days). The setups and the fall rules are the same as in ' + TAB2 + '; their historical '
             'rates, the estimates, the signal strength, the target, the typical date and the deadline are worked out again for this goal, from their own '
-            'monthly study. A holding can be in these tables and in the ones above at the same time.</p>\n')
+            'monthly study. A holding can be in these tables and in those of ' + TAB2 + ' at the same time.</p>\n')
 
 
 def variant_m1(block):
@@ -702,7 +705,7 @@ def variant_m1(block):
         ("a monthly study on the same stock list and daily bars as “Setups before 20% rises”",
          "a monthly study on the same stock list and daily bars as “Setups before 20% rises”, judged on a fall of 10% within one month", 1),
         ("but they were first tested against a 10% fall within a month and a fall of more than 20% within three, and this single 20% outcome was chosen afterwards to simplify the table, so the test is less independent than it looks.",
-         "and a 10% fall within a month was one of the three outcomes they were first tested against (the table above uses a 20% fall within two months), so the test is less independent than it looks.", 1),
+         "and a 10% fall within a month was one of the three outcomes they were first tested against (the fall table in “Setups: ±@@KEEP20@@ in @@2M@@” uses a @@KEEP20@@ fall within @@2M@@), so the test is less independent than it looks.", 1),
         (" rules were tested against three different outcomes before this single 20% outcome was chosen, so one passing can be luck",
          " rules were tested against three different outcomes, this one among them, so one passing can be luck", 1),
         ("The same estimate as Table C on the Strategy tab", "The same estimate as Table D on the Strategy tab", 1),
@@ -724,11 +727,12 @@ def variant_m1(block):
     b = re.sub(r"\b42\b", "21", b)
     b = re.sub(r"\btwo months\b", "one month", b)
     b = re.sub(r"(?<!\d)2 months\b", "1 month", b)
-    b = b.replace("20%", "10%").replace("@@KEEP20@@", "20%")
+    b = b.replace("20%", "10%").replace("@@KEEP20@@", "20%").replace("@@2M@@", "2 months")
     b = b.replace("hsx-", "hsm-").replace("hsx_", "hsm_")
     b = b.replace('  <div class="hsm-block" id="hsm-up">', INTRO_M1 + '  <div class="hsm-block" id="hsm-up">', 1)
     left = [m.group(0) for m in re.finditer(r"[^\n]{0,40}(?:\b42\b|two months|(?<![\d.])0\.20\b|hsx|_m1_m1)[^\n]{0,20}", b)]
-    left += [m.group(0) for m in re.finditer(r"[^\n]{0,40}20%[^\n]{0,30}", b) if "Setups before 20% rises" not in m.group(0) and "color-warn) 20%" not in m.group(0)]
+    left += [m.group(0) for m in re.finditer(r"[^\n]{0,40}20%[^\n]{0,30}", b) if "Setups before 20% rises" not in m.group(0) and "color-warn) 20%" not in m.group(0)
+             and "±20% in 2 months" not in m.group(0) and "a 20% fall within 2 months" not in m.group(0)]
     if left:
         raise SystemExit("one-month copy: the original goal is still in: %s" % left[:5])
     assert INTRO_M1 in b
@@ -737,13 +741,20 @@ def variant_m1(block):
 
 def main():
     s = open(PAGE, encoding="utf-8").read()
-    for b0, e0 in ((BEGIN, END), (BEGIN_M1, END_M1)):
-        if b0 in s:
-            i, j = s.index(b0), s.index(e0) + len(e0) + 1
-            s = s[:i] + s[j:]
-    assert s.count(ANCHOR) == 1
     m1 = variant_m1(BLOCK.replace("\n" + END + "\n", ""))
-    s = s.replace(ANCHOR, BLOCK + m1 + ANCHOR, 1)
+    if BEGIN in s and BEGIN_M1 in s:
+        # both blocks are in the page: replace each where it is (each has its own part of My holdings)
+        for b0, e0, new in ((BEGIN, END, BLOCK), (BEGIN_M1, END_M1, m1)):
+            assert s.count(b0) == 1 and s.count(e0) == 1
+            i, j = s.index(b0), s.index(e0) + len(e0) + 1
+            s = s[:i] + new + s[j:]
+    else:
+        for b0, e0 in ((BEGIN, END), (BEGIN_M1, END_M1)):
+            if b0 in s:
+                i, j = s.index(b0), s.index(e0) + len(e0) + 1
+                s = s[:i] + s[j:]
+        assert s.count(ANCHOR) == 1
+        s = s.replace(ANCHOR, BLOCK + m1 + ANCHOR, 1)
     open(PAGE, "w", encoding="utf-8").write(s)
     print("inserted", len(BLOCK), "+", len(m1), "characters")
 
