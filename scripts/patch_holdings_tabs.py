@@ -14,6 +14,9 @@ The sections themselves are moved, not changed (their ids, scripts and data stay
 that used to take you to its row in "Every holding" and the detail (the December lists, the chart of short against long term, the ETF
 cards, "Companies you own twice", the sector chart on the Strategy tab) now opens the Every holding part first. Charts are drawn again
 when their part is shown, because they are sized from their box. Running it again does nothing.
+
+Since the other pages got their tabs too (scripts/patch_page_tabs.py, run after this one), the JS below is replaced there by one script
+for all four pages.
 """
 import re
 import sys
@@ -160,7 +163,7 @@ def main():
     secs["@setups2"] = '  <section class="hs-card hs-setups" id="hsetups-2m">\n' + blocks["@setups2"] + "  </section>\n"
     secs["@setups1"] = '  <section class="hs-card hs-setups" id="hsetups-1m">\n' + blocks["@setups1"] + "  </section>\n"
 
-    nav = ['  <nav class="sub-tabs" id="hold-subtabs" role="tablist" aria-label="Parts of My holdings">\n']
+    nav = ['  <nav class="sub-tabs" id="hold-subtabs" data-page="holdings" data-hash="#my-holdings" role="tablist" aria-label="Parts of My holdings">\n']
     for n, (key, label, title, _) in enumerate(PARTS):
         nav.append('    <button type="button" role="tab" id="st-%s" data-sub="%s" aria-controls="sub-%s" aria-selected="%s" title="%s"%s>%s</button>\n'
                    % (key, key, key, "true" if n == 0 else "false", title, "" if n == 0 else ' tabindex="-1"', label))

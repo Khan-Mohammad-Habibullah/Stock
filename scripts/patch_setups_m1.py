@@ -26,7 +26,7 @@ HTML = H_BEGIN + '''
   </style>
   <section class="hs-card" id="setups-m1">
     <h2>Setups before 10% rises within a month</h2>
-    <p class="hs-note">The same twelve setups as &ldquo;Setups before 20% rises&rdquo; above, judged on a smaller, quicker move: a close at least 10% above the setup-day close within one month (21 trading days). Their success rates, the estimates, the signal strength, the targets and the deadlines below are worked out for this goal from its own monthly study on the same stock list and daily bars; the rules themselves are unchanged. A past success rate does not mean a 10% rise will happen, and nothing here says what a stock will do next.</p>
+    <p class="hs-note">The same twelve setups as &ldquo;Setups before 20% rises&rdquo; (the &ldquo;Setups: +20% in 2 months&rdquo; tab), judged on a smaller, quicker move: a close at least 10% above the setup-day close within one month (21 trading days). Their success rates, the estimates, the signal strength, the targets and the deadlines below are worked out for this goal from its own monthly study on the same stock list and daily bars; the rules themselves are unchanged. A past success rate does not mean a 10% rise will happen, and nothing here says what a stock will do next.</p>
     <p class="hs-note" id="sd-status" aria-live="polite">Loading&hellip;</p>
     <details class="scr-how sd-rates" id="sd-rates">
       <summary>How each setup did for +10% within a month (history, all markets or the market picked below)</summary>
@@ -181,11 +181,14 @@ def to_m1(code):
 
 def main():
     s = open(PAGE, encoding="utf-8").read()
+    at = None   # where the section was: since 4 Dec 2026 it has its own tab on the Strategy page (scripts/patch_page_tabs.py)
     for b0, e0 in ((H_BEGIN, H_END), (J_BEGIN, J_END)):
         if b0 in s:
             i, j = s.index(b0), s.index(e0) + len(e0)
             j += s[j:j + 1] == "\n"
             s = s[:i] + s[j:]
+            if b0 == H_BEGIN:
+                at = i
     su = take(s, SU_START, SU_NEXT, "the script of “Setups before 20% rises”")
     head = take(su, "  (function () {\n", "    // ---- Table A\n", "the helpers")
     tc = take(su, "    // ---- Table C\n", "    // ---- notes, status and method text\n", "Table C's code")
@@ -200,7 +203,7 @@ def main():
           + head + to_m1(tc) + TAIL + J_END)
     if s.count(SECTION_END) != 1 or s.count(SU_NEXT) != 1:
         sys.exit("Table D: the end of “Setups before 20% rises” or the next script part is not where expected")
-    s = s.replace(SECTION_END, SECTION_END + HTML, 1)
+    s = s[:at] + HTML + s[at:] if at is not None else s.replace(SECTION_END, SECTION_END + HTML, 1)
     s = s.replace(SU_NEXT, js + "\n" + SU_NEXT, 1)
     open(PAGE, "w", encoding="utf-8").write(s)
     print("Table D: inserted", len(HTML), "+", len(js), "characters")

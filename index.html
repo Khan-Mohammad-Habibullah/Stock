@@ -365,7 +365,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     </details>
   </header>
 
-  <nav class="sub-tabs" id="hold-subtabs" role="tablist" aria-label="Parts of My holdings">
+  <nav class="sub-tabs" id="hold-subtabs" data-page="holdings" data-hash="#my-holdings" role="tablist" aria-label="Parts of My holdings">
     <button type="button" role="tab" id="st-overview" data-sub="overview" aria-controls="sub-overview" aria-selected="true" title="Month signal, long-term outlook, short against long term, and sell or add by December">Overview</button>
     <button type="button" role="tab" id="st-table" data-sub="table" aria-controls="sub-table" aria-selected="false" title="Every holding with all of its readings, and the detail of the one you pick" tabindex="-1">Every holding</button>
     <button type="button" role="tab" id="st-breakdown" data-sub="breakdown" aria-controls="sub-breakdown" aria-selected="false" title="What the portfolio is made of, by sector, country, market and more" tabindex="-1">Breakdown</button>
@@ -1936,6 +1936,16 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     <p class="hs-asof"><span id="asof-strategy">Sector money flow and the stocks under each sector are rebuilt every weekday morning from TradingView's screener and daily bars.</span> The market screen is read live from TradingView about every minute while this page is open. These are readings to weigh, not advice on what to buy or sell.</p>
   </header>
 
+  <nav class="sub-tabs" id="strategy-subtabs" data-page="strategy" data-hash="#strategy" role="tablist" aria-label="Parts of Strategy">
+    <button type="button" role="tab" id="st-strategy-screen" data-sub="screen" aria-controls="sub-strategy-screen" aria-selected="true" title="Strongest bullish readings by market, read live from TradingView">Bullish readings</button>
+    <button type="button" role="tab" id="st-strategy-setups2" data-sub="setups2" aria-controls="sub-strategy-setups2" aria-selected="false" title="Setups before 20% rises: how each setup did (Tables A and B) and today’s candidates (Table C)" tabindex="-1">Setups: +20% in 2 months</button>
+    <button type="button" role="tab" id="st-strategy-setups1" data-sub="setups1" aria-controls="sub-strategy-setups1" aria-selected="false" title="Setups before 10% rises within a month: how each setup did and today’s candidates (Table D)" tabindex="-1">Setups: +10% in 1 month</button>
+    <button type="button" role="tab" id="st-strategy-lookup" data-sub="lookup" aria-controls="sub-strategy-lookup" aria-selected="false" title="Any stock, in the same table as Every holding" tabindex="-1">Look up a stock</button>
+    <button type="button" role="tab" id="st-strategy-former" data-sub="former" aria-controls="sub-strategy-former" aria-selected="false" title="Stocks you have sold, with the same readings as Every holding" tabindex="-1">Former holdings</button>
+    <button type="button" role="tab" id="st-strategy-money" data-sub="money" aria-controls="sub-strategy-money" aria-selected="false" title="Sector money flow in eight markets, with the stocks under each sector" tabindex="-1">Where money is moving</button>
+  </nav>
+
+  <div class="subpane" id="sub-strategy-screen" role="tabpanel" aria-labelledby="st-strategy-screen">
   <section class="hs-card" id="screen">
     <h2>Strongest bullish readings by market</h2>
     <p class="hs-note">A rules-based screen of the biggest listed companies in each market, ranked by how many of 13 published TradingView readings point up. It is not a recommendation to buy or sell anything and says nothing about what a stock will do next. These stocks are not your holdings. Prices come straight from TradingView in your browser (15 minutes delayed) and refresh every minute. Before the US market opens, stocks with a pre-market quote show that price (marked "pre") and the move against the last close.</p>
@@ -1993,7 +2003,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       </table>
     </div>
   </section>
+  </div>
 
+  <div class="subpane" id="sub-strategy-setups2" role="tabpanel" aria-labelledby="st-strategy-setups2" hidden>
   <section class="hs-card" id="setups">
     <h2>Setups before 20% rises</h2>
     <p class="hs-note">Which chart setups came before a rise of 20% or more within about two months, how often each one really did, and which stocks show the same setup after the latest daily close. History and today's list are kept apart below. A past success rate does not mean a 20% rise will happen, and nothing here says what a stock will do next.</p>
@@ -2048,6 +2060,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     <h3>Data, period and limits</h3>
     <div id="su-method"></div>
   </section>
+  </div>
+
+  <div class="subpane" id="sub-strategy-setups1" role="tabpanel" aria-labelledby="st-strategy-setups1" hidden>
 <!-- BEGIN Table D (scripts/patch_setups_m1.py) -->
   <style>
     #sd-c td.su-mo { white-space: nowrap; min-width: 6.5rem; }
@@ -2055,7 +2070,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
   </style>
   <section class="hs-card" id="setups-m1">
     <h2>Setups before 10% rises within a month</h2>
-    <p class="hs-note">The same twelve setups as &ldquo;Setups before 20% rises&rdquo; above, judged on a smaller, quicker move: a close at least 10% above the setup-day close within one month (21 trading days). Their success rates, the estimates, the signal strength, the targets and the deadlines below are worked out for this goal from its own monthly study on the same stock list and daily bars; the rules themselves are unchanged. A past success rate does not mean a 10% rise will happen, and nothing here says what a stock will do next.</p>
+    <p class="hs-note">The same twelve setups as &ldquo;Setups before 20% rises&rdquo; (the &ldquo;Setups: +20% in 2 months&rdquo; tab), judged on a smaller, quicker move: a close at least 10% above the setup-day close within one month (21 trading days). Their success rates, the estimates, the signal strength, the targets and the deadlines below are worked out for this goal from its own monthly study on the same stock list and daily bars; the rules themselves are unchanged. A past success rate does not mean a 10% rise will happen, and nothing here says what a stock will do next.</p>
     <p class="hs-note" id="sd-status" aria-live="polite">Loading&hellip;</p>
     <details class="scr-how sd-rates" id="sd-rates">
       <summary>How each setup did for +10% within a month (history, all markets or the market picked below)</summary>
@@ -2090,7 +2105,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     <div class="tbl-wrap"><table class="hold scr" id="sd-rm"><thead></thead><tbody></tbody></table></div>
   </section>
 <!-- END Table D -->
+  </div>
 
+  <div class="subpane" id="sub-strategy-lookup" role="tabpanel" aria-labelledby="st-strategy-lookup" hidden>
   <section class="hs-card" id="lookup">
     <h2>Look up any stock</h2>
     <p class="hs-note">Start typing a company name or ticker &mdash; suggestions appear from the first letter, no exchange needed &mdash; or pick a stock from the list beside the box. It shows in the same table as "Every holding", live from TradingView. Not a recommendation.</p>
@@ -2135,7 +2152,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     </div>
     <p class="hs-note" id="lookup-note"></p>
   </section>
+  </div>
 
+  <div class="subpane" id="sub-strategy-former" role="tabpanel" aria-labelledby="st-strategy-former" hidden>
   <section class="hs-card" id="former">
     <h2>Former holdings</h2>
     <p class="hs-note">Every stock you have owned on this board and no longer hold, with the same readings as "Every holding", rebuilt every weekday. Instead of a value, the second column shows the Nordnet export it was first missing from, so it was sold before then. Click a name for its chart.</p>
@@ -2171,7 +2190,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       </table>
     </div>
   </section>
+  </div>
 
+  <div class="subpane" id="sub-strategy-money" role="tabpanel" aria-labelledby="st-strategy-money" hidden>
   <section class="hs-card" id="money">
     <h2>Where money is moving</h2>
     <p class="hs-note">Each bar is a sector, ranked against the other sectors of its own market by the reading that tested best on four years of data: its companies' 12-month trend (the last month left out) counts three parts and their heavy-volume buying over the last 60 days one part. Dark green and dark red are the top and bottom sixth. Bold sectors are ones you own; the figure at the end is what you hold there. Hover for the details.</p>
@@ -2181,6 +2202,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     <p class="hs-note">Under each bar, three of the sector's most-traded companies that show its direction most clearly, read the same way as your holdings: where money is coming in, the strongest; where it is leaving, the weakest; where there is no clear direction, the three most traded. The arrow is the stock's own reading: ↑↑ strong inflow, ↑ money coming in, ↓ leaving, ↓↓ strong outflow, · no clear direction. Hover a row for all three, with their 12-month trend against the market and how much each trades a day. A name here is an example of the flow, not a recommendation.</p>
   </section>
   </div>
+  </div>
 
   <div class="pane" id="pane-crypto" role="tabpanel" aria-labelledby="tab-crypto" hidden>
   <header class="hs-head" id="crypto-top">
@@ -2189,9 +2211,15 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     <p class="hs-take">A watchlist of 30 coins you hold, read the same way as your stock holdings where the data allows. No amounts are set for these, so there are no values or weights here &mdash; each coin stands on its own.</p>
     <p class="hs-asof">Prices, signals, money flow and outlooks are read live from TradingView's screener while this page is open; the monthly ranges come from exchange daily bars at the last update. This board is not advice on what to buy or sell.</p>
     <div class="live" id="live-c" role="status" aria-live="polite"><span class="dot"></span><b id="live-msg-c">Connecting to TradingView…</b><span class="sep">·</span><span id="live-pv-c"></span><button type="button" id="live-btn-c">Pause</button></div>
-    <p class="hs-note" id="live-note-c">Every column in the table below, the signal mix, the money-flow board and the bullish-readings list are read straight from TradingView by your browser about every minute while this tab is open (TradingView shows them 15 minutes late) and recalculated with the same rules as the daily update. The monthly-range forecast comes from the daily update and starts from today's live price.</p>
+    <p class="hs-note" id="live-note-c">Every column in the Every coin table, the signal mix, the money-flow board and the bullish-readings list are read straight from TradingView by your browser about every minute while this tab is open (TradingView shows them 15 minutes late) and recalculated with the same rules as the daily update. The monthly-range forecast comes from the daily update and starts from today's live price.</p>
   </header>
 
+  <nav class="sub-tabs" id="crypto-subtabs" data-page="crypto" data-hash="#crypto-holdings" role="tablist" aria-label="Parts of Crypto holdings">
+    <button type="button" role="tab" id="st-crypto-coins" data-sub="coins" aria-controls="sub-crypto-coins" aria-selected="true" title="The signal mix and every coin with its readings">Every coin</button>
+    <button type="button" role="tab" id="st-crypto-monthly" data-sub="monthly" aria-controls="sub-crypto-monthly" aria-selected="false" title="Possible price of a coin at each month-end over the next year" tabindex="-1">Price by month</button>
+  </nav>
+
+  <div class="subpane" id="sub-crypto-coins" role="tabpanel" aria-labelledby="st-crypto-coins">
   <section class="hs-card" id="cmix">
     <h2>Signal mix</h2>
     <p class="hs-note">Number of your 30 coins in each signal group.</p>
@@ -2231,7 +2259,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       </table>
     </div>
   </section>
+  </div>
 
+  <div class="subpane" id="sub-crypto-monthly" role="tabpanel" aria-labelledby="st-crypto-monthly" hidden>
   <section class="hs-card" id="cmonthly">
     <h2>Possible price, month by month</h2>
     <p class="hs-note">For each month-end over the next year: a likely low and a likely high (half of outcomes fall between them) and the most likely price in the middle, tilted a little by the coin's 1-year outlook. Built the same way as the stock board's monthly ranges, from each coin's own trailing volatility &mdash; wider here, since crypto swings far more than stocks typically do. A range to weigh, not a forecast.</p>
@@ -2258,6 +2288,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     </div>
   </section>
   </div>
+  </div>
 
   <div class="pane" id="pane-cryptostrategy" role="tabpanel" aria-labelledby="tab-cryptostrategy" hidden>
   <header class="hs-head" id="cryptostrategy-top">
@@ -2267,12 +2298,20 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     <p class="hs-asof">Live from TradingView while this page is open. These are readings to weigh, not advice on what to buy or sell.</p>
   </header>
 
+  <nav class="sub-tabs" id="cryptostrategy-subtabs" data-page="cryptostrategy" data-hash="#crypto-strategy" role="tablist" aria-label="Parts of Crypto strategy">
+    <button type="button" role="tab" id="st-cryptostrategy-flow" data-sub="flow" aria-controls="sub-cryptostrategy-flow" aria-selected="true" title="Money flow among your coins">Money flow</button>
+    <button type="button" role="tab" id="st-cryptostrategy-screen" data-sub="screen" aria-controls="sub-cryptostrategy-screen" aria-selected="false" title="Your coins with the strongest bullish readings" tabindex="-1">Bullish readings</button>
+  </nav>
+
+  <div class="subpane" id="sub-cryptostrategy-flow" role="tabpanel" aria-labelledby="st-cryptostrategy-flow">
   <section class="hs-card" id="cflow">
     <h2>Money flow among your coins</h2>
     <p class="hs-note">Each bar is a coin, ranked against the rest of this watchlist by its 12-month trend (last month left out, weighted most) and its 3-month momentum. Dark green and dark red are the strongest fifth each way.</p>
     <div class="flow-box" id="cflow-list"></div>
   </section>
+  </div>
 
+  <div class="subpane" id="sub-cryptostrategy-screen" role="tabpanel" aria-labelledby="st-cryptostrategy-screen" hidden>
   <section class="hs-card" id="cscreen">
     <h2>Strongest bullish readings</h2>
     <p class="hs-note">Your 30 coins ranked by the same signal score used on the holdings page: points for trend (above the 50- and 200-day averages, 50 above 200), momentum (RSI, MACD, 1- and 3-month performance, trend strength) and TradingView's own technical rating. There are no earnings or analysts for crypto, so unlike the stock screen this covers only your own watchlist, not a broader market scan.</p>
@@ -2292,6 +2331,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       </table>
     </div>
   </section>
+  </div>
   </div>
 
   <section class="hs-card" id="method">
@@ -6611,61 +6651,69 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
 </script>
 
 <script>
-  // ---------- parts of My holdings (scripts/patch_holdings_tabs.py) ----------
+  // ---------- parts of each page: the bar of tabs under the header (scripts/patch_page_tabs.py) ----------
   (function () {
-    const nav = document.getElementById('hold-subtabs');
-    if (!nav) return;
-    const btns = [...nav.querySelectorAll('button[role="tab"]')];
-    const keys = btns.map((b) => b.dataset.sub);
-    const part = (k) => document.getElementById('sub-' + k);
-    const STORE = 'hs.holdingsPart';
-    const holdingsPane = document.getElementById('pane-holdings');
     const siteTabs = document.querySelector('.site-tabs');
-    // the bar stays just under the page tabs, whatever their height (they wrap on narrow screens)
+    // each bar stays just under the page tabs, whatever their height (they wrap on narrow screens)
     const setTop = () => document.documentElement.style.setProperty('--hs-tabs-h', (siteTabs ? siteTabs.offsetHeight : 0) + 'px');
     setTop();
     if (window.ResizeObserver && siteTabs) new ResizeObserver(setTop).observe(siteTabs); else window.addEventListener('resize', setTop);
-    const fromHash = () => { const m = /^#my-holdings\/([\w-]+)$/.exec(location.hash); return m && keys.includes(m[1]) ? m[1] : null; };
-    const saved = () => { try { const v = localStorage.getItem(STORE); return keys.includes(v) ? v : null; } catch (e) { return null; } };
-    const stickyH = () => {
-      let h = 0;
-      if (siteTabs && getComputedStyle(siteTabs).position === 'sticky') h += siteTabs.offsetHeight;
-      if (getComputedStyle(nav).position === 'sticky') h += nav.offsetHeight;
-      return h;
-    };
-    let cur = null;
-    function show(k, opt) {
-      opt = opt || {};
-      if (!keys.includes(k)) k = keys[0];
-      const changed = cur !== k;
-      cur = k;
-      btns.forEach((b) => { const on = b.dataset.sub === k; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; });
-      keys.forEach((x) => { part(x).hidden = x !== k; });
-      try { localStorage.setItem(STORE, k); } catch (e) { /* private mode: the address still keeps the part */ }
-      if (!holdingsPane.hidden) { const h = '#my-holdings/' + k; if (location.hash !== h) history.replaceState(null, '', h); }
-      if (!changed) return;
-      // charts are sized from their box, so draw them again now that this part is visible
-      requestAnimationFrame(() => {
-        if (window.dash && dash.redraw) { window.__liveTick = true; try { dash.redraw(); } finally { window.__liveTick = false; } }
-      });
-      // scrolled down past the bar: start the new part at its top
-      if (opt.scroll !== false) {
-        const y = part(k).getBoundingClientRect().top + window.scrollY - stickyH() - 12;
-        if (window.scrollY > y) window.scrollTo({ top: Math.max(0, y) });
-      }
-    }
-    window.__holdSub = { show: show, current: () => cur, hash: () => '#my-holdings' + (cur ? '/' + cur : '') };
-    btns.forEach((b, i) => {
-      b.addEventListener('click', () => show(b.dataset.sub));
-      b.addEventListener('keydown', (e) => {
-        const n = e.key === 'ArrowRight' ? (i + 1) % btns.length : e.key === 'ArrowLeft' ? (i + btns.length - 1) % btns.length : e.key === 'Home' ? 0 : e.key === 'End' ? btns.length - 1 : -1;
-        if (n < 0) return;
-        e.preventDefault();
-        btns[n].focus(); btns[n].scrollIntoView({ block: 'nearest', inline: 'nearest' }); show(btns[n].dataset.sub);
-      });
+    const redraw = () => requestAnimationFrame(() => {
+      // charts are sized from their box, so draw them again now that their part is visible
+      if (window.dash && dash.redraw) { window.__liveTick = true; try { dash.redraw(); } finally { window.__liveTick = false; } }
+      if (window.__scr && window.__scr.draw) window.__scr.draw();
     });
-    window.addEventListener('hashchange', () => { const k = fromHash(); if (k) show(k); });
-    show(fromHash() || saved() || keys[0], { scroll: false });
+    window.__sub = {};
+    document.querySelectorAll('.sub-tabs[data-page]').forEach((nav) => {
+      const page = nav.dataset.page, base = nav.dataset.hash;
+      const pane = document.getElementById('pane-' + page);
+      const btns = [...nav.querySelectorAll('button[role="tab"]')];
+      const keys = btns.map((b) => b.dataset.sub);
+      const part = (k) => document.getElementById(btns[keys.indexOf(k)].getAttribute('aria-controls'));
+      const STORE = 'hs.part.' + page;
+      const fromHash = () => { const h = location.hash; return h.startsWith(base + '/') && keys.includes(h.slice(base.length + 1)) ? h.slice(base.length + 1) : null; };
+      const saved = () => {
+        try { const v = localStorage.getItem(STORE) || (page === 'holdings' ? localStorage.getItem('hs.holdingsPart') : null); return keys.includes(v) ? v : null; } catch (e) { return null; }
+      };
+      const stickyH = () => {
+        let h = 0;
+        if (siteTabs && getComputedStyle(siteTabs).position === 'sticky') h += siteTabs.offsetHeight;
+        if (getComputedStyle(nav).position === 'sticky') h += nav.offsetHeight;
+        return h;
+      };
+      let cur = null;
+      function show(k, opt) {
+        opt = opt || {};
+        if (!keys.includes(k)) k = keys[0];
+        const changed = cur !== k;
+        cur = k;
+        btns.forEach((b) => { const on = b.dataset.sub === k; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; });
+        keys.forEach((x) => { part(x).hidden = x !== k; });
+        try { localStorage.setItem(STORE, k); } catch (e) { /* private mode: the address still keeps the part */ }
+        // the address follows the part only on this page, and never while the page is still being set up
+        if (opt.hash !== false && !pane.hidden) { const h = base + '/' + k; if (location.hash !== h) history.replaceState(null, '', h); }
+        if (!changed) return;
+        redraw();
+        // scrolled down past the bar: start the new part at its top
+        if (opt.scroll !== false && !pane.hidden) {
+          const y = part(k).getBoundingClientRect().top + window.scrollY - stickyH() - 12;
+          if (window.scrollY > y) window.scrollTo({ top: Math.max(0, y) });
+        }
+      }
+      window.__sub[page] = { show: show, current: () => cur, hash: () => base + (cur ? '/' + cur : '') };
+      btns.forEach((b, i) => {
+        b.addEventListener('click', () => show(b.dataset.sub));
+        b.addEventListener('keydown', (e) => {
+          const n = e.key === 'ArrowRight' ? (i + 1) % btns.length : e.key === 'ArrowLeft' ? (i + btns.length - 1) % btns.length : e.key === 'Home' ? 0 : e.key === 'End' ? btns.length - 1 : -1;
+          if (n < 0) return;
+          e.preventDefault();
+          btns[n].focus(); btns[n].scrollIntoView({ block: 'nearest', inline: 'nearest' }); show(btns[n].dataset.sub);
+        });
+      });
+      window.addEventListener('hashchange', () => { const k = fromHash(); if (k) show(k, { hash: false }); });
+      show(fromHash() || saved() || keys[0], { scroll: false, hash: false });
+    });
+    window.__holdSub = window.__sub.holdings;
   })();
 </script>
 
@@ -6675,7 +6723,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const tabs = [...document.querySelectorAll('.site-tabs a[role="tab"]')];
     const panes = { holdings: document.getElementById('pane-holdings'), strategy: document.getElementById('pane-strategy'), crypto: document.getElementById('pane-crypto'), cryptostrategy: document.getElementById('pane-cryptostrategy') };
     const HASH = { holdings: '#my-holdings', strategy: '#strategy', crypto: '#crypto-holdings', cryptostrategy: '#crypto-strategy' };
-    const fromHash = () => { const h = location.hash; return h === '#strategy' ? 'strategy' : h === '#crypto-holdings' ? 'crypto' : h === '#crypto-strategy' ? 'cryptostrategy' : 'holdings'; };
+    const fromHash = () => { const h = location.hash.split('/')[0]; return h === '#strategy' ? 'strategy' : h === '#crypto-holdings' ? 'crypto' : h === '#crypto-strategy' ? 'cryptostrategy' : 'holdings'; };
     let current = null;
     function show(name) {
       if (!panes[name]) name = 'holdings';
@@ -6691,7 +6739,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         });
       }
     }
-    window.__showTab = (name) => { const h = name === 'holdings' && window.__holdSub ? window.__holdSub.hash() : HASH[name]; if (location.hash !== h) history.replaceState(null, '', h); show(name); };
+    window.__showTab = (name) => { const h = window.__sub && window.__sub[name] ? window.__sub[name].hash() : HASH[name]; if (location.hash !== h) history.replaceState(null, '', h); show(name); };
     tabs.forEach((a, i) => {
       a.addEventListener('click', (e) => { e.preventDefault(); window.__showTab(a.dataset.tab); window.scrollTo({ top: 0 }); });
       a.addEventListener('keydown', (e) => {
