@@ -136,17 +136,26 @@ def spot_session_close(now, q):
         return None
     wd, hr = now.weekday(), now.hour
     if (wd == 4 and hr >= 21) or wd == 5 or (wd == 6 and hr < 23):         # weekend: the quote is Friday's close
-        fri = now.date() - datetime.timedelta(days=(wd - 4) % 7)
-        return fri, q["close"]
+        last = now.date() - datetime.timedelta(days=(wd - 4) % 7)
+        while spot_holiday(last):                                            # a holiday Friday: the week's last session was earlier
+            last -= datetime.timedelta(days=1)
+        return last, q["close"]
     if 21 <= hr < 23:                                                        # the daily break: unclear which session the quote is
         return None
     if q.get("change_abs") is None:
         return None
     session = now.date() + datetime.timedelta(days=1 if hr >= 23 else 0)
+    if spot_holiday(session):                                                # no session today: the quote is still the last one's
+        return None
     prev = session - datetime.timedelta(days=1)
-    while prev.weekday() >= 5 or (prev.month, prev.day) in ((1, 1), (12, 25)) or prev == easter(prev.year) - datetime.timedelta(days=2):
+    while spot_holiday(prev):
         prev -= datetime.timedelta(days=1)
     return prev, q["close"] - q["change_abs"]
+
+
+def spot_holiday(d):
+    """Days without a spot gold session: weekends, New Year's Day, Good Friday and Christmas Day."""
+    return d.weekday() >= 5 or (d.month, d.day) in ((1, 1), (12, 25)) or d == easter(d.year) - datetime.timedelta(days=2)
 
 
 # ------------------------------------------------------------------ forecasts
@@ -231,6 +240,8 @@ def main():
             e.update(extra)
         old = have.get((key, e["origin"]))
         if old:                     # fixed for its period: keep what was made when the period started
+            if old.get("origin_src") != "TradingView" and src == "TradingView":
+                old["origin_price"], old["origin_src"] = e["origin_price"], src   # the starting price, now from TradingView's own close
             for k in ("made", "mu", "sigma", "q", "p_up", "origin_price", "origin_src", "inflation_mu"):
                 if k in old:
                     e[k] = old[k]
