@@ -52,7 +52,9 @@ def yahoo_daily(sym):
     err = None
     for host in ("query1", "query2"):
         try:
-            j = json.loads(get("https://%s.finance.yahoo.com/v8/finance/chart/%s?range=max&interval=1d" % (host, urllib.parse.quote(sym))))
+            # an explicit date range: with range=max Yahoo quietly returns monthly bars instead of daily ones
+            j = json.loads(get("https://%s.finance.yahoo.com/v8/finance/chart/%s?period1=946684800&period2=%d&interval=1d&events=history"
+                               % (host, urllib.parse.quote(sym), int(time.time()) + 86400)))
             break
         except Exception as e:
             err = e
@@ -60,6 +62,8 @@ def yahoo_daily(sym):
     else:
         raise err
     res = j["chart"]["result"][0]
+    if res["meta"].get("dataGranularity", "1d") != "1d":
+        raise Exception("Yahoo gave %s bars, not daily" % res["meta"].get("dataGranularity"))
     q = res["indicators"]["quote"][0]
     rows = []
     for i, t in enumerate(res.get("timestamp") or []):
@@ -196,6 +200,8 @@ def main():
     try:
         d, meta = yahoo_daily("GC=F")
         out["daily"], out["sources"]["daily"] = d, "Yahoo Finance GC=F (COMEX gold futures, front month), %s" % meta.get("currency")
+        if len(d) < 5000:
+            raise Exception("only %d daily bars" % len(d))
         print("daily gold: %d bars %s .. %s, last %.2f" % (len(d), d[0][0], d[-1][0], d[-1][4]))
     except Exception as e:
         print("daily gold from Yahoo failed: %s" % e)
