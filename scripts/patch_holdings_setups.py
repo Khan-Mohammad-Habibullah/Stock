@@ -669,6 +669,15 @@ BLOCK = BEGIN + r'''
       } catch (e) { /* keep the last prices */ }
       try { paint(); } catch (e) { /* keep the page */ }
     }
+    // for the "Setups: in both" tab (scripts/patch_both_tabs.py): the rows each table lists with no filter, and how each stands now
+    HX.api = {
+      ready: () => !!(HX.d && (HX.d.up.length + (HX.d.fall_all || []).length === 0 || HX.d.up.concat(HX.d.fall_all || []).some((r) => '_home' in r))),
+      rows: () => (HX.d ? { up: HX.d.up.filter((r) => r._home !== false), fall: (HX.d.fall_all || []).filter((r) => r._home !== false) } : null),
+      upStatus: (r) => upStatus(r),
+      fallStatus: (r) => { const p = nowPx(r); return r.status === 'fell' ? chip('Fell 20%', 'e2', 'A close at least 20% under the setup-day close since the setup day.') : p > r.level ? chip('Above invalidation', 'n', 'The price is above the level where the pattern no longer holds.') : r.status === 'still' ? chip('Still matching', 'e1', 'The latest close still meets every condition of at least one listed fall pattern.') : chip('No longer matching', 'n', 'The latest close no longer meets every condition; the row stays until its deadline.'); },
+      tag: (r) => curTag(r), tagName: (t) => tagName(t), chance: (r) => edgeVal(r), px: (r) => nowPx(r), setupName: (k) => sname(k), ruleName: (k) => fname(k),
+      daysLeft: (r) => daysLeft(r), down: () => (HX.d && HX.d.move_down) || 0.2, liveAt: () => HX.liveAt, built: () => HX.d && HX.d.built,
+    };
     window.__hsx = HX;
     load();
     setInterval(refreshLive, 60000);
