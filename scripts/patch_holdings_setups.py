@@ -677,6 +677,7 @@ BLOCK = BEGIN + r'''
       fallStatus: (r) => { const p = nowPx(r); return r.status === 'fell' ? chip('Fell 20%', 'e2', 'A close at least 20% under the setup-day close since the setup day.') : p > r.level ? chip('Above invalidation', 'n', 'The price is above the level where the pattern no longer holds.') : r.status === 'still' ? chip('Still matching', 'e1', 'The latest close still meets every condition of at least one listed fall pattern.') : chip('No longer matching', 'n', 'The latest close no longer meets every condition; the row stays until its deadline.'); },
       tag: (r) => curTag(r), tagName: (t) => tagName(t), chance: (r) => edgeVal(r), px: (r) => nowPx(r), setupName: (k) => sname(k), ruleName: (k) => fname(k),
       daysLeft: (r) => daysLeft(r), down: () => (HX.d && HX.d.move_down) || 0.2, liveAt: () => HX.liveAt, built: () => HX.d && HX.d.built,
+      cols: () => ({ up: UP_COLS, fall: FALL_COLS }),
     };
     window.__hsx = HX;
     load();

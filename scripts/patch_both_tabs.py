@@ -27,11 +27,15 @@ API = """    // ---- for the "Setups: in both" tab (scripts/patch_both_tabs.py):
           ms.sort((x, y) => (rateOf(y.setup) == null ? -1 : rateOf(y.setup)) - (rateOf(x.setup) == null ? -1 : rateOf(x.setup)));
           const g = Object.assign({}, ms[0], { ms, _k: ms[0].sym, bestRate: rateOf(ms[0].setup), _comp: true });
           g._below = ms.filter((m) => m.invalid != null && px(m) < m.invalid).map((m) => m.setup);
+          g._cls = g._below.length ? 'below' : '';
+          g._new = ms.some((m) => m.new);
+          g._since = ms.map((m) => m.first_seen).sort()[0] || g.first_seen;
           return g;
         });
       },
       status: (g) => curStatusC(g), tag: (g) => sigTagC(g), chance: (g) => sigValC(g), px: (g) => px(g), since: (g) => sinceC(g),
       setupName: (k) => setupName(k), rate: (k) => rateOf(k), built: () => SU.cur && SU.cur.built, liveAt: () => SU.liveAt,
+      cols: () => SU.colsC,
     };
 """
 API_MARK = '    // ---- for the "Setups: in both" tab (scripts/patch_both_tabs.py)'
@@ -51,7 +55,7 @@ H_PANE = """
     <p class="hs-note" id="hboth-note">Loading&hellip;</p>
     <div class="both-ctl"><label for="hboth-show">Show</label><select id="hboth-show"><option value="all">All holdings in both</option><option value="rise">Rise in both</option><option value="fall">Fall in both</option><option value="mixed">Rise in one, fall in the other</option></select>
       <label for="hboth-str">Signal strength</label><select id="hboth-str"><option value="all">Any</option><option value="strong">Strong or Very strong in both</option><option value="very_strong">Very strong in both</option></select><span class="mut" id="hboth-shown"></span></div>
-    <div class="tbl-wrap"><table class="hold both-t" id="hboth-t"><thead><tr><th>Stock</th><th>In both as</th><th class="num">Price now</th><th>Setups: &plusmn;20% in 2 months</th><th>Setups: &plusmn;10% in 1 month</th></tr></thead><tbody></tbody></table></div>
+    <div class="tbl-wrap"><table class="hold both-t" id="hboth-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="hboth-how"></p>
   </section>
   </div>
@@ -62,7 +66,7 @@ S_PANE = """
     <h2>Stocks in both Table C and Table D</h2>
     <p class="hs-note" id="sboth-note">Loading&hellip;</p>
     <div class="both-ctl"><label for="sboth-str">Signal strength</label><select id="sboth-str"><option value="all">Any</option><option value="strong">Strong or Very strong in both</option><option value="very_strong">Very strong in both</option></select><span class="mut" id="sboth-shown"></span></div>
-    <div class="tbl-wrap"><table class="hold both-t" id="sboth-t"><thead><tr><th>Stock</th><th class="num">Price now</th><th>Table C: +20% within 42 trading days</th><th>Table D: +10% within 21 trading days</th></tr></thead><tbody></tbody></table></div>
+    <div class="tbl-wrap"><table class="hold both-t" id="sboth-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="sboth-how"></p>
   </section>
   </div>
@@ -72,9 +76,15 @@ CSS_AFTER = "  .pane[hidden] { display: none; }\n"
 CSS = """  /* "Setups: in both" (scripts/patch_both_tabs.py) */
   table.both-t th { padding: 8px; white-space: normal; vertical-align: bottom; }
   table.both-t td { vertical-align: top; }
-  table.both-t td.both-side { min-width: 19rem; white-space: normal; }
-  table.both-t td.both-side p, table.both-t td.both-stock p { margin: 0 0 3px; }
-  table.both-t td.both-side .chip { margin-right: 4px; }
+  table.both-t td.both-stock p { margin: 0 0 3px; }
+  table.both-t th.both-g { text-align: left; background: color-mix(in srgb, var(--color-fg) 6%, transparent); }
+  table.both-t .both-first { border-left: 2px solid var(--color-border-line); }
+  table.both-t td.both-st { min-width: 10rem; white-space: normal; }
+  table.both-t td.both-st .chip { margin: 0 4px 3px 0; display: inline-block; }
+  table.both-t td.both-sig { min-width: 13rem; white-space: normal; }
+  table.both-t td.both-set { min-width: 24rem; white-space: normal; }
+  table.both-t td.both-stock, table.both-t thead tr:first-child th:first-child { position: sticky; left: 0; z-index: 1; background: var(--color-panel, var(--color-bg)); box-shadow: 1px 0 0 var(--color-border-line); }
+  table.both-t td.both-stock { min-width: 10rem; max-width: 14rem; white-space: normal; }
   table.both-t tr.both-grp td { background: color-mix(in srgb, var(--color-fg) 5%, transparent); font-weight: 600; }
   table.both-t tbody tr { cursor: default; }
   .both-ctl { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: var(--cds-font-size-caption); margin: 4px 0 10px; }
@@ -98,31 +108,45 @@ JS = J_BEGIN + r"""
     const stockCell = (name, sym, extra) => { const c = el('td', 'both-stock'); c.append(el('p', null, null)); c.firstChild.append(el('b', null, name)); c.append(el('p', 'mut', sym + (extra ? ' · ' + extra : ''))); return c; };
     const visible = (id) => { const p = $(id); return p && !p.hidden && !p.closest('.pane').hidden; };
 
-    // ---------------------------------------------------------------- My holdings
-    function sideCell(A, r, side, move) {
-      const c = el('td', 'both-side');
-      const p1 = el('p');
-      p1.append(chip(side === 'rise' ? 'Rise +' + move + '%' : 'Fall −' + move + '%', side === 'rise' ? 'b1' : 'e1', side === 'rise' ? 'Listed in the rise table of this group' : 'Listed in the fall table of this group'));
-      p1.append(side === 'rise' ? A.upStatus(r) : A.fallStatus(r));
-      c.append(p1);
-      const tg = A.tag(r), ch = A.chance(r);
-      const p2 = el('p');
-      p2.append('Signal strength: ');
-      if (tg) p2.append(chip(A.tagName(tg), TAGC[tg] || 'n')); else p2.append(el('span', null, 'Normal'));
-      if (ch != null) p2.append(' · chance ' + share(ch));
-      c.append(p2);
-      const px = A.px(r), since = r.setup_close ? px / r.setup_close - 1 : null;
-      const target = side === 'rise' ? r.target : r.setup_close * (1 - A.down());
-      c.append(el('p', null, (side === 'rise' ? A.setupName(r.best) : A.ruleName(r.best)) + ' · target ' + money(target, r.cur)));
-      const left = A.daysLeft(r);
-      c.append(el('p', 'mut', 'Setup day ' + day(r.setup_day) + ' (' + pct(since, 1) + ' since) · deadline ' + day(r.deadline) + (left != null ? ' (' + left + ' trading day' + (left === 1 ? '' : 's') + ' left)' : '')));
-      return c;
+    // the cells of a table's own column (so they read exactly as in that table)
+    function borrow(cols, key, r) {
+      const c = cols.find((x) => x.k === key);
+      if (!c) return el('td', null, '—');
+      const x = c.cell(r);
+      const cel = typeof x === 'string' ? el('td', c.cls || null, x) : x;
+      if (cel.classList) [...cel.classList].filter((k) => k.startsWith('cw-')).forEach((k) => cel.classList.remove(k));
+      if (c.tip && !cel.title) cel.title = c.tip;
+      return cel;
     }
+    const SUB = ['Status', 'Signal strength', 'Target price', 'This stock since the setup day', 'Setup day', 'Typical date if reached', 'Deadline'];
+    function head(tbl, lead, groups, last) {
+      const th = (t, cls, span, rows) => { const x = el('th', cls, t); if (span) x.colSpan = span; if (rows) x.rowSpan = rows; return x; };
+      const r1 = el('tr'), r2 = el('tr');
+      lead.forEach(([t, cls]) => r1.append(th(t, cls, 0, 2)));
+      groups.forEach((g) => {
+        r1.append(th(g, 'both-g both-first', SUB.length + 1));
+        SUB.concat([last]).forEach((t, i) => r2.append(th(t, (i === 0 ? 'both-first ' : '') + ([2, 3].includes(i) ? 'num' : ''))));
+      });
+      tbl.querySelector('thead').replaceChildren(r1, r2);
+      return lead.length + groups.length * (SUB.length + 1);
+    }
+    function sideCells(A, r, side, move, setupsKey) {
+      const cols = A.cols()[side === 'rise' ? 'up' : 'fall'];
+      const st = el('td', 'both-st both-first');
+      st.append(chip(side === 'rise' ? 'Rise +' + move + '%' : 'Fall −' + move + '%', side === 'rise' ? 'b1' : 'e1', side === 'rise' ? 'Listed in the rise table of this group' : 'Listed in the fall table of this group'));
+      st.append(side === 'rise' ? A.upStatus(r) : A.fallStatus(r));
+      const sig = borrow(cols, 'edge', r); sig.classList.add('both-sig');
+      const set = borrow(cols, side === 'rise' ? 'setups' : 'rules', r); set.classList.add('both-set');
+      return [st, sig, borrow(cols, 'tgt', r), borrow(cols, 'since', r), borrow(cols, 'sd', r), borrow(cols, 'typ', r), borrow(cols, 'dl', r), set];
+    }
+
+    // ---------------------------------------------------------------- My holdings
     const rankH = (A, r) => { const t = A.tag(r); return t === 'very_strong' ? 2 : t === 'strong' ? 1 : 0; };
     function drawHoldings() {
-      const X = window.__hsx, Y = window.__hsm, tb = $('hboth-t') && $('hboth-t').querySelector('tbody');
+      const X = window.__hsx, Y = window.__hsm, T = $('hboth-t'), tb = T && T.querySelector('tbody');
       if (!tb) return;
       if (!X || !Y || !X.api || !Y.api || !X.api.ready() || !Y.api.ready()) { $('hboth-note').textContent = 'Waiting for both setup groups to load…'; return; }
+      const ncol = head(T, [['Stock', ''], ['In both as', ''], ['Price now', 'num']], ['Setups: ±20% in 2 months', 'Setups: ±10% in 1 month'], 'Setups or fall patterns');
       const a = X.api.rows(), b = Y.api.rows();
       const A = new Map(), B = new Map();
       a.up.forEach((r) => A.set(r.sym, ['rise', r])); a.fall.forEach((r) => { if (!A.has(r.sym)) A.set(r.sym, ['fall', r]); });
@@ -145,67 +169,60 @@ JS = J_BEGIN + r"""
         const rows = both.filter((x) => kind(x) === k && okStr(x)).sort((x, y) => (rankH(X.api, y.a[1]) + rankH(Y.api, y.b[1])) - (rankH(X.api, x.a[1]) + rankH(Y.api, x.b[1])) || x.a[1].name.localeCompare(y.a[1].name));
         shown += rows.length;
         if (!rows.length) return;
-        const g = el('tr', 'both-grp'); const gc = el('td', null, label + ' (' + rows.length + ')'); gc.colSpan = 5; gc.title = tip; g.append(gc); tb.append(g);
+        const g = el('tr', 'both-grp'); const gc = el('td', null, label + ' (' + rows.length + ')'); gc.colSpan = ncol; gc.title = tip; g.append(gc); tb.append(g);
         rows.forEach((x) => {
           const r = x.a[1], tr = el('tr');
           tr.append(stockCell(r.name, r.sym, r.market));
           tr.append(el('td', null, k === 'mixed' ? (x.a[0] === 'rise' ? 'Rise +20%, fall −10%' : 'Fall −20%, rise +10%') : k === 'rise' ? 'Rise in both' : 'Fall in both'));
           tr.append(el('td', 'num', money(X.api.px(r), r.cur)));
-          tr.append(sideCell(X.api, r, x.a[0], 20), sideCell(Y.api, x.b[1], x.b[0], 10));
+          sideCells(X.api, r, x.a[0], 20).concat(sideCells(Y.api, x.b[1], x.b[0], 10)).forEach((c) => tr.append(c));
           tb.append(tr);
         });
       });
-      if (!shown) { const tr = el('tr'); const c = el('td', 'mut', both.length ? 'None with this choice.' : 'No holding is in both setup groups right now.'); c.colSpan = 5; tr.append(c); tb.append(tr); }
+      if (!shown) { const tr = el('tr'); const c = el('td', 'mut', both.length ? 'None with this choice.' : 'No holding is in both setup groups right now.'); c.colSpan = ncol; tr.append(c); tb.append(tr); }
       $('hboth-shown').textContent = shown + ' shown';
       const nA = A.size, nB = B.size, bInA = [...B.keys()].every((s) => A.has(s));
       $('hboth-note').textContent = both.length
         ? both.length + ' holding' + (both.length === 1 ? ' is' : 's are') + ' in both setup groups: ' + counts.rise + ' rise in both, ' + counts.fall + ' fall in both and ' + counts.mixed + ' rise in one and fall in the other. Of the ' + nA + ' holdings listed in “Setups: ±20% in 2 months” and the ' + nB + ' in “Setups: ±10% in 1 month”.' +
           (bInA ? ' Every holding of the one-month group is also in the two-month group: both use the same setups and fall rules, and the one-month tables keep a holding for 21 trading days after its setup day, the two-month tables for 42. So what this tab adds is the two goals side by side, and whether they point the same way.' : '')
         : 'No holding is in both setup groups right now (' + nA + ' are listed in “Setups: ±20% in 2 months” and ' + nB + ' in “Setups: ±10% in 1 month”).';
-      $('hboth-how').textContent = 'A holding counts when the tables of both tabs list it, with no filter (all markets, every signal strength). Each group shows a holding in only one of its two tables, the one where it applies more, and that is the table named here. Status, signal strength, target and deadline are the ones those tables show, with live prices from TradingView; finished setups are not included. Within each group, holdings with Strong or Very strong signals in both come first.';
+      $('hboth-how').textContent = 'A holding counts when the tables of both tabs list it, with no filter (all markets, every signal strength). Each group shows a holding in only one of its two tables, the one where it applies more, and that is the table named here. Every column reads as in that table, live prices included: the target is the setup-day close plus or minus the group’s move, the typical date is when half of the past cases that reached the goal had got there, and the deadline is 42 or 21 trading days after the setup day. Finished setups are not included. Within each group, holdings with Strong or Very strong signals in both come first.';
     }
 
     // ---------------------------------------------------------------- Strategy
-    function sideC(A, g, move) {
-      const c = el('td', 'both-side');
-      const st = A.status(g), p1 = el('p');
-      p1.append(chip(st.t, st.cls, st.tip));
-      c.append(p1);
-      const tg = A.tag(g), ch = A.chance(g), p2 = el('p');
-      p2.append('Signal strength: ');
-      if (tg) p2.append(chip(tg === 'very_strong' ? 'Very strong' : 'Strong', TAGC[tg])); else p2.append(el('span', null, ch == null ? '—' : 'Normal'));
-      if (ch != null) p2.append(' · chance ' + share(ch));
-      c.append(p2);
-      const names = g.ms.map((m) => A.setupName(m.setup) + (A.rate(m.setup) != null ? ' (' + share(A.rate(m.setup)) + ' reached +' + move + '%)' : '')).join('; ');
-      c.append(el('p', null, names + ' · target ' + money(g.target, g.cur)));
-      c.append(el('p', 'mut', 'Setup day ' + day(g.stock_entry_bar) + ' (' + pct(A.since(g), 1) + ' since) · deadline ' + day(g.deadline)));
-      return c;
-    }
     const rankS = (A, g) => { const t = A.tag(g); return t === 'very_strong' ? 2 : t === 'strong' ? 1 : 0; };
     function drawStrategy() {
-      const C = window.__su, D = window.__sd, tb = $('sboth-t') && $('sboth-t').querySelector('tbody');
+      const C = window.__su, D = window.__sd, T = $('sboth-t'), tb = T && T.querySelector('tbody');
       if (!tb) return;
-      if (!C || !D || !C.api || !D.api || !C.cur || !D.cur) { $('sboth-note').textContent = 'Waiting for Table C and Table D to load…'; return; }
+      if (!C || !D || !C.api || !D.api || !C.cur || !D.cur || !C.api.cols() || !D.api.cols()) { $('sboth-note').textContent = 'Waiting for Table C and Table D to load…'; return; }
+      const ncol = head(T, [['Stock', ''], ['Price now', 'num']], ['Table C: +20% within 42 trading days', 'Table D: +10% within 21 trading days'], 'Matching setups (historical success rate)');
       const a = new Map(C.api.rows().map((g) => [g.sym, g])), b = new Map(D.api.rows().map((g) => [g.sym, g]));
       const strf = $('sboth-str').value;
       const okStr = (x) => strf === 'all' || [C.api.tag(x.c), D.api.tag(x.d)].every((t) => strf === 'strong' ? !!t : t === 'very_strong');
       const all = [...a.keys()].filter((s) => b.has(s)).map((s) => ({ c: a.get(s), d: b.get(s) }));
       const both = all.filter(okStr)
         .sort((x, y) => (rankS(C.api, y.c) + rankS(D.api, y.d)) - (rankS(C.api, x.c) + rankS(D.api, x.d)) || ((y.d.bestRate || 0) - (x.d.bestRate || 0)) || x.c.name.localeCompare(y.c.name));
+      const cellsC = (A, g) => {
+        const cols = A.cols();
+        const st = borrow(cols, 'cst', g); st.classList.add('both-st', 'both-first');
+        const sig = borrow(cols, 'sig', g); sig.classList.add('both-sig');
+        const set = borrow(cols, 'setups', g); set.classList.add('both-set');
+        return [st, sig, borrow(cols, 'tgt', g), borrow(cols, 'since', g), borrow(cols, 'sd', g), borrow(cols, 'typ', g), borrow(cols, 'dl', g), set];
+      };
       tb.replaceChildren();
       both.forEach((x) => {
         const g = x.c, tr = el('tr');
         tr.append(stockCell(g.name, g.sym.replace(/^[A-Z_]+:/, ''), g.market));
         tr.append(el('td', 'num', money(C.api.px(g), g.cur)));
-        tr.append(sideC(C.api, g, 20), sideC(D.api, x.d, 10));
+        cellsC(C.api, g).concat(cellsC(D.api, x.d)).forEach((c) => tr.append(c));
         tb.append(tr);
       });
-      if (!both.length) { const tr = el('tr'); const c = el('td', 'mut', all.length ? 'None with this choice.' : 'No stock is in both tables right now.'); c.colSpan = 4; tr.append(c); tb.append(tr); }
+      if (!both.length) { const tr = el('tr'); const c = el('td', 'mut', all.length ? 'None with this choice.' : 'No stock is in both tables right now.'); c.colSpan = ncol; tr.append(c); tb.append(tr); }
       $('sboth-shown').textContent = both.length + ' shown';
       const dInC = [...b.keys()].every((s) => a.has(s));
       $('sboth-note').textContent = all.length + ' stock' + (all.length === 1 ? ' is' : 's are') + ' in both Table C and Table D, of the ' + a.size + ' in Table C and the ' + b.size + ' in Table D.' + (all.length ? ' Stocks with Strong or Very strong signals in both come first.' : '') +
         (dInC && b.size ? ' Every stock in Table D is also in Table C: both use the same setups, and Table D keeps a stock for 21 trading days after its setup day, Table C for 42. So this list is Table D with both goals side by side: the success rate, signal strength and target for +20% within two months next to those for +10% within one month.' : '');
-      $('sboth-how').textContent = 'A stock counts when both tables list it with no filter (all markets, every setup, every signal strength; near-misses one condition short are left out). The same setups are judged against two goals: a close 20% above the setup-day close within 42 trading days (Table C) and 10% within 21 (Table D), so the success rates, signal strength and target differ between the two. Status and prices are the ones the tables show, live from TradingView.';
+      $('sboth-how').textContent = 'A stock counts when both tables list it with no filter (all markets, every setup, every signal strength; near-misses one condition short are left out). The same setups are judged against two goals: a close 20% above the setup-day close within 42 trading days (Table C) and 10% within 21 (Table D), so the success rates, signal strength, target, typical date and deadline differ between the two. Every column reads as in its table, live prices included.';
     }
 
     function draw() { if (visible('sub-both')) drawHoldings(); if (visible('sub-strategy-both')) drawStrategy(); }
@@ -223,6 +240,10 @@ JS = J_BEGIN + r"""
 """ + J_END
 
 
+COLS_OLD = "    const drawC = table('su-c', SU.C, suOrderC(["
+COLS_NEW = "    const drawC = table('su-c', SU.C, SU.colsC = suOrderC(["
+
+
 def next_part(s, i):
     """Where the part after the one at i starts (its leading newline)."""
     return s.index('\n  <div class="subpane" ', i + 1)
@@ -235,6 +256,9 @@ def main():
         i = s.index(API_MARK)
         j = s.index("    };\n", i) + len("    };\n")
         s = s[:i] + s[j:]
+    if COLS_NEW not in s:                  # keep Table C's columns where the API can reach them
+        assert s.count(COLS_OLD) == 1
+        s = s.replace(COLS_OLD, COLS_NEW, 1)
     first = s.index(API_BEFORE)            # Table C's own (Table D's line has "(Table D)" after it)
     s = s[:first] + API + s[first:]
     # the tabs and their parts
