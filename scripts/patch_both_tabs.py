@@ -53,16 +53,9 @@ H_PANE = """
   <section class="hs-card" id="hboth">
     <h2>Holdings in both setup groups</h2>
     <p class="hs-note" id="hboth-note">Loading&hellip;</p>
-    <div class="both-ctl"><label for="hboth-str">Signal strength</label><select id="hboth-str"><option value="all">Any</option><option value="strong">Strong or Very strong in both</option><option value="very_strong">Very strong in both</option></select></div>
-    <h3 class="h3" id="hboth-up-h">Rise setups in both</h3>
-    <p class="hs-note" id="hboth-up-note"></p>
-    <div class="tbl-wrap"><table class="hold both-t" id="hboth-up-t"><thead></thead><tbody></tbody></table></div>
-    <h3 class="h3" id="hboth-fall-h">Fall patterns in both</h3>
-    <p class="hs-note" id="hboth-fall-note"></p>
-    <div class="tbl-wrap"><table class="hold both-t" id="hboth-fall-t"><thead></thead><tbody></tbody></table></div>
-    <h3 class="h3" id="hboth-mix-h">A rise setup in one group, a fall pattern in the other</h3>
-    <p class="hs-note" id="hboth-mix-note"></p>
-    <div class="tbl-wrap"><table class="hold both-t" id="hboth-mix-t"><thead></thead><tbody></tbody></table></div>
+    <div class="both-ctl"><label for="hboth-show">Show</label><select id="hboth-show"><option value="all">All holdings in both</option><option value="rise">Rise in both</option><option value="fall">Fall in both</option><option value="mixed">Rise in one, fall in the other</option></select>
+      <label for="hboth-str">Signal strength</label><select id="hboth-str"><option value="all">Any</option><option value="strong">Strong or Very strong in both</option><option value="very_strong">Very strong in both</option></select><span class="mut" id="hboth-shown"></span></div>
+    <div class="tbl-wrap"><table class="hold both-t" id="hboth-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="hboth-how"></p>
   </section>
   </div>
@@ -70,7 +63,7 @@ H_PANE = """
 S_PANE = """
   <div class="subpane" id="sub-strategy-both" role="tabpanel" aria-labelledby="st-strategy-both" hidden>
   <section class="hs-card" id="sboth">
-    <h2>Rise setups in both Table C and Table D</h2>
+    <h2>Stocks in both Table C and Table D</h2>
     <p class="hs-note" id="sboth-note">Loading&hellip;</p>
     <div class="both-ctl"><label for="sboth-str">Signal strength</label><select id="sboth-str"><option value="all">Any</option><option value="strong">Strong or Very strong in both</option><option value="very_strong">Very strong in both</option></select><span class="mut" id="sboth-shown"></span></div>
     <div class="tbl-wrap"><table class="hold both-t" id="sboth-t"><thead></thead><tbody></tbody></table></div>
@@ -92,7 +85,7 @@ CSS = """  /* "Setups: in both" (scripts/patch_both_tabs.py) */
   table.both-t td.both-set { min-width: 24rem; white-space: normal; }
   table.both-t td.both-stock, table.both-t thead tr:first-child th:first-child { position: sticky; left: 0; z-index: 1; background: var(--color-panel, var(--color-bg)); box-shadow: 1px 0 0 var(--color-border-line); }
   table.both-t td.both-stock { min-width: 10rem; max-width: 14rem; white-space: normal; }
-  #hboth h3.h3 { margin-top: 22px; }
+  table.both-t tr.both-grp td { background: color-mix(in srgb, var(--color-fg) 5%, transparent); font-weight: 600; }
   table.both-t tbody tr { cursor: default; }
   .both-ctl { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: var(--cds-font-size-caption); margin: 4px 0 10px; }
   .both-ctl select { font: inherit; padding: 4px 8px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-bg); color: var(--color-fg); }
@@ -127,24 +120,22 @@ JS = J_BEGIN + r"""
       if (c.tip && !cel.title) cel.title = c.tip;
       return cel;
     }
-    const SUB_RISE = ['Status', 'Signal strength', 'Target price', 'This stock since the setup day', 'Setup day', 'Typical date if reached', 'Deadline', 'Setups'];
-    const SUB_FALL = ['Status', 'Signal strength', 'Target price', 'This stock since the setup day', 'Setup day', 'Typical date if the fall comes', 'Deadline', 'Fall patterns'];
-    const SUB_MIX = ['Table and status', 'Signal strength', 'Target price', 'This stock since the setup day', 'Setup day', 'Typical date if reached', 'Deadline', 'Setups or fall patterns'];
-    function head(tbl, lead, groups, sub) {
+    const SUB = ['Status', 'Signal strength', 'Target price', 'This stock since the setup day', 'Setup day', 'Typical date if reached', 'Deadline'];
+    function head(tbl, lead, groups, last) {
       const th = (t, cls, span, rows) => { const x = el('th', cls, t); if (span) x.colSpan = span; if (rows) x.rowSpan = rows; return x; };
       const r1 = el('tr'), r2 = el('tr');
       lead.forEach(([t, cls]) => r1.append(th(t, cls, 0, 2)));
       groups.forEach((g) => {
-        r1.append(th(g, 'both-g both-first', sub.length));
-        sub.forEach((t, i) => r2.append(th(t, (i === 0 ? 'both-first ' : '') + ([2, 3].includes(i) ? 'num' : ''))));
+        r1.append(th(g, 'both-g both-first', SUB.length + 1));
+        SUB.concat([last]).forEach((t, i) => r2.append(th(t, (i === 0 ? 'both-first ' : '') + ([2, 3].includes(i) ? 'num' : ''))));
       });
       tbl.querySelector('thead').replaceChildren(r1, r2);
-      return lead.length + groups.length * sub.length;
+      return lead.length + groups.length * (SUB.length + 1);
     }
-    function sideCells(A, r, side, move, withChip) {
+    function sideCells(A, r, side, move, setupsKey) {
       const cols = A.cols()[side === 'rise' ? 'up' : 'fall'];
       const st = el('td', 'both-st both-first');
-      if (withChip) st.append(chip(side === 'rise' ? 'Rise +' + move + '%' : 'Fall −' + move + '%', side === 'rise' ? 'b1' : 'e1', side === 'rise' ? 'Listed in the rise table of this group' : 'Listed in the fall table of this group'));
+      st.append(chip(side === 'rise' ? 'Rise +' + move + '%' : 'Fall −' + move + '%', side === 'rise' ? 'b1' : 'e1', side === 'rise' ? 'Listed in the rise table of this group' : 'Listed in the fall table of this group'));
       st.append(side === 'rise' ? A.upStatus(r) : A.fallStatus(r));
       const sig = borrow(cols, 'edge', r); sig.classList.add('both-sig');
       const set = borrow(cols, side === 'rise' ? 'setups' : 'rules', r); set.classList.add('both-set');
@@ -154,51 +145,50 @@ JS = J_BEGIN + r"""
     // ---------------------------------------------------------------- My holdings
     const rankH = (A, r) => { const t = A.tag(r); return t === 'very_strong' ? 2 : t === 'strong' ? 1 : 0; };
     function drawHoldings() {
-      const X = window.__hsx, Y = window.__hsm;
-      if (!$('hboth-up-t')) return;
+      const X = window.__hsx, Y = window.__hsm, T = $('hboth-t'), tb = T && T.querySelector('tbody');
+      if (!tb) return;
       if (!X || !Y || !X.api || !Y.api || !X.api.ready() || !Y.api.ready()) { $('hboth-note').textContent = 'Waiting for both setup groups to load…'; return; }
+      const ncol = head(T, [['Stock', ''], ['In both as', ''], ['Price now', 'num']], ['Setups: ±20% in 2 months', 'Setups: ±10% in 1 month'], 'Setups or fall patterns');
       const a = X.api.rows(), b = Y.api.rows();
       const A = new Map(), B = new Map();
       a.up.forEach((r) => A.set(r.sym, ['rise', r])); a.fall.forEach((r) => { if (!A.has(r.sym)) A.set(r.sym, ['fall', r]); });
       b.up.forEach((r) => B.set(r.sym, ['rise', r])); b.fall.forEach((r) => { if (!B.has(r.sym)) B.set(r.sym, ['fall', r]); });
       const both = [...A.keys()].filter((s) => B.has(s)).map((s) => ({ sym: s, a: A.get(s), b: B.get(s) }));
+      const groups = [
+        ['rise', 'Rise in both', 'In the rise table of both groups: setups for +20% within two months and for +10% within one month.'],
+        ['fall', 'Fall in both', 'In the fall table of both groups: patterns for −20% within two months and for −10% within one month.'],
+        ['mixed', 'Rise in one, fall in the other', 'A rise setup in one group and a fall pattern in the other: the two goals point different ways.'],
+      ];
       const kind = (x) => x.a[0] === x.b[0] ? x.a[0] : 'mixed';
-      const strf = $('hboth-str').value;
+      const show = $('hboth-show').value, strf = $('hboth-str').value;
       const okStr = (x) => strf === 'all' || [X.api.tag(x.a[1]), Y.api.tag(x.b[1])].every((t) => strf === 'strong' ? !!t : t === 'very_strong');
-      const order = (x, y) => (rankH(X.api, y.a[1]) + rankH(Y.api, y.b[1])) - (rankH(X.api, x.a[1]) + rankH(Y.api, x.b[1])) || x.a[1].name.localeCompare(y.a[1].name);
-      const counts = { rise: 0, fall: 0, mixed: 0 };
-      both.forEach((x) => { counts[kind(x)]++; });
-      const SPEC = {
-        rise: { t: 'hboth-up', lead: [['Stock', ''], ['Price now', 'num']], groups: ['Setups: ±20% in 2 months · rise +20% within 42 trading days', 'Setups: ±10% in 1 month · rise +10% within 21 trading days'], sub: SUB_RISE, chip: false,
-          title: 'Rise setups in both', what: 'In the rise table of both groups: a setup for +20% within two months and for +10% within one month.' },
-        fall: { t: 'hboth-fall', lead: [['Stock', ''], ['Price now', 'num']], groups: ['Setups: ±20% in 2 months · fall −20% within two months', 'Setups: ±10% in 1 month · fall −10% within one month'], sub: SUB_FALL, chip: false,
-          title: 'Fall patterns in both', what: 'In the fall table of both groups: a pattern for −20% within two months and for −10% within one month. Most of the fall rules did not pass their test (each table marks them), so read these as warnings to weigh rather than tested signals.' },
-        mixed: { t: 'hboth-mix', lead: [['Stock', ''], ['Price now', 'num'], ['Which way', '']], groups: ['Setups: ±20% in 2 months', 'Setups: ±10% in 1 month'], sub: SUB_MIX, chip: true,
-          title: 'A rise setup in one group, a fall pattern in the other', what: 'Each group shows a holding in only one of its two tables, the one where it applies more; for these the two groups chose differently, so the two goals point different ways.' },
-      };
-      Object.entries(SPEC).forEach(([k, sp]) => {
-        const T = $(sp.t + '-t'), tb = T.querySelector('tbody');
-        const ncol = head(T, sp.lead, sp.groups, sp.sub);
-        const rows = both.filter((x) => kind(x) === k && okStr(x)).sort(order);
-        tb.replaceChildren();
+      tb.replaceChildren();
+      const counts = {};
+      let shown = 0;
+      groups.forEach(([k, label, tip]) => {
+        counts[k] = both.filter((x) => kind(x) === k).length;
+        if (show !== 'all' && show !== k) return;
+        const rows = both.filter((x) => kind(x) === k && okStr(x)).sort((x, y) => (rankH(X.api, y.a[1]) + rankH(Y.api, y.b[1])) - (rankH(X.api, x.a[1]) + rankH(Y.api, x.b[1])) || x.a[1].name.localeCompare(y.a[1].name));
+        shown += rows.length;
+        if (!rows.length) return;
+        const g = el('tr', 'both-grp'); const gc = el('td', null, label + ' (' + rows.length + ')'); gc.colSpan = ncol; gc.title = tip; g.append(gc); tb.append(g);
         rows.forEach((x) => {
           const r = x.a[1], tr = el('tr');
           tr.append(stockCell(r.name, r.sym, r.market));
+          tr.append(el('td', null, k === 'mixed' ? (x.a[0] === 'rise' ? 'Rise +20%, fall −10%' : 'Fall −20%, rise +10%') : k === 'rise' ? 'Rise in both' : 'Fall in both'));
           tr.append(el('td', 'num', money(X.api.px(r), r.cur)));
-          if (k === 'mixed') tr.append(el('td', null, x.a[0] === 'rise' ? 'Rise +20%, fall −10%' : 'Fall −20%, rise +10%'));
-          sideCells(X.api, r, x.a[0], 20, sp.chip).concat(sideCells(Y.api, x.b[1], x.b[0], 10, sp.chip)).forEach((c) => tr.append(c));
+          sideCells(X.api, r, x.a[0], 20).concat(sideCells(Y.api, x.b[1], x.b[0], 10)).forEach((c) => tr.append(c));
           tb.append(tr);
         });
-        if (!rows.length) { const tr = el('tr'); const c = el('td', 'mut', counts[k] ? 'None with this signal strength.' : 'None right now.'); c.colSpan = ncol; tr.append(c); tb.append(tr); }
-        $(sp.t + '-h').textContent = sp.title + ' (' + (rows.length === counts[k] ? counts[k] : rows.length + ' of ' + counts[k]) + ')';
-        $(sp.t + '-note').textContent = sp.what + (rows.length > 1 ? ' Strong or Very strong signals in both come first.' : '');
       });
+      if (!shown) { const tr = el('tr'); const c = el('td', 'mut', both.length ? 'None with this choice.' : 'No holding is in both setup groups right now.'); c.colSpan = ncol; tr.append(c); tb.append(tr); }
+      $('hboth-shown').textContent = shown + ' shown';
       const nA = A.size, nB = B.size, bInA = [...B.keys()].every((s) => A.has(s));
       $('hboth-note').textContent = both.length
-        ? both.length + ' holding' + (both.length === 1 ? ' is' : 's are') + ' in both setup groups: ' + counts.rise + ' with a rise setup in both, ' + counts.fall + ' with a fall pattern in both and ' + counts.mixed + ' with one of each. Of the ' + nA + ' holdings listed in “Setups: ±20% in 2 months” and the ' + nB + ' in “Setups: ±10% in 1 month”.' +
+        ? both.length + ' holding' + (both.length === 1 ? ' is' : 's are') + ' in both setup groups: ' + counts.rise + ' rise in both, ' + counts.fall + ' fall in both and ' + counts.mixed + ' rise in one and fall in the other. Of the ' + nA + ' holdings listed in “Setups: ±20% in 2 months” and the ' + nB + ' in “Setups: ±10% in 1 month”.' +
           (bInA ? ' Every holding of the one-month group is also in the two-month group: both use the same setups and fall rules, and the one-month tables keep a holding for 21 trading days after its setup day, the two-month tables for 42. So what this tab adds is the two goals side by side, and whether they point the same way.' : '')
         : 'No holding is in both setup groups right now (' + nA + ' are listed in “Setups: ±20% in 2 months” and ' + nB + ' in “Setups: ±10% in 1 month”).';
-      $('hboth-how').textContent = 'A holding counts when the tables of both tabs list it, with no filter (all markets, every signal strength). Every column reads as in that table, live prices included: the target is the setup-day close plus or minus the group’s move, the typical date is when half of the past cases that reached the goal had got there, and the deadline is 42 or 21 trading days after the setup day. Finished setups are not included.';
+      $('hboth-how').textContent = 'A holding counts when the tables of both tabs list it, with no filter (all markets, every signal strength). Each group shows a holding in only one of its two tables, the one where it applies more, and that is the table named here. Every column reads as in that table, live prices included: the target is the setup-day close plus or minus the group’s move, the typical date is when half of the past cases that reached the goal had got there, and the deadline is 42 or 21 trading days after the setup day. Finished setups are not included. Within each group, holdings with Strong or Very strong signals in both come first.';
     }
 
     // ---------------------------------------------------------------- Strategy
@@ -207,7 +197,7 @@ JS = J_BEGIN + r"""
       const C = window.__su, D = window.__sd, T = $('sboth-t'), tb = T && T.querySelector('tbody');
       if (!tb) return;
       if (!C || !D || !C.api || !D.api || !C.cur || !D.cur || !C.api.cols() || !D.api.cols()) { $('sboth-note').textContent = 'Waiting for Table C and Table D to load…'; return; }
-      const ncol = head(T, [['Stock', ''], ['Price now', 'num']], ['Table C: +20% within 42 trading days', 'Table D: +10% within 21 trading days'], SUB_RISE.slice(0, 7).concat(['Matching setups (historical success rate)']));
+      const ncol = head(T, [['Stock', ''], ['Price now', 'num']], ['Table C: +20% within 42 trading days', 'Table D: +10% within 21 trading days'], 'Matching setups (historical success rate)');
       const a = new Map(C.api.rows().map((g) => [g.sym, g])), b = new Map(D.api.rows().map((g) => [g.sym, g]));
       const strf = $('sboth-str').value;
       const okStr = (x) => strf === 'all' || [C.api.tag(x.c), D.api.tag(x.d)].every((t) => strf === 'strong' ? !!t : t === 'very_strong');
@@ -234,11 +224,11 @@ JS = J_BEGIN + r"""
       const dInC = [...b.keys()].every((s) => a.has(s));
       $('sboth-note').textContent = all.length + ' stock' + (all.length === 1 ? ' is' : 's are') + ' in both Table C and Table D, of the ' + a.size + ' in Table C and the ' + b.size + ' in Table D.' + (all.length ? ' Stocks with Strong or Very strong signals in both come first.' : '') +
         (dInC && b.size ? ' Every stock in Table D is also in Table C: both use the same setups, and Table D keeps a stock for 21 trading days after its setup day, Table C for 42. So this list is Table D with both goals side by side: the success rate, signal strength and target for +20% within two months next to those for +10% within one month.' : '');
-      $('sboth-how').textContent = 'The Strategy tab has rise setups only (Tables C and D list candidates for a rise), so there is no fall table here; fall patterns are on My holdings. A stock counts when both tables list it with no filter (all markets, every setup, every signal strength; near-misses one condition short are left out). The same setups are judged against two goals: a close 20% above the setup-day close within 42 trading days (Table C) and 10% within 21 (Table D), so the success rates, signal strength, target, typical date and deadline differ between the two. Every column reads as in its table, live prices included.';
+      $('sboth-how').textContent = 'A stock counts when both tables list it with no filter (all markets, every setup, every signal strength; near-misses one condition short are left out). The same setups are judged against two goals: a close 20% above the setup-day close within 42 trading days (Table C) and 10% within 21 (Table D), so the success rates, signal strength, target, typical date and deadline differ between the two. Every column reads as in its table, live prices included.';
     }
 
     function draw() { if (visible('sub-both')) drawHoldings(); if (visible('sub-strategy-both')) drawStrategy(); }
-    $('hboth-str') && $('hboth-str').addEventListener('change', drawHoldings);
+    ['hboth-show', 'hboth-str'].forEach((id) => $(id) && $(id).addEventListener('change', drawHoldings));
     $('sboth-str') && $('sboth-str').addEventListener('change', drawStrategy);
     // the four tables load on their own: try until they are there, then follow their live updates once a minute
     let tries = 0;
@@ -294,8 +284,6 @@ def main():
             j = s.index(CSS_END, i) + len(CSS_END)
         else:
             j = s.index("\n", s.index("  .both-ctl select {", i)) + 1
-            while s[j:j + 2] != "  " or s[j:j + 3] == "  d":   # a fragment left by an earlier, wrong-length removal
-                j = s.index("\n", j) + 1
         s = s[:i] + s[j:]
     s = s.replace(CSS_AFTER, CSS_AFTER + CSS, 1)
     if J_BEGIN in s:
