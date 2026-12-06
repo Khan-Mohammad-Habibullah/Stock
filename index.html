@@ -275,6 +275,8 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
   table.both-t th { padding: 8px; white-space: normal; vertical-align: bottom; }
   table.both-t td { vertical-align: top; }
   table.both-t td.both-stock p { margin: 0 0 3px; }
+  table.both-t td.both-click { cursor: pointer; }
+  table.both-t td.both-stock .chart-link { font-weight: 600; text-align: left; }
   table.both-t th.both-g { text-align: left; background: color-mix(in srgb, var(--color-fg) 6%, transparent); }
   table.both-t .both-first { border-left: 2px solid var(--color-border-line); }
   table.both-t td.both-st { min-width: 10rem; white-space: normal; }
@@ -7335,7 +7337,18 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const day = (iso) => iso ? new Date(iso.slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—';
     const chip = (t, cls, tip) => { const s = el('span', cls === 'am' ? 'hsx-chip-am' : 'chip ' + cls, t); if (tip) s.title = tip; return s; };
     const TAGC = { very_strong: 'b2', strong: 'b1' };
-    const stockCell = (name, sym, extra) => { const c = el('td', 'both-stock'); c.append(el('p', null, null)); c.firstChild.append(el('b', null, name)); c.append(el('p', 'mut', sym + (extra ? ' · ' + extra : ''))); return c; };
+    // the stock's name opens its chart (the same TradingView pop-up as the other tables); the whole cell can be clicked
+    const stockCell = (name, sym, shown, extra) => {
+      const c = el('td', 'both-stock'), p = el('p');
+      if (typeof openChart === 'function') {
+        const b = el('button', 'chart-link', name); b.type = 'button'; b.title = 'Open the chart of ' + name;
+        b.addEventListener('click', (e) => { e.stopPropagation(); openChart(sym, name); });
+        p.append(b);
+        c.classList.add('both-click'); c.addEventListener('click', () => openChart(sym, name));
+      } else p.append(el('b', null, name));
+      c.append(p, el('p', 'mut', shown + (extra ? ' · ' + extra : '')));
+      return c;
+    };
     const visible = (id) => { const p = $(id); return p && !p.hidden && !p.closest('.pane').hidden; };
 
     // the cells of a table's own column (so they read exactly as in that table)
@@ -7402,7 +7415,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         const g = el('tr', 'both-grp'); const gc = el('td', null, label + ' (' + rows.length + ')'); gc.colSpan = ncol; gc.title = tip; g.append(gc); tb.append(g);
         rows.forEach((x) => {
           const r = x.a[1], tr = el('tr');
-          tr.append(stockCell(r.name, r.sym, r.market));
+          tr.append(stockCell(r.name, r.sym, r.sym, r.market));
           tr.append(el('td', null, k === 'mixed' ? (x.a[0] === 'rise' ? 'Rise +20%, fall −10%' : 'Fall −20%, rise +10%') : k === 'rise' ? 'Rise in both' : 'Fall in both'));
           tr.append(el('td', 'num', money(X.api.px(r), r.cur)));
           sideCells(X.api, r, x.a[0], 20).concat(sideCells(Y.api, x.b[1], x.b[0], 10)).forEach((c) => tr.append(c));
@@ -7442,7 +7455,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       tb.replaceChildren();
       both.forEach((x) => {
         const g = x.c, tr = el('tr');
-        tr.append(stockCell(g.name, g.sym.replace(/^[A-Z_]+:/, ''), g.market));
+        tr.append(stockCell(g.name, g.sym, g.sym.replace(/^[A-Z_]+:/, ''), g.market));
         tr.append(el('td', 'num', money(C.api.px(g), g.cur)));
         cellsC(C.api, g).concat(cellsC(D.api, x.d)).forEach((c) => tr.append(c));
         tb.append(tr);
