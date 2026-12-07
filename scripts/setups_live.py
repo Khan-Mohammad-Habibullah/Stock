@@ -44,6 +44,20 @@ def r10(x):
     return rnd(x, 10)
 
 
+def rp(x):
+    """A price: Yahoo's prices are single-precision numbers (358.54 arrives as 358.54001...), so the shortest decimal of that
+    single-precision number is the price itself; other numbers keep 8 significant digits."""
+    if x is None:
+        return None
+    x = float(x)
+    if not np.isfinite(x):
+        return None
+    y = float(str(np.float32(x)))
+    if x == 0 or abs(y / x - 1) > 1e-6:
+        return rnd(x, 8)
+    return int(y) if y.is_integer() and abs(y) < 2 ** 53 else y
+
+
 def window(df):
     """df: a scripts/setups_lib.features frame of completed bars (oldest first)."""
     if len(df) < 2:
@@ -58,12 +72,12 @@ def window(df):
     mh = (m - sig) / c
     brk = (df.c > df.hh40).values
     idx = np.flatnonzero(brk)
-    fb = [r8(df.hh40.values[idx[-1]]), int(len(df) - 1 - idx[-1])] if len(idx) else None
+    fb = [rp(df.hh40.values[idx[-1]]), int(len(df) - 1 - idx[-1])] if len(idx) else None
     return {
         "d": pd.Timestamp(df.date.iloc[-1]).strftime("%Y-%m-%d"),
-        "c": [r8(x) for x in df.c.values[-NC:]],
-        "h": [r8(x) for x in df.h.values[-NH:]],
-        "l": [r8(x) for x in df.l.values[-NH:]],
+        "c": [rp(x) for x in df.c.values[-NC:]],
+        "h": [rp(x) for x in df.h.values[-NH:]],
+        "l": [rp(x) for x in df.l.values[-NH:]],
         "v": [r10(x) for x in df.v.astype(float).values[-NV:]],
         "e": [r10(up.iloc[-1]), r10(dn.iloc[-1]), r10(e12.iloc[-1]), r10(e26.iloc[-1]), r10(sig.iloc[-1])],
         "mh1": r10(mh.iloc[-2]),

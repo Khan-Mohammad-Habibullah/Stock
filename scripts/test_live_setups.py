@@ -40,8 +40,8 @@ def main():
     cases, stocks = [], {}
     for s, df in F.items():
         n = len(df)
-        st = {"mk": market_of[s], "c": [LV.r8(x) for x in df.c.values], "h": [LV.r8(x) for x in df.h.values],
-              "l": [LV.r8(x) for x in df.l.values], "v": [LV.r10(x) for x in df.v.astype(float).values],
+        st = {"mk": market_of[s], "c": [LV.rp(x) for x in df.c.values], "h": [LV.rp(x) for x in df.h.values],
+              "l": [LV.rp(x) for x in df.l.values], "v": [LV.r10(x) for x in df.v.astype(float).values],
               "date": [str(x)[:10] for x in df.date.values], "w": {}}
         for t in range(n - days, n):
             for k in range(KMAX + 1):
