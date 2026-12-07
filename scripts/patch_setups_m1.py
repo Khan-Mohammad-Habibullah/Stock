@@ -143,6 +143,7 @@ TAIL = r'''
       const c = $('sd-c-shown'); if (SU.cur) c.textContent = c.textContent.replace(/ · Prices.*$/, '') + (b ? ' · ' + b : '');
     }
     window.__sd = SU;
+    window.addEventListener('live-setups', () => { if (SU.cur && !document.hidden) drawAll(); });   // live setup matching (scripts/patch_live_setups.py)
     load();
     setInterval(refreshLive, 60000);
     setInterval(() => { if (!document.hidden) { load(); } }, 3600000);

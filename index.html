@@ -865,13 +865,27 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         (here ? here + ' shown here are also in the ' + (side === 'rise' ? 'fall' : 'rise') + ' table; ' : '') + (away ? away + ' are shown in the ' + (side === 'rise' ? 'fall' : 'rise') + ' table instead.' : 'none are moved to the other table.') + ' Click a row to see the other table’s setup.';
     }
 
+    // ---- the page's live setup matching (scripts/patch_live_setups.py): the listed setups and fall rules re-checked every minute on
+    // TradingView's daily bars, used once TradingView has a bar newer than this table's latest close
+    const liveRec = (r) => { const L = window.__liveSetups ? window.__liveSetups.now(r.sym) : null; return L && r.last_date && L.date > r.last_date ? L : null; };
+    const liveWhen = (L) => (L.final ? 'The close of ' + dT(L.date) + ' (TradingView, newer than this table)' : 'Today’s price so far (' + dT(L.date) + ', TradingView, re-checked every minute; the close decides)');
+    const liveStill = (r, side) => { const L = liveRec(r); if (!L) return r.status === 'still'; return (side === 'rise' ? (r.setups || []).map((x) => x.setup) : (r.rules || []).map((x) => x.rule)).some((k) => L.match[k]); };
+    const liveChip = (r, side) => {
+      const L = liveRec(r), still = liveStill(r, side), cls = still ? (side === 'rise' ? 'b1' : 'e1') : 'n', what = side === 'rise' ? 'setup' : 'fall setup';
+      if (!L) return still ? chip('Still matching', cls, r.carried ? 'The deadline has passed, but the latest close still meets every condition of a listed ' + what + ', so the row stays here until it no longer does; then it moves to “Finished setups” below.' : 'The latest close still meets every condition of at least one listed ' + what + '.')
+        : chip('No longer matching', cls, 'The latest close no longer meets every condition; the row stays in the table until its deadline (42 trading days after the setup day), then moves to “Finished setups” below.');
+      return still ? chip('Still matching' + (L.final ? '' : ' · live'), cls, liveWhen(L) + ' still meets every condition of at least one listed ' + what + '.')
+        : chip('No longer matching' + (L.final ? '' : ' · live'), cls, liveWhen(L) + ' no longer meets every condition of any listed ' + what + '; the row stays in the table until its deadline (42 trading days after the setup day), then moves to “Finished setups” below.');
+    };
+    const liveHi = (r) => { const L = liveRec(r); return L ? L.maxAfter(r.setup_day) : null; };
+
     // ---- upside table
     const upRows = () => (HX.d ? HX.d.up.filter((r) => r._home !== false && inM(r, HX.up) && (HX.up.str === 'all' || (HX.up.str === 'strong' ? !!curTag(r) : curTag(r) === 'very_strong'))).map((r) => Object.assign(r, { _cls: (r.levels.invalid != null && nowPx(r) < r.levels.invalid && r.status !== 'reached') ? 'hsx-below' : '' })) : []);
     const upStatus = (r) => {
       const p = nowPx(r);
-      if (r.status === 'reached' || (r.target != null && p >= r.target)) return chip('Reached +20%', 'b2', 'A close at or above the target since the setup day.');
+      if (r.status === 'reached' || (r.target != null && (p >= r.target || liveHi(r) >= r.target))) return chip('Reached +20%', 'b2', 'A close at or above the target since the setup day.');
       if (r.levels.invalid != null && p < r.levels.invalid) return chip('Below invalidation', 'e2', 'The price is under the invalidation level of ' + sname(r.best) + '. The setup no longer holds.');
-      return r.status === 'still' ? chip('Still matching', 'b1', r.carried ? 'The deadline has passed, but the latest close still meets every condition of a listed setup, so the row stays here until it no longer does; then it moves to “Finished setups” below.' : 'The latest close still meets every condition of at least one listed setup.') : chip('No longer matching', 'n', 'The latest close no longer meets every condition; the row stays in the table until its deadline (42 trading days after the setup day), then moves to “Finished setups” below.');
+      return liveChip(r, 'rise');
     };
     const upPaths = (r) => (HX.st && HX.st.up_paths[r.best] ? HX.st.up_paths[r.best].All.all : null);
     const arrange = (cols, order) => { const out = order.map((k) => cols.find((c) => c.k === k)); if (out.some((c) => !c) || out.length !== cols.length) throw new Error('column order does not match the columns'); return out; };
@@ -977,7 +991,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     ].concat(FC_COLS).concat([
       { k: 'px', label: 'Price now', cls: 'num sec', val: (r) => nowPx(r), cell: (r) => px(nowPx(r), r.cur) },
       { k: 'inv', label: 'Invalidation level (distance)', cls: 'sm', val: (r) => r.level, cell: (r) => (r.level == null ? '—' : px(r.level, r.cur) + ' (' + sg(nowPx(r) / r.level - 1) + ')'), tip: 'The highest close of the 10 sessions up to the setup day. A close above it means the setup no longer holds; the row is flagged at once.' },
-      { k: 'st', label: 'Status', val: (r) => r.status, cell: (r) => { const x = el('td'); const p = nowPx(r); x.appendChild(r.status === 'fell' ? chip('Fell 20%', 'e2', 'A close at least 20% under the setup-day close within 42 trading days.') : p > r.level ? chip('Above invalidation', 'n', 'The price is above the level where the setup no longer holds.') : r.status === 'still' ? chip('Still matching', 'e1', r.carried ? 'The deadline has passed, but the latest close still meets every condition of a listed fall setup, so the row stays here until it no longer does; then it moves to “Finished setups” below.' : 'The latest close still meets every condition of at least one listed fall setup.') : chip('No longer matching', 'n', 'The latest close no longer meets every condition; the row stays in the table until its deadline (42 trading days after the setup day), then moves to “Finished setups” below.')); return x; } },
+      { k: 'st', label: 'Status', val: (r) => r.status, cell: (r) => { const x = el('td'); const p = nowPx(r); x.appendChild(r.status === 'fell' ? chip('Fell 20%', 'e2', 'A close at least 20% under the setup-day close within 42 trading days.') : p > r.level ? chip('Above invalidation', 'n', 'The price is above the level where the setup no longer holds.') : liveChip(r, 'fall')); return x; } },
     ]);
     const FALL_COLS = arrange(FALL_ALL.map((c) => Object.assign(c, { w: c.w || CW[c.k] })), ['name', 'st', 'edge', 'px', 'tgt', 'since', 'sd', 'typ', 'dl'].concat(FCK, ['market', 'rules', 'rate', 'est', 'inv']));
     const fallFoot = (c) => (c.k === 'name' ? el('td', null, 'All stocks, any day') : /^m\d$/.test(c.k) && HX.st ? monthCell(HX.st.base_paths.All, +c.k.slice(1), 'below') : el('td'));
@@ -1281,7 +1295,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       ready: () => !!(HX.d && (HX.d.up.length + (HX.d.fall_all || []).length === 0 || HX.d.up.concat(HX.d.fall_all || []).some((r) => '_home' in r))),
       rows: () => (HX.d ? { up: HX.d.up.filter((r) => r._home !== false), fall: (HX.d.fall_all || []).filter((r) => r._home !== false) } : null),
       upStatus: (r) => upStatus(r),
-      fallStatus: (r) => { const p = nowPx(r); return r.status === 'fell' ? chip('Fell 20%', 'e2', 'A close at least 20% under the setup-day close since the setup day.') : p > r.level ? chip('Above invalidation', 'n', 'The price is above the level where the pattern no longer holds.') : r.status === 'still' ? chip('Still matching', 'e1', 'The latest close still meets every condition of at least one listed fall pattern.') : chip('No longer matching', 'n', 'The latest close no longer meets every condition; the row stays until its deadline.'); },
+      fallStatus: (r) => { const p = nowPx(r); return r.status === 'fell' ? chip('Fell 20%', 'e2', 'A close at least 20% under the setup-day close since the setup day.') : p > r.level ? chip('Above invalidation', 'n', 'The price is above the level where the pattern no longer holds.') : liveChip(r, 'fall'); },
       tag: (r) => curTag(r), tagName: (t) => tagName(t), chance: (r) => edgeVal(r), px: (r) => nowPx(r), setupName: (k) => sname(k), ruleName: (k) => fname(k),
       daysLeft: (r) => daysLeft(r), down: () => (HX.d && HX.d.move_down) || 0.2, liveAt: () => HX.liveAt, built: () => HX.d && HX.d.built,
       cols: () => ({ up: UP_COLS, fall: FALL_COLS }),
@@ -1290,6 +1304,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     load();
     setInterval(refreshLive, 60000);
     setInterval(() => { if (!document.hidden) load(); }, 3600000);
+    window.addEventListener('live-setups', () => { if (HX.d && !document.hidden) { try { paint(); } catch (e) { /* keep the page */ } } });
   });
   </script>
 <!-- END holdings setup tables -->
@@ -1545,13 +1560,27 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         (here ? here + ' shown here are also in the ' + (side === 'rise' ? 'fall' : 'rise') + ' table; ' : '') + (away ? away + ' are shown in the ' + (side === 'rise' ? 'fall' : 'rise') + ' table instead.' : 'none are moved to the other table.') + ' Click a row to see the other table’s setup.';
     }
 
+    // ---- the page's live setup matching (scripts/patch_live_setups.py): the listed setups and fall rules re-checked every minute on
+    // TradingView's daily bars, used once TradingView has a bar newer than this table's latest close
+    const liveRec = (r) => { const L = window.__liveSetups ? window.__liveSetups.now(r.sym) : null; return L && r.last_date && L.date > r.last_date ? L : null; };
+    const liveWhen = (L) => (L.final ? 'The close of ' + dT(L.date) + ' (TradingView, newer than this table)' : 'Today’s price so far (' + dT(L.date) + ', TradingView, re-checked every minute; the close decides)');
+    const liveStill = (r, side) => { const L = liveRec(r); if (!L) return r.status === 'still'; return (side === 'rise' ? (r.setups || []).map((x) => x.setup) : (r.rules || []).map((x) => x.rule)).some((k) => L.match[k]); };
+    const liveChip = (r, side) => {
+      const L = liveRec(r), still = liveStill(r, side), cls = still ? (side === 'rise' ? 'b1' : 'e1') : 'n', what = side === 'rise' ? 'setup' : 'fall setup';
+      if (!L) return still ? chip('Still matching', cls, r.carried ? 'The deadline has passed, but the latest close still meets every condition of a listed ' + what + ', so the row stays here until it no longer does; then it moves to “Finished one-month setups” below.' : 'The latest close still meets every condition of at least one listed ' + what + '.')
+        : chip('No longer matching', cls, 'The latest close no longer meets every condition; the row stays in the table until its deadline (21 trading days after the setup day), then moves to “Finished one-month setups” below.');
+      return still ? chip('Still matching' + (L.final ? '' : ' · live'), cls, liveWhen(L) + ' still meets every condition of at least one listed ' + what + '.')
+        : chip('No longer matching' + (L.final ? '' : ' · live'), cls, liveWhen(L) + ' no longer meets every condition of any listed ' + what + '; the row stays in the table until its deadline (21 trading days after the setup day), then moves to “Finished one-month setups” below.');
+    };
+    const liveHi = (r) => { const L = liveRec(r); return L ? L.maxAfter(r.setup_day) : null; };
+
     // ---- upside table
     const upRows = () => (HX.d ? HX.d.up.filter((r) => r._home !== false && inM(r, HX.up) && (HX.up.str === 'all' || (HX.up.str === 'strong' ? !!curTag(r) : curTag(r) === 'very_strong'))).map((r) => Object.assign(r, { _cls: (r.levels.invalid != null && nowPx(r) < r.levels.invalid && r.status !== 'reached') ? 'hsm-below' : '' })) : []);
     const upStatus = (r) => {
       const p = nowPx(r);
-      if (r.status === 'reached' || (r.target != null && p >= r.target)) return chip('Reached +10%', 'b2', 'A close at or above the target since the setup day.');
+      if (r.status === 'reached' || (r.target != null && (p >= r.target || liveHi(r) >= r.target))) return chip('Reached +10%', 'b2', 'A close at or above the target since the setup day.');
       if (r.levels.invalid != null && p < r.levels.invalid) return chip('Below invalidation', 'e2', 'The price is under the invalidation level of ' + sname(r.best) + '. The setup no longer holds.');
-      return r.status === 'still' ? chip('Still matching', 'b1', r.carried ? 'The deadline has passed, but the latest close still meets every condition of a listed setup, so the row stays here until it no longer does; then it moves to “Finished one-month setups” below.' : 'The latest close still meets every condition of at least one listed setup.') : chip('No longer matching', 'n', 'The latest close no longer meets every condition; the row stays in the table until its deadline (21 trading days after the setup day), then moves to “Finished one-month setups” below.');
+      return liveChip(r, 'rise');
     };
     const upPaths = (r) => (HX.st && HX.st.up_paths[r.best] ? HX.st.up_paths[r.best].All.all : null);
     const arrange = (cols, order) => { const out = order.map((k) => cols.find((c) => c.k === k)); if (out.some((c) => !c) || out.length !== cols.length) throw new Error('column order does not match the columns'); return out; };
@@ -1657,7 +1686,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     ].concat(FC_COLS).concat([
       { k: 'px', label: 'Price now', cls: 'num sec', val: (r) => nowPx(r), cell: (r) => px(nowPx(r), r.cur) },
       { k: 'inv', label: 'Invalidation level (distance)', cls: 'sm', val: (r) => r.level, cell: (r) => (r.level == null ? '—' : px(r.level, r.cur) + ' (' + sg(nowPx(r) / r.level - 1) + ')'), tip: 'The highest close of the 10 sessions up to the setup day. A close above it means the setup no longer holds; the row is flagged at once.' },
-      { k: 'st', label: 'Status', val: (r) => r.status, cell: (r) => { const x = el('td'); const p = nowPx(r); x.appendChild(r.status === 'fell' ? chip('Fell 10%', 'e2', 'A close at least 10% under the setup-day close within 21 trading days.') : p > r.level ? chip('Above invalidation', 'n', 'The price is above the level where the setup no longer holds.') : r.status === 'still' ? chip('Still matching', 'e1', r.carried ? 'The deadline has passed, but the latest close still meets every condition of a listed fall setup, so the row stays here until it no longer does; then it moves to “Finished one-month setups” below.' : 'The latest close still meets every condition of at least one listed fall setup.') : chip('No longer matching', 'n', 'The latest close no longer meets every condition; the row stays in the table until its deadline (21 trading days after the setup day), then moves to “Finished one-month setups” below.')); return x; } },
+      { k: 'st', label: 'Status', val: (r) => r.status, cell: (r) => { const x = el('td'); const p = nowPx(r); x.appendChild(r.status === 'fell' ? chip('Fell 10%', 'e2', 'A close at least 10% under the setup-day close within 21 trading days.') : p > r.level ? chip('Above invalidation', 'n', 'The price is above the level where the setup no longer holds.') : liveChip(r, 'fall')); return x; } },
     ]);
     const FALL_COLS = arrange(FALL_ALL.map((c) => Object.assign(c, { w: c.w || CW[c.k] })), ['name', 'st', 'edge', 'px', 'tgt', 'since', 'sd', 'typ', 'dl'].concat(FCK, ['market', 'rules', 'rate', 'est', 'inv']));
     const fallFoot = (c) => (c.k === 'name' ? el('td', null, 'All stocks, any day') : /^m\d$/.test(c.k) && HX.st ? monthCell(HX.st.base_paths.All, +c.k.slice(1), 'below') : el('td'));
@@ -1961,7 +1990,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       ready: () => !!(HX.d && (HX.d.up.length + (HX.d.fall_all || []).length === 0 || HX.d.up.concat(HX.d.fall_all || []).some((r) => '_home' in r))),
       rows: () => (HX.d ? { up: HX.d.up.filter((r) => r._home !== false), fall: (HX.d.fall_all || []).filter((r) => r._home !== false) } : null),
       upStatus: (r) => upStatus(r),
-      fallStatus: (r) => { const p = nowPx(r); return r.status === 'fell' ? chip('Fell 10%', 'e2', 'A close at least 10% under the setup-day close since the setup day.') : p > r.level ? chip('Above invalidation', 'n', 'The price is above the level where the pattern no longer holds.') : r.status === 'still' ? chip('Still matching', 'e1', 'The latest close still meets every condition of at least one listed fall pattern.') : chip('No longer matching', 'n', 'The latest close no longer meets every condition; the row stays until its deadline.'); },
+      fallStatus: (r) => { const p = nowPx(r); return r.status === 'fell' ? chip('Fell 10%', 'e2', 'A close at least 10% under the setup-day close since the setup day.') : p > r.level ? chip('Above invalidation', 'n', 'The price is above the level where the pattern no longer holds.') : liveChip(r, 'fall'); },
       tag: (r) => curTag(r), tagName: (t) => tagName(t), chance: (r) => edgeVal(r), px: (r) => nowPx(r), setupName: (k) => sname(k), ruleName: (k) => fname(k),
       daysLeft: (r) => daysLeft(r), down: () => (HX.d && HX.d.move_down) || 0.2, liveAt: () => HX.liveAt, built: () => HX.d && HX.d.built,
       cols: () => ({ up: UP_COLS, fall: FALL_COLS }),
@@ -1970,6 +1999,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     load();
     setInterval(refreshLive, 60000);
     setInterval(() => { if (!document.hidden) load(); }, 3600000);
+    window.addEventListener('live-setups', () => { if (HX.d && !document.hidden) { try { paint(); } catch (e) { /* keep the page */ } } });
   });
   </script>
 <!-- END one-month holdings setup tables -->
@@ -5102,22 +5132,29 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       el.textContent = t;
     }
     // current status on the latest completed close and the live price (like the holdings rise table)
-    const nowC = (c) => { const h = fcOfC(c); return h && h.now ? h.now : null; };
+    // the latest reading: the daily rebuild's close, or the page's own matching on TradingView's newer daily bar (scripts/patch_live_setups.py)
+    const nowC = (c) => {
+      const h = fcOfC(c), n = h && h.now ? h.now : null, L = window.__liveSetups ? window.__liveSetups.now(c.sym) : null;
+      if (!L || !L.n || (n && L.date <= n.date) || (!n && c.bar_date && L.date <= c.bar_date)) return n;
+      const sd = n && n.setup_day ? n.setup_day : c.stock_entry_bar, same = n && n.setup_day === sd;
+      return { date: L.date, close: L.c, match: L.match, live: !L.final, setup_day: sd, max_close: L.maxAfter(sd, same ? n.max_close : null), min_close: L.minAfter(sd, same ? n.min_close : null) };
+    };
     const curStatusC = (c) => {
-      const n = nowC(c), p = px(c), when = n ? ' (close of ' + dTxt(n.date) + ')' : '';
+      const n = nowC(c), p = px(c), when = n ? (n.live ? ' (' + dTxt(n.date) + ', price so far)' : ' (close of ' + dTxt(n.date) + ')') : '';
+      const lat = n && n.live ? 'Today’s price so far (' + dTxt(n.date) + ', TradingView, re-checked every minute with the same rules; the close decides)' : 'The latest close' + when, lv = n && n.live ? ' · live' : '';
       const fresh = n && (!c.bar_date || n.date >= c.bar_date);
       const hi = Math.max(p == null ? -Infinity : p, n && n.max_close != null && n.setup_day === c.stock_entry_bar ? n.max_close : -Infinity);
       if (c._comp && c.target != null && hi >= c.target) return { r: 0, t: 'Reached +20%', cls: 'b2', tip: 'A close or the live price at or above the target (setup-day close plus 20%) since the setup day.' };
       if (c._below.length) return { r: 1, t: 'Below invalidation', cls: 'e2', tip: 'The price is under the invalidation level of: ' + c._below.map(setupName).join('; ') + '. The setup no longer holds.' };
       const m = fresh ? c.ms.filter((x) => n.match[x.setup]) : c.ms.filter((x) => x.complete && x.matching !== false);
-      if (!c._comp) return m.length ? { r: 2, t: 'Now matching', cls: 'b1', tip: 'It was one condition short when the list was built; on the latest close' + when + ' it meets every condition of: ' + m.map((x) => setupName(x.setup)).join('; ') + '.' } : { r: 4, t: 'One condition short', cls: 'am', tip: 'Still one condition short' + (fresh ? ' on the latest close' + when : '') + '.' };
-      if (m.length) return { r: 2, t: 'Still matching', cls: 'b1', tip: 'The latest close' + (fresh ? when : ' (when the list was built)') + ' still meets every condition of: ' + m.map((x) => setupName(x.setup)).join('; ') + '.' };
-      return { r: 3, t: 'No longer matching', cls: 'n', tip: 'The latest close' + when + ' no longer meets every condition of any listed setup. The row stays in the table until its deadline.' };
+      if (!c._comp) return m.length ? { r: 2, t: 'Now matching' + lv, cls: 'b1', tip: 'It was one condition short when the list was built; ' + (n && n.live ? lat.charAt(0).toLowerCase() + lat.slice(1) : 'on the latest close' + when) + ' it meets every condition of: ' + m.map((x) => setupName(x.setup)).join('; ') + '.' } : { r: 4, t: 'One condition short' + (fresh ? lv : ''), cls: 'am', tip: 'Still one condition short' + (fresh ? (n.live ? ' at today’s price so far (' + dTxt(n.date) + ')' : ' on the latest close' + when) : '') + '.' };
+      if (m.length) return { r: 2, t: 'Still matching' + (fresh ? lv : ''), cls: 'b1', tip: (fresh ? lat : 'The latest close (when the list was built)') + ' still meets every condition of: ' + m.map((x) => setupName(x.setup)).join('; ') + '.' };
+      return { r: 3, t: 'No longer matching' + lv, cls: 'n', tip: lat + ' no longer meets every condition of any listed setup. The row stays in the table until its deadline.' };
     };
     const suOrderC = (cols) => {
       const add = [
         { k: 'sig', label: 'Signal strength (chance of +20%)', cls: 'sm', dir: -1, val: sigValC, cell: sigCellC, tip: 'Chance now: the chance that the stock still closes at or above the target (setup-day close plus 20%) by the deadline, re-checked at every daily rebuild from the setup-day chance, the move still needed against the stock’s volatility, the change since the setup day and the days gone. Setup day: the chance on the setup day from the model of “Rise setups in your holdings”. “Very strong” / “Strong”: the setup day was in the top 10% / 25% of past setup days AND the chance now is still at that level; the tag is dropped as soon as it falls below. See the note under the table.' },
-        { k: 'cst', label: 'Current status', val: (c) => curStatusC(c).r, cell: (c) => { const x = curStatusC(c); return chipTd(x.t, x.cls, x.tip); }, tip: 'Where the stock stands now, like the Status column of “Rise setups in your holdings”: Reached +20% (a close or the live price at the target since the setup day), Below invalidation (the setup no longer holds), Still matching (the latest close meets every condition of at least one listed setup) or No longer matching. Judged on the latest completed close, which can be newer than the list, and the live price.' },
+        { k: 'cst', label: 'Current status', val: (c) => curStatusC(c).r, cell: (c) => { const x = curStatusC(c); return chipTd(x.t, x.cls, x.tip); }, tip: 'Where the stock stands now, like the Status column of “Rise setups in your holdings”: Reached +20% (a close or the live price at the target since the setup day), Below invalidation (the setup no longer holds), Still matching (the latest close meets every condition of at least one listed setup) or No longer matching. Judged on the latest completed close, which can be newer than the list, and the live price; while TradingView has a newer daily bar than the rebuild, every listed setup is re-checked on it every minute with the same rules (marked “live” until the close).' },
         { k: 'since', label: 'This stock since the setup day', cls: 'num', dir: -1, val: sinceC, cell: (c) => (sinceC(c) == null ? td('—', 'num') : lines([sgn(sinceC(c) * 100), 'from ' + pxTxt(c.stock_entry_close, c.cur)], 'num')), tip: 'Change from the close on the setup day to the latest price.' },
         { k: 'sd', label: 'Setup day', cls: 'sm', dir: -1, val: (c) => c.stock_entry_bar, cell: (c) => { if (!c.stock_entry_bar) return td('—', 'sm'); const n = agoC(c); return lines([dTxt(c.stock_entry_bar), n == null ? '' : n === 0 ? 'latest close' : n + ' trading day' + (n === 1 ? '' : 's') + ' ago'], 'sm'); }, tip: 'The day the stock’s current run of the setup started. The target, the deadline and the typical date count from it.' },
       ].concat([0, 1, 2, 3, 4, 5].map((m) => ({ k: 'f' + m, label: 'Forecast: month ' + (m + 1), cls: 'su-mo', dir: -1, val: (c) => fcChgC(c, m), cell: (c) => fcCellC(c, m), tip: FC_TIP_C(m) })));
@@ -5317,6 +5354,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       const c = $('su-c-shown'); if (SU.cur) c.textContent = c.textContent.replace(/ · Prices.*$/, '') + (b ? ' · ' + b : '');
     }
     window.__su = SU;
+    window.addEventListener('live-setups', () => { if (SU.cur && !document.hidden) drawAll(); });
     load();
     setInterval(refreshLive, 60000);
     setInterval(() => { if (!document.hidden) { load(); } }, 3600000);
@@ -5493,22 +5531,29 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       el.textContent = t;
     }
     // current status on the latest completed close and the live price (like the holdings rise table)
-    const nowC = (c) => { const h = fcOfC(c); return h && h.now ? h.now : null; };
+    // the latest reading: the daily rebuild's close, or the page's own matching on TradingView's newer daily bar (scripts/patch_live_setups.py)
+    const nowC = (c) => {
+      const h = fcOfC(c), n = h && h.now ? h.now : null, L = window.__liveSetups ? window.__liveSetups.now(c.sym) : null;
+      if (!L || !L.n || (n && L.date <= n.date) || (!n && c.bar_date && L.date <= c.bar_date)) return n;
+      const sd = n && n.setup_day ? n.setup_day : c.stock_entry_bar, same = n && n.setup_day === sd;
+      return { date: L.date, close: L.c, match: L.match, live: !L.final, setup_day: sd, max_close: L.maxAfter(sd, same ? n.max_close : null), min_close: L.minAfter(sd, same ? n.min_close : null) };
+    };
     const curStatusC = (c) => {
-      const n = nowC(c), p = px(c), when = n ? ' (close of ' + dTxt(n.date) + ')' : '';
+      const n = nowC(c), p = px(c), when = n ? (n.live ? ' (' + dTxt(n.date) + ', price so far)' : ' (close of ' + dTxt(n.date) + ')') : '';
+      const lat = n && n.live ? 'Today’s price so far (' + dTxt(n.date) + ', TradingView, re-checked every minute with the same rules; the close decides)' : 'The latest close' + when, lv = n && n.live ? ' · live' : '';
       const fresh = n && (!c.bar_date || n.date >= c.bar_date);
       const hi = Math.max(p == null ? -Infinity : p, n && n.max_close != null && n.setup_day === c.stock_entry_bar ? n.max_close : -Infinity);
       if (c._comp && c.target != null && hi >= c.target) return { r: 0, t: 'Reached +10%', cls: 'b2', tip: 'A close or the live price at or above the target (setup-day close plus 10%) since the setup day.' };
       if (c._below.length) return { r: 1, t: 'Below invalidation', cls: 'e2', tip: 'The price is under the invalidation level of: ' + c._below.map(setupName).join('; ') + '. The setup no longer holds.' };
       const m = fresh ? c.ms.filter((x) => n.match[x.setup]) : c.ms.filter((x) => x.complete && x.matching !== false);
-      if (!c._comp) return m.length ? { r: 2, t: 'Now matching', cls: 'b1', tip: 'It was one condition short when the list was built; on the latest close' + when + ' it meets every condition of: ' + m.map((x) => setupName(x.setup)).join('; ') + '.' } : { r: 4, t: 'One condition short', cls: 'am', tip: 'Still one condition short' + (fresh ? ' on the latest close' + when : '') + '.' };
-      if (m.length) return { r: 2, t: 'Still matching', cls: 'b1', tip: 'The latest close' + (fresh ? when : ' (when the list was built)') + ' still meets every condition of: ' + m.map((x) => setupName(x.setup)).join('; ') + '.' };
-      return { r: 3, t: 'No longer matching', cls: 'n', tip: 'The latest close' + when + ' no longer meets every condition of any listed setup. The row stays in the table until its deadline.' };
+      if (!c._comp) return m.length ? { r: 2, t: 'Now matching' + lv, cls: 'b1', tip: 'It was one condition short when the list was built; ' + (n && n.live ? lat.charAt(0).toLowerCase() + lat.slice(1) : 'on the latest close' + when) + ' it meets every condition of: ' + m.map((x) => setupName(x.setup)).join('; ') + '.' } : { r: 4, t: 'One condition short' + (fresh ? lv : ''), cls: 'am', tip: 'Still one condition short' + (fresh ? (n.live ? ' at today’s price so far (' + dTxt(n.date) + ')' : ' on the latest close' + when) : '') + '.' };
+      if (m.length) return { r: 2, t: 'Still matching' + (fresh ? lv : ''), cls: 'b1', tip: (fresh ? lat : 'The latest close (when the list was built)') + ' still meets every condition of: ' + m.map((x) => setupName(x.setup)).join('; ') + '.' };
+      return { r: 3, t: 'No longer matching' + lv, cls: 'n', tip: lat + ' no longer meets every condition of any listed setup. The row stays in the table until its deadline.' };
     };
     const suOrderC = (cols) => {
       const add = [
         { k: 'sig', label: 'Signal strength (chance of +10%)', cls: 'sm', dir: -1, val: sigValC, cell: sigCellC, tip: 'Chance now: the chance that the stock still closes at or above the target (setup-day close plus 10%) by the deadline, re-checked at every daily rebuild from the setup-day chance, the move still needed against the stock’s volatility, the change since the setup day and the days gone. Setup day: the chance on the setup day from the model of “Rise setups in your holdings”. “Very strong” / “Strong”: the setup day was in the top 10% / 25% of past setup days AND the chance now is still at that level; the tag is dropped as soon as it falls below. See the note under the table.' },
-        { k: 'cst', label: 'Current status', val: (c) => curStatusC(c).r, cell: (c) => { const x = curStatusC(c); return chipTd(x.t, x.cls, x.tip); }, tip: 'Where the stock stands now, like the Status column of “Rise setups in your holdings (+10% within one month)”: Reached +10% (a close or the live price at the target since the setup day), Below invalidation (the setup no longer holds), Still matching (the latest close meets every condition of at least one listed setup) or No longer matching. Judged on the latest completed close, which can be newer than the list, and the live price.' },
+        { k: 'cst', label: 'Current status', val: (c) => curStatusC(c).r, cell: (c) => { const x = curStatusC(c); return chipTd(x.t, x.cls, x.tip); }, tip: 'Where the stock stands now, like the Status column of “Rise setups in your holdings (+10% within one month)”: Reached +10% (a close or the live price at the target since the setup day), Below invalidation (the setup no longer holds), Still matching (the latest close meets every condition of at least one listed setup) or No longer matching. Judged on the latest completed close, which can be newer than the list, and the live price; while TradingView has a newer daily bar than the rebuild, every listed setup is re-checked on it every minute with the same rules (marked “live” until the close).' },
         { k: 'since', label: 'This stock since the setup day', cls: 'num', dir: -1, val: sinceC, cell: (c) => (sinceC(c) == null ? td('—', 'num') : lines([sgn(sinceC(c) * 100), 'from ' + pxTxt(c.stock_entry_close, c.cur)], 'num')), tip: 'Change from the close on the setup day to the latest price.' },
         { k: 'sd', label: 'Setup day', cls: 'sm', dir: -1, val: (c) => c.stock_entry_bar, cell: (c) => { if (!c.stock_entry_bar) return td('—', 'sm'); const n = agoC(c); return lines([dTxt(c.stock_entry_bar), n == null ? '' : n === 0 ? 'latest close' : n + ' trading day' + (n === 1 ? '' : 's') + ' ago'], 'sm'); }, tip: 'The day the stock’s current run of the setup started. The target, the deadline and the typical date count from it.' },
       ].concat([0, 1, 2, 3, 4, 5].map((m) => ({ k: 'f' + m, label: 'Forecast: month ' + (m + 1), cls: 'su-mo', dir: -1, val: (c) => fcChgC(c, m), cell: (c) => fcCellC(c, m), tip: FC_TIP_C(m) })));
@@ -5688,6 +5733,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       const c = $('sd-c-shown'); if (SU.cur) c.textContent = c.textContent.replace(/ · Prices.*$/, '') + (b ? ' · ' + b : '');
     }
     window.__sd = SU;
+    window.addEventListener('live-setups', () => { if (SU.cur && !document.hidden) drawAll(); });   // live setup matching (scripts/patch_live_setups.py)
     load();
     setInterval(refreshLive, 60000);
     setInterval(() => { if (!document.hidden) { load(); } }, 3600000);
@@ -7475,6 +7521,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     let tries = 0;
     const boot = setInterval(() => { tries++; draw(); if (tries > 60) clearInterval(boot); }, 2000);
     setInterval(draw, 60000);
+    window.addEventListener('live-setups', draw);                // the statuses re-checked on TradingView's newer bar (scripts/patch_live_setups.py)
     if (window.dash && dash.onData) dash.onData(draw);           // drawn again when its tab is shown
     window.addEventListener('hashchange', () => setTimeout(draw, 50));
     document.addEventListener('click', (e) => { if (e.target && (e.target.id === 'st-both' || e.target.id === 'st-strategy-both')) setTimeout(draw, 30); });
@@ -7586,5 +7633,392 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     show(fromHash());
   })();
 </script>
+<!-- BEGIN live setup matching (scripts/patch_live_setups.py) -->
 
+  <style>
+    .lv-box { margin: 14px 0 6px; padding: 10px 12px; border: 1px dashed var(--color-border-line); border-radius: 8px; }
+    .lv-box h4 { margin: 0 0 4px; font-size: 0.98rem; }
+    .lv-box .hs-note { margin: 4px 0; }
+    .lv-box table { margin-top: 6px; }
+    .lv-box td.lv-stock p { margin: 0 0 2px; }
+    .lv-box td.lv-stock .chart-link { font-weight: 600; text-align: left; }
+    .lv-box td.lv-stock { cursor: pointer; }
+    .lv-box td.lv-why { white-space: normal; min-width: 14rem; }
+    .lv-box .lv-none { color: var(--color-fg-muted, inherit); opacity: 0.8; }
+    #lv-reload { position: fixed; right: 14px; bottom: 14px; z-index: 50; max-width: 22rem; padding: 10px 12px; border-radius: 8px;
+      background: var(--color-bg, #fff); border: 1px solid var(--color-border-line); box-shadow: 0 2px 10px rgba(0,0,0,.15); font-size: 0.9rem; }
+    #lv-reload button { margin-left: 8px; }
+  </style>
 
+  <script>
+  // ---------- live setup matching (scripts/patch_live_setups.py): the setups and fall rules re-checked every minute on TradingView's daily bars ----------
+  // Live setup matching: the board's twelve rise setups and six fall rules evaluated on TradingView's latest daily bars.
+  // The same formulas as scripts/setups_lib.py (features, SETUPS) and scripts/holdings_falls.py (FALL_RULES), applied to a stored window of
+  // completed bars (scripts/setups_live.py) with TradingView's newer bars appended. Embedded in index.html by scripts/patch_live_setups.py;
+  // tested against the Python rules by scripts/test_live_setups.py.
+  (function (root) {
+    'use strict';
+    const WASH_BELOW = 0.20, WASH_MIN = 10;
+
+    // ---- helpers on arrays, with "back" positions: 0 = the last bar, 1 = the bar before ...
+    const at = (a, b) => a[a.length - 1 - b];
+    function meanBack(a, from, n) {            // mean of n values ending `from` bars back (inclusive)
+      if (a.length - 1 - from - (n - 1) < 0) return NaN;
+      let s = 0; for (let k = from; k < from + n; k++) s += at(a, k);
+      return s / n;
+    }
+    function stdBack(a, from, n) {             // sample standard deviation (as pandas rolling std)
+      const m = meanBack(a, from, n); if (!isFinite(m)) return NaN;
+      let s = 0; for (let k = from; k < from + n; k++) s += (at(a, k) - m) ** 2;
+      return Math.sqrt(s / (n - 1));
+    }
+    function maxBack(a, from, n) {
+      if (a.length - 1 - from - (n - 1) < 0) return NaN;
+      let x = -Infinity; for (let k = from; k < from + n; k++) x = Math.max(x, at(a, k));
+      return x;
+    }
+    function minBack(a, from, n) {
+      if (a.length - 1 - from - (n - 1) < 0) return NaN;
+      let x = Infinity; for (let k = from; k < from + n; k++) x = Math.min(x, at(a, k));
+      return x;
+    }
+
+    // ---- one more bar for the running averages (pandas ewm, adjust=False)
+    function step(st, cPrev, c) {
+      const d = c - cPrev, g = d > 0 ? d : 0, lo = d < 0 ? -d : 0;
+      const up = st.up + (g - st.up) / 14, dn = st.dn + (lo - st.dn) / 14;
+      const e12 = st.e12 + (c - st.e12) * 2 / 13, e26 = st.e26 + (c - st.e26) * 2 / 27;
+      const sig = st.sig + ((e12 - e26) - st.sig) * 2 / 10;
+      return { up, dn, e12, e26, sig };
+    }
+
+    // ---- the features of the last bar, after appending `nb` bars ({h, l, c, v}, oldest first) to the stored window W
+    function build(W, nb) {
+      const C = W.c.concat(nb.map((b) => b.c)), H = W.h.concat(nb.map((b) => b.h)), L = W.l.concat(nb.map((b) => b.l)), V = W.v.concat(nb.map((b) => b.v));
+      let st = { up: W.e[0], dn: W.e[1], e12: W.e[2], e26: W.e[3], sig: W.e[4] };
+      let mhPrev = W.mh1, mhLast = (st.e12 - st.e26 - st.sig) / at(W.c, 0);
+      let fb = W.fb ? { lvl: W.fb[0], since: W.fb[1] } : null;
+      for (let i = 0; i < nb.length; i++) {
+        const upto = C.slice(0, W.c.length + i + 1);
+        st = step(st, at(upto, 1), at(upto, 0));
+        mhPrev = mhLast; mhLast = (st.e12 - st.e26 - st.sig) / at(upto, 0);
+        const hh40 = maxBack(upto, 1, 40);
+        if (at(upto, 0) > hh40) fb = { lvl: hh40, since: 0 }; else if (fb) fb = { lvl: fb.lvl, since: fb.since + 1 };
+      }
+      const c = at(C, 0);
+      const f = { c, h: at(H, 0), l: at(L, 0), hPrev: at(H, 1), macdh: mhLast, macdhPrev: mhPrev };
+      f.sma20 = meanBack(C, 0, 20); f.sma50 = meanBack(C, 0, 50); f.sma200 = meanBack(C, 0, 200);
+      f.vs50 = c / f.sma50 - 1; f.vs200 = c / f.sma200 - 1;
+      f.slope50 = f.sma50 / meanBack(C, 10, 50) - 1;
+      const vol50 = meanBack(V, 1, 50);
+      f.vol50 = vol50; f.vr = at(V, 0) / vol50; f.vdry = meanBack(V, 1, 10) / vol50;
+      [20, 40, 60, 120, 252].forEach((n) => { f['hh' + n] = maxBack(C, 1, n); f['ll' + n] = minBack(C, 1, n); });
+      let tr = 0, ok = true;
+      for (let k = 0; k < 14; k++) {
+        const hh = at(H, k), ll = at(L, k), cp = at(C, k + 1);
+        if (!(isFinite(hh) && isFinite(ll) && isFinite(cp))) { ok = false; break; }
+        tr += Math.max(hh - ll, Math.abs(hh - cp), Math.abs(ll - cp));
+      }
+      f.atr = ok ? tr / 14 / c : NaN;
+      f.rsi = st.dn === 0 ? (st.up === 0 ? NaN : 100) : 100 - 100 / (1 + st.up / st.dn);
+      const bbw = (from) => { const m = meanBack(C, from, 20), s = stdBack(C, from, 20); return 4 * s / m; };
+      const b0 = bbw(0);
+      if (C.length >= 139 && isFinite(b0)) { let below = 0; for (let k = 1; k <= 119; k++) if (bbw(k) < b0) below++; f.bbw_pct = below / 119; } else f.bbw_pct = NaN;
+      f.bbw = b0;
+      const n52 = Math.min(252, C.length);
+      f.hi52 = n52 >= 120 ? maxBack(C, 0, n52) : NaN;
+      f.from52h = c / f.hi52 - 1;
+      f.l10 = minBack(L, 0, 10);
+      f.fail = !!(fb && fb.since >= 1 && fb.since <= 5 && c < fb.lvl);
+      f.fb = fb;
+      return f;
+    }
+
+    // ---- the rules (keys as in the Python files)
+    const btw = (x, a, b) => x >= a && x <= b;
+    const D60 = ['deep60', (d) => d.from52h <= -0.60], D40 = ['deep40', (d) => d.from52h <= -0.40];
+    const MACD = ['macd', (d) => d.macdh > d.macdhPrev], UP = ['up', (d) => d.c > d.hPrev], RSI = ['rsi', (d) => btw(d.rsi, 30, 50)];
+    const ATR5 = ['atr5', (d) => d.atr >= 0.05], WASH = ['wash', (d) => d.wash === true];
+    const RISE = {
+      base: [['brk', (d) => d.c > d.hh40], ['tight', (d) => (d.hh40 - d.ll40) / d.hh40 <= 0.20], ['vol', (d) => d.vr >= 1.5], ['t200', (d) => d.c > d.sma200], ['x50', (d) => d.sma50 > d.sma200], ['atr', (d) => d.atr >= 0.02]],
+      pull: [['rise50', (d) => d.slope50 > 0.02], ['t200', (d) => d.c > d.sma200], ['near50', (d) => btw(d.vs50, -0.05, 0.01)], ['rsi', (d) => btw(d.rsi, 35, 55)], ['hi', (d) => d.from52h > -0.25], ['atr', (d) => d.atr >= 0.02]],
+      squeeze: [['squeeze', (d) => d.bbw_pct <= 0.10], ['brk', (d) => d.c > d.hh20], ['vol', (d) => d.vr >= 1.0], ['t50', (d) => d.c > d.sma50], ['atr', (d) => d.atr >= 0.015]],
+      oversold: [['deep', (d) => d.from52h <= -0.40], ['rsi', (d) => btw(d.rsi, 30, 50)], MACD, UP, ['vol', (d) => d.vr >= 1.0]],
+      high52: [['brk', (d) => d.c > d.hh252], ['vol', (d) => d.vr >= 1.5], ['x50', (d) => d.sma50 > d.sma200]],
+      wash_turn: [WASH, D60, MACD],
+      deep_dry: [D60, ['quiet', (d) => d.vdry < 0.8]],
+      deep_vol: [D60, ['vol', (d) => d.vr >= 1.5]],
+      wash_bounce: [WASH, D40, UP],
+      os60: [D60, RSI, MACD, UP],
+      os_hv: [D40, RSI, MACD, UP, ATR5],
+      hv_brk: [ATR5, ['brk', (d) => d.c > d.hh40], ['vol', (d) => d.vr >= 1.5]],
+    };
+    const FALL = {
+      f_trend: [['t50', (d) => d.c < d.sma50], ['t200', (d) => d.c < d.sma200], ['macd', (d) => d.macdh < d.macdhPrev]],
+      f_break: [['low40', (d) => d.c < d.ll40], ['vol', (d) => d.vr >= 1.5]],
+      f_failed: [['fail', (d) => d.fail && d.vr >= 1.5], ['vol', (d) => d.vr >= 1.5]],
+      f_weak: [['rsi', (d) => d.rsi < 40], ['slope', (d) => d.slope50 < 0]],
+      f_stretch: [['atr5', (d) => d.atr >= 0.05], ['ext', (d) => d.vs50 > 0.25]],
+      f_wash: [['wash', (d) => d.breadth < WASH_BELOW]],
+    };
+    function judge(set, d) {
+      const out = {};
+      Object.entries(set).forEach(([k, cs]) => {
+        const conds = {}; let met = 0;
+        cs.forEach(([ck, fn]) => { const v = !!fn(d); conds[ck] = v; if (v) met++; });
+        out[k] = { ok: met === cs.length, met, n: cs.length, conds };
+      });
+      return out;
+    }
+    // breadth: share of a market's stocks closing above their own 50-day average (null when fewer than 10 have one)
+    // (as setups_lib.add_washout: the count is of the market's stocks with a bar that day, the share is of those with a 50-day average)
+    function breadth(list) {
+      if (list.length < WASH_MIN) return NaN;
+      const ok = list.filter((f) => isFinite(f.sma50));
+      return ok.length ? ok.filter((f) => f.c > f.sma50).length / ok.length : NaN;
+    }
+    function rules(f, br) {
+      const d = Object.assign({}, f, { breadth: br, wash: isFinite(br) ? br < WASH_BELOW : false });
+      return { rise: judge(RISE, d), fall: judge(FALL, d) };
+    }
+
+    // ---- TradingView's bars -> the bars after the stored window
+    // tv: { c: [close, close[1], close[2]], h: [...], l: [...], v: [...] }. jHint: how many sessions TradingView's newest bar is after the
+    // stored last bar (from its date and the exchange calendar); TradingView's bar jHint must then be the stored last bar (close within 1%,
+    // high or low within 2%). Without a hint, the bar that matches the stored one best (close within 0.3%, high and low within 0.6%) is used,
+    // and only when no other bar matches nearly as well. Returns { j, bars, scale } or null.
+    const near = (a, b, tol) => isFinite(a) && isFinite(b) && b !== 0 && Math.abs(a / b - 1) <= tol;
+    const gap = (a, b) => (isFinite(a) && isFinite(b) && b !== 0 ? Math.abs(a / b - 1) : Infinity);
+    function align(W, tv, jHint) {
+      const c0 = at(W.c, 0), h0 = at(W.h, 0), l0 = at(W.l, 0), v0 = at(W.v, 0);
+      let j = -1;
+      if (jHint != null) {
+        if (jHint < 0 || jHint >= tv.c.length || tv.c[jHint] == null) return null;
+        if (!(near(tv.c[jHint], c0, 0.01) && (near(tv.h[jHint], h0, 0.02) || near(tv.l[jHint], l0, 0.02)))) return null;
+        j = jHint;
+      } else {
+        const sc = tv.c.map((c, k) => (c == null ? Infinity : gap(c, c0) + gap(tv.h[k], h0) + gap(tv.l[k], l0)));
+        const ok = sc.map((x, k) => tv.c[k] != null && near(tv.c[k], c0, 0.003) && near(tv.h[k], h0, 0.006) && near(tv.l[k], l0, 0.006));
+        const cand = sc.map((x, k) => k).filter((k) => ok[k]).sort((a, b) => sc[a] - sc[b]);
+        if (!cand.length || (cand.length > 1 && sc[cand[1]] - sc[cand[0]] < 0.002)) return null;   // two bars look alike: not sure which
+        j = cand[0];
+      }
+      const bars = [];
+      let scale = 1;
+      if (j >= 1 && v0 > 0 && tv.v[j] > 0) { const r = v0 / tv.v[j]; if (r < 0.8 || r > 1.25) scale = r; }   // a different volume source
+      for (let k = j - 1; k >= 0; k--) {
+        if (tv.c[k] == null || tv.h[k] == null || tv.l[k] == null) return null;
+        bars.push({ c: tv.c[k], h: tv.h[k], l: tv.l[k], v: (tv.v[k] || 0) * scale });
+      }
+      return { j, bars, scale };
+    }
+
+    const api = { build, rules, judge, breadth, align, RISE, FALL, WASH_BELOW };
+    if (typeof module !== 'undefined' && module.exports) module.exports = api;
+    else root.LiveSetupsEngine = api;
+  })(typeof window !== 'undefined' ? window : this);
+  (function () {
+    'use strict';
+    const E = window.LiveSetupsEngine;
+    if (!E) return;
+    const NAMES = {"rise": {"base": "Base breakout on high volume", "pull": "Pullback to a rising 50-day average", "squeeze": "Squeeze breakout", "oversold": "Oversold reversal", "high52": "52-week-high breakout", "wash_turn": "Washout: deep fall turning up", "deep_dry": "Deep fall, volume dried up", "deep_vol": "Deep fall, heavy volume", "wash_bounce": "Washout bounce", "os60": "Oversold reversal, 60%+ off the high", "os_hv": "Oversold reversal, volatile stock", "hv_brk": "High-volatility breakout"}, "fall": {"f_trend": "Downtrend, momentum falling", "f_break": "Breakdown on heavy volume", "f_failed": "Failed breakout", "f_weak": "Weak and slipping", "f_stretch": "Stretched volatile stock", "f_wash": "Market washout"}};
+    const TZ = { USA: 'America/New_York', Canada: 'America/Toronto', Sweden: 'Europe/Stockholm', Denmark: 'Europe/Copenhagen', Norway: 'Europe/Oslo', Germany: 'Europe/Berlin', Finland: 'Europe/Helsinki' };
+    const COLS = ['close', 'high', 'low', 'volume', 'close[1]', 'high[1]', 'low[1]', 'volume[1]', 'close[2]', 'high[2]', 'low[2]', 'volume[2]', 'time'];
+    const LS = { data: null, recs: new Map(), at: null, err: null, n: 0, aligned: 0, busy: false, breadth: {} };
+    const $ = (id) => document.getElementById(id);
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const day = (iso) => (iso ? new Date(iso.slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—');
+    const money = (v, cur) => (v == null || !isFinite(v) ? '—' : v.toLocaleString('en-GB', { minimumFractionDigits: v >= 1000 ? 0 : 2, maximumFractionDigits: v >= 1000 ? 0 : 2 }) + (cur ? ' ' + cur : ''));
+    const share = (x) => (x == null || !isFinite(x) ? '—' : Math.round(x * 100) + '%');
+    const fmtDate = (ms, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+    const minutesIn = (ms, tz) => { const p = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(ms)); return +p.find((x) => x.type === 'hour').value * 60 + +p.find((x) => x.type === 'minute').value; };
+    const paused = () => document.hidden || (typeof LIVE !== 'undefined' && LIVE.paused);
+
+    async function getJson(url) { const r = await fetch(url + '?t=' + Math.floor(Date.now() / 60000), { cache: 'no-cache' }); if (!r.ok) throw new Error(url + ' HTTP ' + r.status); return r.json(); }
+    async function load() {
+      try { LS.data = await getJson('data/setups_live.json'); LS.err = null; } catch (e) { LS.err = 'not available yet'; }
+      poll();
+    }
+
+    // one stock: TradingView's bars -> the bars after the stored window, dated, and the features of the newest bar
+    function evaluate(sym, W, tv, now) {
+      const cal = (LS.data.calendar || {})[W.mk] || [], i0 = cal.indexOf(W.d), tz = TZ[W.mk] || 'UTC';
+      // how many sessions TradingView's newest bar is after the stored one: from that bar's own date (its time in the exchange's time zone) and the calendar
+      const t0 = tv.time ? fmtDate(tv.time * 1000, tz) : null;
+      const hint = t0 == null || i0 < 0 ? null : t0 <= W.d ? 0 : cal.filter((d) => d > W.d && d < t0).length + 1;
+      const a = E.align(W, tv, hint);
+      if (!a) return null;
+      const dates = a.bars.map((b, i) => (i === a.bars.length - 1 && t0 && t0 > W.d ? t0 : i0 >= 0 ? cal[i0 + 1 + i] : null));
+      if (dates.some((d) => !d)) return null;
+      const date = a.bars.length ? dates[dates.length - 1] : W.d;
+      const today = fmtDate(now, tz), ses = ((LS.data.session || {})[W.mk]) || [0, 1440], mins = minutesIn(now, tz);
+      const final = date < today || mins >= ses[1] + 20;
+      const f = E.build(W, a.bars);
+      return { sym, mk: W.mk, date, final, n: a.bars.length, c: f.c, f, closes: a.bars.map((b, i) => ({ d: dates[i], c: b.c })) };
+    }
+
+    async function poll() {
+      if (!LS.data || LS.busy || paused()) return;
+      LS.busy = true;
+      try {
+        const S = LS.data.stocks, syms = Object.keys(S), tv = new Map(), now = Date.now();
+        for (let i = 0; i < syms.length; i += 300) {
+          const res = await fetch('https://scanner.tradingview.com/global/scan', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ symbols: { tickers: syms.slice(i, i + 300) }, columns: COLS }) });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const j = await res.json();
+          (j.data || []).forEach((x) => { const d = x.d; tv.set(x.s, { c: [d[0], d[4], d[8]], h: [d[1], d[5], d[9]], l: [d[2], d[6], d[10]], v: [d[3], d[7], d[11]], time: d[12] }); });
+        }
+        const recs = new Map(), groups = {};
+        syms.forEach((s) => {
+          const t = tv.get(s); if (!t || typeof t.c[0] !== 'number') return;
+          let r = null; try { r = evaluate(s, S[s], t, now); } catch (e) { r = null; }
+          if (!r) return;
+          recs.set(s, r);
+          if (S[s].u) (groups[r.mk + '|' + r.date] = groups[r.mk + '|' + r.date] || []).push(r.f);
+        });
+        const br = {};
+        Object.entries(groups).forEach(([k, list]) => { br[k] = E.breadth(list); });
+        recs.forEach((r) => {
+          const b = br[r.mk + '|' + r.date];
+          const R = E.rules(r.f, b == null ? NaN : b);
+          r.breadth = b;
+          r.match = {}; r.met = {}; r.conds = {};
+          ['rise', 'fall'].forEach((side) => Object.entries(R[side]).forEach(([k, x]) => { r.match[k] = x.ok; r.met[k] = x.met; r.conds[k] = x.conds; }));
+          r.maxAfter = (sd, base) => r.closes.filter((x) => !sd || x.d > sd).reduce((m, x) => Math.max(m, x.c), base == null ? -Infinity : base);
+          r.minAfter = (sd, base) => r.closes.filter((x) => !sd || x.d > sd).reduce((m, x) => Math.min(m, x.c), base == null ? Infinity : base);
+          delete r.f;
+        });
+        LS.recs = recs; LS.breadth = br; LS.at = new Date(); LS.n = syms.length; LS.aligned = recs.size; LS.err = null;
+      } catch (e) {
+        LS.err = 'TradingView could not be reached (' + e.message + ')';
+      } finally { LS.busy = false; }
+      try { paintAll(); } catch (e) { /* keep the page */ }
+      window.dispatchEvent(new Event('live-setups'));
+    }
+
+    // ---- "Matching now, not in the table yet", under each table
+    const rateRise = (study, k) => { const s = study && (study.stats || []).find((x) => x.setup === k && x.market === 'All'); return s ? { rate: s.rate, n: s.n } : null; };
+    const rateFall = (hst, k) => { const r = hst && hst.fall && hst.fall.rules && hst.fall.rules[k]; const a = r && r.results && r.results.all && r.results.all.fall; return a ? { rate: a.rate, n: a.n } : null; };
+    const SCOPES = [
+      { id: 'lv-c', after: 'su-c', side: 'rise', g: 0.20, days: 42, what: 'Table C', who: 'stocks',
+        listed: () => (window.__su && window.__su.cur ? window.__su.cur.candidates.map((c) => c.sym) : null), pool: (S) => Object.keys(S).filter((s) => S[s].u),
+        rate: (k) => rateRise(window.__su && window.__su.study, k) },
+      { id: 'lv-d', after: 'sd-c', side: 'rise', g: 0.10, days: 21, what: 'Table D', who: 'stocks',
+        listed: () => (window.__sd && window.__sd.cur ? window.__sd.cur.candidates.map((c) => c.sym) : null), pool: (S) => Object.keys(S).filter((s) => S[s].u),
+        rate: (k) => rateRise(window.__sd && window.__sd.study, k) },
+      { id: 'lv-hxu', after: 'hsx-up-t', side: 'rise', g: 0.20, days: 42, what: 'the table above', who: 'holdings',
+        listed: () => (window.__hsx && window.__hsx.d ? window.__hsx.d.up.map((r) => r.sym) : null), pool: () => (window.__hsx && window.__hsx.d ? (window.__hsx.d.stocks || []).map((r) => r.sym) : []),
+        rate: (k) => rateRise(window.__hsx && window.__hsx.su, k) },
+      { id: 'lv-hxf', after: 'hsx-fall-t', side: 'fall', g: 0.20, days: 42, what: 'the table above', who: 'holdings',
+        listed: () => (window.__hsx && window.__hsx.d ? (window.__hsx.d.fall_all || []).map((r) => r.sym) : null), pool: () => (window.__hsx && window.__hsx.d ? (window.__hsx.d.stocks || []).map((r) => r.sym) : []),
+        rate: (k) => rateFall(window.__hsx && window.__hsx.st, k) },
+      { id: 'lv-hmu', after: 'hsm-up-t', side: 'rise', g: 0.10, days: 21, what: 'the table above', who: 'holdings',
+        listed: () => (window.__hsm && window.__hsm.d ? window.__hsm.d.up.map((r) => r.sym) : null), pool: () => (window.__hsm && window.__hsm.d ? (window.__hsm.d.stocks || []).map((r) => r.sym) : []),
+        rate: (k) => rateRise(window.__hsm && window.__hsm.su, k) },
+      { id: 'lv-hmf', after: 'hsm-fall-t', side: 'fall', g: 0.10, days: 21, what: 'the table above', who: 'holdings',
+        listed: () => (window.__hsm && window.__hsm.d ? (window.__hsm.d.fall_all || []).map((r) => r.sym) : null), pool: () => (window.__hsm && window.__hsm.d ? (window.__hsm.d.stocks || []).map((r) => r.sym) : []),
+        rate: (k) => rateFall(window.__hsm && window.__hsm.st, k) },
+    ];
+    function box(sc) {
+      let b = $(sc.id);
+      if (b) return b;
+      const t = $(sc.after); if (!t) return null;
+      const wrap = t.closest('.tbl-wrap') || t;
+      b = el('div', 'lv-box'); b.id = sc.id;
+      wrap.parentNode.insertBefore(b, wrap.nextSibling);
+      return b;
+    }
+    function paintScope(sc) {
+      const b = box(sc); if (!b) return;
+      const S = LS.data ? LS.data.stocks : null, listed = sc.listed();
+      const head = el('h4', null, 'Matching now, not in ' + sc.what + ' yet');
+      if (!S || !listed) { b.replaceChildren(head, el('p', 'hs-note lv-none', LS.err ? 'Live setup matching is ' + LS.err + '.' : 'Loading…')); return; }
+      const inT = new Set(listed), keys = Object.keys(NAMES[sc.side]);
+      const rows = [];
+      sc.pool(S).forEach((s) => {
+        const r = LS.recs.get(s);
+        if (!r || !r.n || inT.has(s)) return;           // only a bar newer than the rebuild's, for a stock the table does not list
+        const ks = keys.filter((k) => r.match[k]);
+        if (ks.length) rows.push({ s, r, ks, w: S[s] });
+      });
+      rows.sort((x, y) => (y.ks.length - x.ks.length) || x.w.nm.localeCompare(y.w.nm));
+      const fresh = sc.pool(S).map((x) => LS.recs.get(x)).filter((r) => r && r.n);    // TradingView bars newer than the rebuild's
+      const dates = Array.from(new Set(fresh.map((r) => r.date))).sort(), anyLive = fresh.some((r) => !r.final);
+      const goal = (sc.side === 'rise' ? '+' : '−') + Math.round(sc.g * 100) + '%';
+      const note = el('p', 'hs-note', (sc.who === 'holdings' ? 'Your holdings' : 'Stocks of the seven markets’ lists') + ' whose newest daily bar on TradingView ' +
+        (dates.length ? '(' + dates.map(day).join(', ') + ') ' : '') + 'meets every condition of a ' + (sc.side === 'rise' ? 'setup' : 'fall rule') +
+        ' that ' + sc.what + ' does not list yet, re-checked every minute with the same rules' + (anyLive ? ' on the prices so far: nothing here is final until the close' : '') +
+        '. The next daily rebuild decides on the close and adds the ones that still match, with their setup day, estimate and signal strength. The target and deadline are what they would be if that day were the setup day (' + goal + ' within ' + sc.days + ' trading days).');
+      const parts = [head, note];
+      if (!rows.length) parts.push(el('p', 'hs-note lv-none', !LS.recs.size ? 'Waiting for TradingView…' : fresh.length ? 'None right now.' : 'TradingView has no daily bar newer than the table’s latest close yet; this list fills in once the next session opens.'));
+      else {
+        const t = el('table', 'hold scr'), th = el('thead'), tb = el('tbody'), hr = el('tr');
+        ['Stock', 'Price now', sc.side === 'rise' ? 'Matching setups (historical success rate)' : 'Matching fall rules (historical rate of a ' + goal + ' fall)', 'Target if it holds at the close', 'Deadline'].forEach((x) => hr.appendChild(el('th', null, x)));
+        th.appendChild(hr); t.append(th, tb);
+        rows.forEach(({ s, r, ks, w }) => {
+          const tr = el('tr'), c0 = el('td', 'lv-stock'), p = el('p');
+          if (typeof openChart === 'function') {
+            const bt = el('button', 'chart-link', w.nm); bt.type = 'button'; bt.title = 'Open the chart of ' + w.nm;
+            bt.addEventListener('click', (e) => { e.stopPropagation(); openChart(s, w.nm); });
+            p.appendChild(bt); c0.addEventListener('click', () => openChart(s, w.nm));
+          } else p.appendChild(el('b', null, w.nm));
+          c0.append(p, el('p', 'mut', s.split(':')[1] + ' · ' + w.mk));
+          const why = el('td', 'lv-why');
+          ks.forEach((k, i) => { const rt = sc.rate(k); why.appendChild(el('div', null, NAMES[sc.side][k] + (rt && rt.rate != null ? ' · ' + share(rt.rate) + ' of ' + rt.n : ''))); });
+          why.appendChild(el('div', 'mut', (r.final ? 'close of ' : 'so far on ') + day(r.date)));
+          const cal = (LS.data.calendar || {})[w.mk] || [], i0 = cal.indexOf(r.date), dl = i0 >= 0 ? cal[i0 + sc.days] : null;
+          tr.append(c0, el('td', 'num', money(r.c, w.cur)), why, el('td', 'num', money(r.c * (sc.side === 'rise' ? 1 + sc.g : 1 - sc.g), w.cur)), el('td', 'sm', dl ? day(dl) : '—'));
+          tb.appendChild(tr);
+        });
+        const wr = el('div', 'tbl-wrap'); wr.appendChild(t); parts.push(wr);
+      }
+      if (LS.at) parts.push(el('p', 'hs-note mut', 'Live setup matching: ' + LS.aligned + ' of ' + LS.n + ' stocks read from TradingView at ' + LS.at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + (LS.err ? ' · ' + LS.err : '') + '.'));
+      b.replaceChildren(...parts);
+    }
+    function paintAll() { SCOPES.forEach((sc) => { try { paintScope(sc); } catch (e) { /* one list never stops the others */ } }); }
+
+    window.__liveSetups = {
+      // the result for a stock: { date, final, c, n (bars newer than the rebuild's), match{setup or rule: bool}, met, conds, breadth, maxAfter(setupDay, base), minAfter(...) }
+      now: (sym) => LS.recs.get(sym) || null,
+      at: () => LS.at, state: () => LS, names: NAMES, poll: poll, paint: paintAll,
+    };
+    load();
+    setInterval(poll, 60000);
+    setInterval(() => { if (!document.hidden) load(); }, 3600000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && (!LS.at || Date.now() - LS.at > 60000)) poll(); });
+    window.addEventListener('hashchange', () => setTimeout(paintAll, 60));
+  })();
+
+  // ---------- reload when the site has been rebuilt (new daily data or new code): at once while the tab is hidden, otherwise after 3 idle minutes ----------
+  (function () {
+    const KEY = 'board-scroll';
+    try { const s = JSON.parse(sessionStorage.getItem(KEY) || 'null'); sessionStorage.removeItem(KEY); if (s && s.hash === location.hash && Date.now() - s.t < 120000) window.addEventListener('load', () => setTimeout(() => window.scrollTo(0, s.y), 400)); } catch (e) { /* no storage */ }
+    let first = null, fresh = false, last = Date.now();
+    ['pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll'].forEach((ev) => window.addEventListener(ev, () => { last = Date.now(); }, { passive: true }));
+    const idle = () => Date.now() - last > 180000 && !(document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) && !document.querySelector('#chart-modal:not([hidden])');
+    function reload() { try { sessionStorage.setItem(KEY, JSON.stringify({ y: window.scrollY, hash: location.hash, t: Date.now() })); } catch (e) { /* no storage */ } location.reload(); }
+    function notice() {
+      if (document.getElementById('lv-reload')) return;
+      const d = document.createElement('div'); d.id = 'lv-reload'; d.setAttribute('role', 'status');
+      d.textContent = 'The board has been rebuilt with newer data. It refreshes by itself when you pause for a few minutes.';
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Refresh now'; b.addEventListener('click', reload);
+      d.appendChild(b); document.body.appendChild(d);
+    }
+    async function check() {
+      try {
+        const r = await fetch(location.pathname, { method: 'HEAD', cache: 'no-store' });
+        const len = r.headers.get('content-length') || ((r.headers.get('etag') || '').split('-')[1] || '');
+        if (!len) return;
+        if (first == null) { first = len; return; }
+        if (len !== first) fresh = true;
+      } catch (e) { return; }
+      if (!fresh) return;
+      if (document.hidden || idle()) reload(); else notice();
+    }
+    setTimeout(check, 5000);
+    setInterval(check, 300000);
+    setInterval(() => { if (fresh && idle()) reload(); }, 30000);
+    document.addEventListener('visibilitychange', () => { if (document.hidden && fresh) reload(); });
+  })();
+  </script>
+<!-- END live setup matching -->

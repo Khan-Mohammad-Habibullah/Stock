@@ -38,9 +38,11 @@ import setups_daily as SDLY          # read-only: the 'why it matches' texts
 import setups_data as SD
 import setups_lib as SL
 import setups_model as SM
+import setups_live as LV           # the page's live setup matching: a short window of each stock's bars
 
 STO = zoneinfo.ZoneInfo("Europe/Stockholm")
 OUT, LOG, STUDY, HSTUDY, PORT = "data/holdings_setups.json", "data/holdings_log.json", "data/setups_study.json", "data/holdings_study.json", "data/portfolio.json"
+LIVE_OUT = "data/setups_live.json"   # written by the m2 run only: the inputs of the page's live setup matching (scripts/setups_live.py)
 SETUPS_CUR, CFC_OUT = "data/setups.json", "data/setups_forecast.json"
 DONE = "data/holdings_setups_done.json"   # finished rows (deadline passed, no longer matching) and the last snapshot of every listed row
 EDGE_FILE = "data/edge_model.json"   # the stronger rise/fall model (edge_model.py, written by holdings_study.py)   # Table C's candidates (read only) and their forecast (written)
@@ -747,6 +749,8 @@ def main():
                calendar={mk: XC.upcoming(mk, last_bar[mk].date(), 140) for mk in last_bar})
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     json.dump(out, open(a.out, "w"), separators=(",", ":"))
+    if a.goal == "m2" and not a.dump:
+        write_live(now, local, Fu, uni_mk, frames, covered, U, last_bar)
     json.dump(LOGD, open(a.log, "w"), separators=(",", ":"))
     json.dump(dict(built=now.isoformat(timespec="minutes"), built_local=local.isoformat(timespec="minutes"), done=DS["done"], pending=DS["pending"]),
               open(a.done, "w"), separators=(",", ":"))
@@ -754,6 +758,32 @@ def main():
         out["checked"], len(pos), len(rows_up), len(rows_fall), len(mism), len(not_covered), passed))
     print("finished rows: %d moved today, %d in all; %d listed rows kept past their deadline because they still match" % (
         moved, len(DS["done"]), sum(1 for r in rows_up + rows_fall_all if r.get("carried"))))
+
+
+def write_live(now, local, Fu, uni_mk, frames, covered, U, last_bar, path=LIVE_OUT):
+    """The inputs of the page's live setup matching: for every stock of the seven markets' lists (their share above the 50-day average is
+    the market washout) and every holding, a short window of completed daily bars (scripts/setups_live.py), plus each market's trading days
+    around the last bar (to date the bars the page appends from TradingView) and the regular session hours."""
+    uni = {d["sym"]: d for rows in U.values() for d in rows}
+    stocks = {}
+    for s_, df_ in list(Fu.items()) + [(s_, f_) for s_, f_ in frames.items() if s_ not in Fu]:
+        try:
+            w = LV.window(df_)
+        except Exception as e:
+            print("live window for %s failed: %s" % (s_, e)); continue
+        if not w:
+            continue
+        mk = uni_mk.get(s_) or (covered.get(s_) or {}).get("market")
+        u = uni.get(s_) or {}
+        t = (covered.get(s_) or {}).get("tv") or {}
+        w.update(mk=mk, nm=u.get("description") or (covered.get(s_) or {}).get("name") or s_, cur=u.get("currency") or t.get("currency"),
+                 u=1 if s_ in uni_mk else 0)
+        stocks[s_] = w
+    cal = {mk: LV.trading_days(XC, mk, d.date(), n_after=70, n_before=8) for mk, d in last_bar.items()}
+    out = dict(built=now.isoformat(timespec="minutes"), built_local=local.isoformat(timespec="minutes"), calendar=cal,
+               session={mk: list(v) for mk, v in SESSION.items()}, stocks=stocks)
+    json.dump(out, open(path, "w"), separators=(",", ":"))
+    print("live setup windows: %d stocks, %.0f kB" % (len(stocks), os.path.getsize(path) / 1024))
 
 
 if __name__ == "__main__":

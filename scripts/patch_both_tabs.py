@@ -247,6 +247,7 @@ JS = J_BEGIN + r"""
     let tries = 0;
     const boot = setInterval(() => { tries++; draw(); if (tries > 60) clearInterval(boot); }, 2000);
     setInterval(draw, 60000);
+    window.addEventListener('live-setups', draw);                // the statuses re-checked on TradingView's newer bar (scripts/patch_live_setups.py)
     if (window.dash && dash.onData) dash.onData(draw);           // drawn again when its tab is shown
     window.addEventListener('hashchange', () => setTimeout(draw, 50));
     document.addEventListener('click', (e) => { if (e.target && (e.target.id === 'st-both' || e.target.id === 'st-strategy-both')) setTimeout(draw, 30); });

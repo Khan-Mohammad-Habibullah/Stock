@@ -258,13 +258,27 @@ BLOCK = BEGIN + r'''
         (here ? here + ' shown here are also in the ' + (side === 'rise' ? 'fall' : 'rise') + ' table; ' : '') + (away ? away + ' are shown in the ' + (side === 'rise' ? 'fall' : 'rise') + ' table instead.' : 'none are moved to the other table.') + ' Click a row to see the other table’s setup.';
     }
 
+    // ---- the page's live setup matching (scripts/patch_live_setups.py): the listed setups and fall rules re-checked every minute on
+    // TradingView's daily bars, used once TradingView has a bar newer than this table's latest close
+    const liveRec = (r) => { const L = window.__liveSetups ? window.__liveSetups.now(r.sym) : null; return L && r.last_date && L.date > r.last_date ? L : null; };
+    const liveWhen = (L) => (L.final ? 'The close of ' + dT(L.date) + ' (TradingView, newer than this table)' : 'Today’s price so far (' + dT(L.date) + ', TradingView, re-checked every minute; the close decides)');
+    const liveStill = (r, side) => { const L = liveRec(r); if (!L) return r.status === 'still'; return (side === 'rise' ? (r.setups || []).map((x) => x.setup) : (r.rules || []).map((x) => x.rule)).some((k) => L.match[k]); };
+    const liveChip = (r, side) => {
+      const L = liveRec(r), still = liveStill(r, side), cls = still ? (side === 'rise' ? 'b1' : 'e1') : 'n', what = side === 'rise' ? 'setup' : 'fall setup';
+      if (!L) return still ? chip('Still matching', cls, r.carried ? 'The deadline has passed, but the latest close still meets every condition of a listed ' + what + ', so the row stays here until it no longer does; then it moves to “Finished setups” below.' : 'The latest close still meets every condition of at least one listed ' + what + '.')
+        : chip('No longer matching', cls, 'The latest close no longer meets every condition; the row stays in the table until its deadline (42 trading days after the setup day), then moves to “Finished setups” below.');
+      return still ? chip('Still matching' + (L.final ? '' : ' · live'), cls, liveWhen(L) + ' still meets every condition of at least one listed ' + what + '.')
+        : chip('No longer matching' + (L.final ? '' : ' · live'), cls, liveWhen(L) + ' no longer meets every condition of any listed ' + what + '; the row stays in the table until its deadline (42 trading days after the setup day), then moves to “Finished setups” below.');
+    };
+    const liveHi = (r) => { const L = liveRec(r); return L ? L.maxAfter(r.setup_day) : null; };
+
     // ---- upside table
     const upRows = () => (HX.d ? HX.d.up.filter((r) => r._home !== false && inM(r, HX.up) && (HX.up.str === 'all' || (HX.up.str === 'strong' ? !!curTag(r) : curTag(r) === 'very_strong'))).map((r) => Object.assign(r, { _cls: (r.levels.invalid != null && nowPx(r) < r.levels.invalid && r.status !== 'reached') ? 'hsx-below' : '' })) : []);
     const upStatus = (r) => {
       const p = nowPx(r);
-      if (r.status === 'reached' || (r.target != null && p >= r.target)) return chip('Reached +20%', 'b2', 'A close at or above the target since the setup day.');
+      if (r.status === 'reached' || (r.target != null && (p >= r.target || liveHi(r) >= r.target))) return chip('Reached +20%', 'b2', 'A close at or above the target since the setup day.');
       if (r.levels.invalid != null && p < r.levels.invalid) return chip('Below invalidation', 'e2', 'The price is under the invalidation level of ' + sname(r.best) + '. The setup no longer holds.');
-      return r.status === 'still' ? chip('Still matching', 'b1', r.carried ? 'The deadline has passed, but the latest close still meets every condition of a listed setup, so the row stays here until it no longer does; then it moves to “Finished setups” below.' : 'The latest close still meets every condition of at least one listed setup.') : chip('No longer matching', 'n', 'The latest close no longer meets every condition; the row stays in the table until its deadline (42 trading days after the setup day), then moves to “Finished setups” below.');
+      return liveChip(r, 'rise');
     };
     const upPaths = (r) => (HX.st && HX.st.up_paths[r.best] ? HX.st.up_paths[r.best].All.all : null);
     const arrange = (cols, order) => { const out = order.map((k) => cols.find((c) => c.k === k)); if (out.some((c) => !c) || out.length !== cols.length) throw new Error('column order does not match the columns'); return out; };
@@ -370,7 +384,7 @@ BLOCK = BEGIN + r'''
     ].concat(FC_COLS).concat([
       { k: 'px', label: 'Price now', cls: 'num sec', val: (r) => nowPx(r), cell: (r) => px(nowPx(r), r.cur) },
       { k: 'inv', label: 'Invalidation level (distance)', cls: 'sm', val: (r) => r.level, cell: (r) => (r.level == null ? '—' : px(r.level, r.cur) + ' (' + sg(nowPx(r) / r.level - 1) + ')'), tip: 'The highest close of the 10 sessions up to the setup day. A close above it means the setup no longer holds; the row is flagged at once.' },
-      { k: 'st', label: 'Status', val: (r) => r.status, cell: (r) => { const x = el('td'); const p = nowPx(r); x.appendChild(r.status === 'fell' ? chip('Fell 20%', 'e2', 'A close at least 20% under the setup-day close within 42 trading days.') : p > r.level ? chip('Above invalidation', 'n', 'The price is above the level where the setup no longer holds.') : r.status === 'still' ? chip('Still matching', 'e1', r.carried ? 'The deadline has passed, but the latest close still meets every condition of a listed fall setup, so the row stays here until it no longer does; then it moves to “Finished setups” below.' : 'The latest close still meets every condition of at least one listed fall setup.') : chip('No longer matching', 'n', 'The latest close no longer meets every condition; the row stays in the table until its deadline (42 trading days after the setup day), then moves to “Finished setups” below.')); return x; } },
+      { k: 'st', label: 'Status', val: (r) => r.status, cell: (r) => { const x = el('td'); const p = nowPx(r); x.appendChild(r.status === 'fell' ? chip('Fell 20%', 'e2', 'A close at least 20% under the setup-day close within 42 trading days.') : p > r.level ? chip('Above invalidation', 'n', 'The price is above the level where the setup no longer holds.') : liveChip(r, 'fall')); return x; } },
     ]);
     const FALL_COLS = arrange(FALL_ALL.map((c) => Object.assign(c, { w: c.w || CW[c.k] })), ['name', 'st', 'edge', 'px', 'tgt', 'since', 'sd', 'typ', 'dl'].concat(FCK, ['market', 'rules', 'rate', 'est', 'inv']));
     const fallFoot = (c) => (c.k === 'name' ? el('td', null, 'All stocks, any day') : /^m\d$/.test(c.k) && HX.st ? monthCell(HX.st.base_paths.All, +c.k.slice(1), 'below') : el('td'));
@@ -674,7 +688,7 @@ BLOCK = BEGIN + r'''
       ready: () => !!(HX.d && (HX.d.up.length + (HX.d.fall_all || []).length === 0 || HX.d.up.concat(HX.d.fall_all || []).some((r) => '_home' in r))),
       rows: () => (HX.d ? { up: HX.d.up.filter((r) => r._home !== false), fall: (HX.d.fall_all || []).filter((r) => r._home !== false) } : null),
       upStatus: (r) => upStatus(r),
-      fallStatus: (r) => { const p = nowPx(r); return r.status === 'fell' ? chip('Fell 20%', 'e2', 'A close at least 20% under the setup-day close since the setup day.') : p > r.level ? chip('Above invalidation', 'n', 'The price is above the level where the pattern no longer holds.') : r.status === 'still' ? chip('Still matching', 'e1', 'The latest close still meets every condition of at least one listed fall pattern.') : chip('No longer matching', 'n', 'The latest close no longer meets every condition; the row stays until its deadline.'); },
+      fallStatus: (r) => { const p = nowPx(r); return r.status === 'fell' ? chip('Fell 20%', 'e2', 'A close at least 20% under the setup-day close since the setup day.') : p > r.level ? chip('Above invalidation', 'n', 'The price is above the level where the pattern no longer holds.') : liveChip(r, 'fall'); },
       tag: (r) => curTag(r), tagName: (t) => tagName(t), chance: (r) => edgeVal(r), px: (r) => nowPx(r), setupName: (k) => sname(k), ruleName: (k) => fname(k),
       daysLeft: (r) => daysLeft(r), down: () => (HX.d && HX.d.move_down) || 0.2, liveAt: () => HX.liveAt, built: () => HX.d && HX.d.built,
       cols: () => ({ up: UP_COLS, fall: FALL_COLS }),
@@ -683,6 +697,7 @@ BLOCK = BEGIN + r'''
     load();
     setInterval(refreshLive, 60000);
     setInterval(() => { if (!document.hidden) load(); }, 3600000);
+    window.addEventListener('live-setups', () => { if (HX.d && !document.hidden) { try { paint(); } catch (e) { /* keep the page */ } } });
   });
   </script>
 ''' + END + "\n"
@@ -707,7 +722,7 @@ def variant_m1(block):
         ("Fall patterns in your holdings (−20% within two months)", "Fall patterns in your holdings (−10% within one month)", 1),
         ("Finished setups in your holdings (deadline passed)", "Finished one-month setups in your holdings (deadline passed)", 1),
         ("“Finished setups in your holdings”", "“Finished one-month setups in your holdings”", 2),
-        ("“Finished setups”", "“Finished one-month setups”", 4),
+        ("“Finished setups”", "“Finished one-month setups”", 3),
         ("From the latest monthly study of “Setups before 20% rises”, all markets together.",
          "From the latest monthly study of the twelve setups judged on +10% within 21 trading days (Table D on the Strategy tab), all markets together.", 1),
         ("showed one of the twelve setups of “Setups before 20% rises” (Strategy tab), measured with the same rules.",

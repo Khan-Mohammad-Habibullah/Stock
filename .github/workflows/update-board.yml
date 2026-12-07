@@ -12,6 +12,11 @@ name: Update stock board
 on:
   schedule:
     - cron: "40 5 * * 1-5"
+    # extra attempts before the European open: GitHub often starts scheduled runs hours late or drops them; a scheduled run is
+    # skipped when the board was already rebuilt today (UTC date of its "Data last extracted" stamp)
+    - cron: "7 6 * * 1-5"
+    - cron: "37 6 * * 1-5"
+    - cron: "13 7 * * 1-5"
   push:
     branches: [main]
     paths: [inbox/**, data/portfolio.json, data/etf_facts.json]
@@ -31,17 +36,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Already rebuilt today?
+        id: guard
+        run: |
+          skip=no
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            today=$(date -u +"%-d %B %Y")
+            if grep -q "id=\"stock-extracted-top\"><span class=\"dot\"></span>Data last extracted: $today," index.html; then
+              echo "The board was already rebuilt today ($today); skipping this extra scheduled attempt."; skip=yes
+            fi
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-python@v5
+        if: steps.guard.outputs.skip == 'no'
         with:
           python-version: "3.12"
 
       - name: Apply new holdings files
+        if: steps.guard.outputs.skip == 'no'
         run: python3 scripts/apply_inbox.py
 
       - name: Rebuild the board
+        if: steps.guard.outputs.skip == 'no'
         run: python3 scripts/update_board.py
 
       - name: Commit and push
+        if: steps.guard.outputs.skip == 'no'
         run: |
           git config user.name "stock-board-bot"
           git config user.email "actions@users.noreply.github.com"

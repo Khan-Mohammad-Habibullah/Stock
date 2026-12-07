@@ -10,6 +10,11 @@ on:
     - cron: "0 4 * * 2-6"
     - cron: "0 5 * * 2-6"
     - cron: "30 6 * * 2-6"
+    # extra attempts: GitHub often starts scheduled runs hours late or drops them; the script skips once the day's rebuild is done
+    - cron: "17 7 * * 2-6"
+    - cron: "47 8 * * 2-6"
+    - cron: "17 11 * * 2-6"
+    - cron: "47 13 * * 2-6"
   workflow_dispatch:
     inputs:
       goals:

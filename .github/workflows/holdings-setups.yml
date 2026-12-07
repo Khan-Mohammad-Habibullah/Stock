@@ -2,7 +2,8 @@ name: Update holdings setup tables
 
 # Rebuilds the two holdings tables on the My holdings tab ("Rise setups in your holdings (+20% within 42 trading days)" and
 # "Fall patterns in your holdings (−20% within two months)", and the finished rows of both in data/holdings_setups_done.json). Writes ONLY data/holdings_setups.json, data/holdings_log.json, data/holdings_setups_done.json and
-# data/holdings_study.json, plus data/setups_forecast.json (the forecast columns of Table C on the Strategy tab); it reads the existing setups files and never writes to them.
+# data/holdings_study.json, plus data/setups_forecast.json (the forecast columns of Table C on the Strategy tab) and data/setups_live.json (the bar windows of
+# the page's live setup matching, scripts/setups_live.py); it reads the existing setups files and never writes to them.
 #   * daily, Tuesday to Saturday, after the "Setups before 20% rises" rebuild (06:00 Stockholm): runs at 04:20 and 05:20 UTC
 #     (06:20 Stockholm in summer and in winter); the script skips the run that is too early (before 06:15 local) or that comes
 #     after the day's rebuild; 07:10 UTC is a fallback for a dropped run
@@ -17,6 +18,11 @@ on:
     - cron: "20 4 * * 2-6"
     - cron: "20 5 * * 2-6"
     - cron: "10 7 * * 2-6"
+    # extra attempts: GitHub often starts scheduled runs hours late or drops them; the script skips once the day's rebuild is done
+    - cron: "37 7 * * 2-6"
+    - cron: "7 9 * * 2-6"
+    - cron: "37 11 * * 2-6"
+    - cron: "7 14 * * 2-6"
     - cron: "0 9 * * 6,0"
   # after each rebuild of Table C's candidates, so their forecast columns cover the new names (only when the candidate list changed)
   workflow_run:
@@ -25,7 +31,7 @@ on:
   # when the model code changes, so the tables use it at once (the study reruns if the model file lacks the daily re-check)
   push:
     branches: [main]
-    paths: [scripts/edge_model.py, scripts/holdings_study.py, scripts/holdings_setups.py, scripts/goals.py]
+    paths: [scripts/edge_model.py, scripts/holdings_study.py, scripts/holdings_setups.py, scripts/goals.py, scripts/setups_live.py]
   workflow_dispatch:
     inputs:
       study:
@@ -108,7 +114,7 @@ jobs:
         run: |
           git config user.name "holdings-setups-bot"
           git config user.email "actions@users.noreply.github.com"
-          for f in data/holdings_setups.json data/holdings_log.json data/holdings_setups_done.json data/holdings_study.json data/setups_forecast.json data/edge_model.json \
+          for f in data/holdings_setups.json data/holdings_log.json data/holdings_setups_done.json data/holdings_study.json data/setups_forecast.json data/edge_model.json data/setups_live.json \
                    data/holdings_setups_m1.json data/holdings_log_m1.json data/holdings_setups_done_m1.json data/holdings_study_m1.json data/setups_forecast_m1.json data/edge_model_m1.json; do
             [ -f "$f" ] && git add "$f"
           done
