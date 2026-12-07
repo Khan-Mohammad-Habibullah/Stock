@@ -100,7 +100,9 @@ BLOCK = BEGIN + r'''
     const nameTd = (r) => {
       const c = el('td', 'nm');
       if (typeof openChart === 'function') { const b = el('button', 'chart-link', r.name); b.type = 'button'; b.addEventListener('click', (e) => { e.stopPropagation(); openChart(r.sym, r.name); }); c.appendChild(b); } else c.appendChild(el('span', null, r.name));
-      c.append(document.createTextNode(' '), el('span', 'tk', r.sym.split(':')[1])); return c;
+      c.append(document.createTextNode(' '), el('span', 'tk', r.sym.split(':')[1]));
+      if (window.__halal) c.appendChild(window.__halal.slot(r.sym));   // the halal chip of Every holding (scripts/patch_halal_everywhere.py)
+      return c;
     };
     const sname = (k) => (HX.su && HX.su.setups[k] ? HX.su.setups[k].name : k);
     const isNew = (k) => !!(HX.su && HX.su.setups[k] && HX.su.setups[k].group === 'new');

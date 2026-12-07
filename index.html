@@ -375,6 +375,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
   @keyframes rowflash { 0% { background: color-mix(in srgb, var(--series-0) 35%, transparent); } 100% { background: transparent; } }
   tr.flash td { animation: rowflash 2.2s ease-out; }
   .hl-wrap { display: block; margin-top: 3px; line-height: 1.2; }
+  .hl-wrap:empty { display: none; }
   .hl { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; text-decoration: none; white-space: nowrap; }
   a.hl:hover { text-decoration: underline; }
   .hl.ok { background: color-mix(in srgb, var(--color-ok) 18%, transparent); color: var(--color-ok); }
@@ -518,7 +519,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       <span class="count" id="shown"></span>
     </div>
     <p class="hs-note" id="sig-note"><b>Signal.</b> <b class="pos">Alert buy</b> appears when the 50-day average is about to touch the 200-day from below, and <b class="neg">Alert sell</b> when it is about to touch it from above. "About to touch" means within 1% of the 200-day and closing in so that, at its pace over the last 5 sessions, it would meet it within 10 trading days. An alert stays for 7 trading days after the last session that met this (so it also covers the touch itself) unless the averages cross the other way. The rest of the time the column shows the strategy view behind the December column: Strong buy (consider adding), Buy (hold, add on dips), Hold, Sell (consider trimming) and Strong sell (consider selling). Not advice on what to buy or sell.</p>
-    <p class="hs-note" id="halal-note"><b>Halal.</b> The chip under each name is an estimate, not <a href="https://musaffa.com/" target="_blank" rel="noopener noreferrer">Musaffa</a>'s own result (its terms of use do not allow automated retrieval of its screening), so click the chip for that stock's page on Musaffa and read the official answer there. <b>Not halal</b>: conventional banking, brokers, insurance, tobacco, alcohol or gambling, or debt, or cash and short-term investments, of 30% or more of the company's market value. <b>Doubtful</b>: defence, entertainment and media, restaurants, food retail, hotels, investment holding or asset management and similar mixed activities, a ratio within 5 points of its limit, or a figure the data source does not give. <b>Halal</b>: none of those. Funds are marked <b>Fund</b> and not screened. The share of income from interest (5% in the AAOIFI standard) is not checked, and the ratios use today's market value, so Musaffa and this estimate can differ. Updated with the daily rebuild.</p>
+    <p class="hs-note" id="halal-note"><b>Halal.</b> The chip under each name is an estimate, not <a href="https://musaffa.com/" target="_blank" rel="noopener noreferrer">Musaffa</a>'s own result (its terms of use do not allow automated retrieval of its screening), so click the chip for that stock's page on Musaffa and read the official answer there. <b>Not halal</b>: conventional banking, brokers, insurance, tobacco, alcohol or gambling, or debt, or cash and short-term investments, of 30% or more of the company's market value. <b>Doubtful</b>: defence, entertainment and media, restaurants, food retail, hotels, investment holding or asset management and similar mixed activities, a ratio within 5 points of its limit, or a figure the data source does not give. <b>Halal</b>: none of those. Funds are marked <b>Fund</b> and not screened. The share of income from interest (5% in the AAOIFI standard) is not checked, and the ratios use today's market value, so Musaffa and this estimate can differ. Updated with the daily rebuild. The same chip appears in every table that lists stocks (the setup tables, “Setups: in both”, Former holdings, the Strategy tab and the stocks under each sector in “Where money is moving”): your holdings and former holdings always show this table's result, and other stocks are screened with the same rules on TradingView's figures in your browser, refreshed once a day.</p>
     <p class="hs-note" id="tch-note"><b>Candle touch.</b> <b style="color:var(--series-0)">Alert buy</b> in blue: regular when the daily candle touches the 200-day average upwards (comes up from below and its high reaches it) and finishes the day on the upper side of it; bold when it touches the 50-day average downwards (comes down from above and its low reaches it), finishes the day above the 50-day, and the 50-day is above the 200-day. <b style="color:var(--series-1)">Alert sell</b> in orange: regular when the candle touches the 200-day downwards and finishes the day below it; bold when it touches the 50-day upwards, finishes the day below it, and the 50-day is below the 200-day. Each alert is kept for 5 sessions after its candle unless a newer one appears; a dash otherwise. "From above" and "from below" are judged against the previous close.</p>
     <p class="hs-note stale" id="stale-tbl" hidden></p>
     <div class="tbl-wrap">
@@ -707,7 +708,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const nameTd = (r) => {
       const c = el('td', 'nm');
       if (typeof openChart === 'function') { const b = el('button', 'chart-link', r.name); b.type = 'button'; b.addEventListener('click', (e) => { e.stopPropagation(); openChart(r.sym, r.name); }); c.appendChild(b); } else c.appendChild(el('span', null, r.name));
-      c.append(document.createTextNode(' '), el('span', 'tk', r.sym.split(':')[1])); return c;
+      c.append(document.createTextNode(' '), el('span', 'tk', r.sym.split(':')[1]));
+      if (window.__halal) c.appendChild(window.__halal.slot(r.sym));   // the halal chip of Every holding (scripts/patch_halal_everywhere.py)
+      return c;
     };
     const sname = (k) => (HX.su && HX.su.setups[k] ? HX.su.setups[k].name : k);
     const isNew = (k) => !!(HX.su && HX.su.setups[k] && HX.su.setups[k].group === 'new');
@@ -1402,7 +1405,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const nameTd = (r) => {
       const c = el('td', 'nm');
       if (typeof openChart === 'function') { const b = el('button', 'chart-link', r.name); b.type = 'button'; b.addEventListener('click', (e) => { e.stopPropagation(); openChart(r.sym, r.name); }); c.appendChild(b); } else c.appendChild(el('span', null, r.name));
-      c.append(document.createTextNode(' '), el('span', 'tk', r.sym.split(':')[1])); return c;
+      c.append(document.createTextNode(' '), el('span', 'tk', r.sym.split(':')[1]));
+      if (window.__halal) c.appendChild(window.__halal.slot(r.sym));   // the halal chip of Every holding (scripts/patch_halal_everywhere.py)
+      return c;
     };
     const sname = (k) => (HX.su && HX.su.setups[k] ? HX.su.setups[k].name : k);
     const isNew = (k) => !!(HX.su && HX.su.setups[k] && HX.su.setups[k].group === 'new');
@@ -2573,7 +2578,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       <p><b>Monthly likely low and high.</b> For each month-end from October 2026 to October 2027, the likely low and likely high are the 25th and 75th percentile prices: half of outcomes fall between them, a quarter below and a quarter above. The gap widens with the square root of time, so a holding with a 40% yearly swing sits within roughly ±14% after three months and ±27% after a year. Real prices jump around earnings and news, so actual paths are lumpier than these smooth bands.</p>
       <p><b>Most likely price and the bold side.</b> The most likely price is the middle of the range after a modest tilt: today's price grown at 5% a year (roughly stocks' long-run average) plus 1.5 percentage points for each point of the holding's 1-year outlook score, capped at ±10, so between −5% and +15% a year. With that tilt, the chance of ending at or above the likely high and at or below the likely low are no longer equal; the larger one is in bold. The tilt is a judgment: trends and fundamentals have only a weak record of predicting one-year returns, so it is kept small, and for very volatile holdings the two chances stay close to 25% each.</p>
       <p><b>Automatic updates and former holdings.</b> Every weekday morning, and whenever you update your holdings, the board is rebuilt from scratch on GitHub: about 1,600 companies' daily bars from Yahoo Finance and their sector, fundamentals and analyst data from TradingView's screener, for your holdings, the stocks you used to own and the eight markets' money flow. The technical readings follow the rules above; checked against the board's original readings for 102 holdings, the rebuild gives the same October signal for 94, the same MACD, Alligator, Bollinger and price-structure reading for 93 to 100, and RSI and moving-average distances within a point or two for all but one or two. The 1-, 3- and 5-year outlooks use weights recovered from the original scores (same group for 83 to 85% of holdings, never more than one group apart), so treat them as approximate. The detail panel's notes on news stay as written. Former holdings are every stock that was on the board and is not any more, dated by the first Nordnet export it was missing from.</p>
-      <p><b>Halal indicator.</b> An estimated Shariah screen on the AAOIFI model: first the business (conventional finance, insurance, tobacco, alcohol and gambling fail; defence, media, restaurants, food retail, hotels, investment holding and similar are doubtful), then two ratios against the company's market value, interest-bearing debt under 30% and cash plus short-term investments under 30%, with a ratio within 5 points of the limit or a missing figure marked doubtful. It runs on TradingView's industry and balance-sheet figures in the daily rebuild for your holdings and live in the browser for the Strategy tab and the lookup. It is not Musaffa's result: the chip links to the stock's Musaffa page for that, and the two can differ (Musaffa also tests income from interest and averages market value over 36 months).</p>
+      <p><b>Halal indicator.</b> An estimated Shariah screen on the AAOIFI model: first the business (conventional finance, insurance, tobacco, alcohol and gambling fail; defence, media, restaurants, food retail, hotels, investment holding and similar are doubtful), then two ratios against the company's market value, interest-bearing debt under 30% and cash plus short-term investments under 30%, with a ratio within 5 points of the limit or a missing figure marked doubtful. It runs on TradingView's industry and balance-sheet figures in the daily rebuild for your holdings and former holdings, and in the browser, with the same rules, for every other stock the board lists: the Strategy tab's screen, setup tables and lookup, the stocks under each sector in “Where money is moving”, and the setup tables of other stocks (read once and kept in the browser for a day). A holding shows the rebuild's result wherever it appears, so its chip is the same in every tab. Crypto coins are not screened: the rules are for company shares. It is not Musaffa's result: the chip links to the stock's Musaffa page for that, and the two can differ (Musaffa also tests income from interest and averages market value over 36 months).</p>
       <p><b>Candle touch column.</b> Alert buy in regular blue means the daily candle touched the 200-day moving average upwards: the previous close was below it, the day's high reached it, and the day finished above it. Alert buy in bold blue means the candle touched the 50-day average downwards (previous close above it, the low reached it), closed the day above it, and the 50-day is above the 200-day, so a dip in an uptrend. Alert sell in regular orange is the mirror image on the 200-day (previous close above it, the low reached it, and the day finished below it), and bold orange means the candle touched the 50-day upwards (previous close below it, the high reached it), closed below it, and the 50-day is below the 200-day, a rally in a downtrend. An alert is kept for 5 sessions after the candle, or until a newer alert replaces it; if both averages are touched the same day, both are shown. While TradingView's live prices are on (every minute), today's candle counts as it develops, so an alert can appear or disappear during the day until the close settles it; the stored history comes from the daily rebuild.</p>
       <p><b>Signal column.</b> Alert buy means the 50-day moving average is about to touch the 200-day from below (a golden cross is near) and Alert sell that it is about to touch it from above (a death cross is near). The test: the gap between them is under 1% of the 200-day, the 50-day has been on the same side for 6 sessions, and it has been closing in fast enough that, at its pace over the last 5 sessions, it would touch within 10 trading days. The alert is kept for 7 trading days after the last session that met the test, which also covers the cross itself, unless the averages cross the other way. The live prices are checked every minute, so an alert can appear before the daily rebuild. Otherwise the column translates the strategy view in the December column: Consider adding is Strong buy, Hold with adding on dips is Buy, Hold stays Hold, Consider trimming is Sell and Consider selling is Strong sell. A moving-average approach often fizzles out (the averages can turn away before touching), and a cross is a slow signal that comes after much of the move.</p>
       <p><b>Limits.</b> Indicators describe the trend and momentum so far; they do not predict prices, and a two-week window is mostly noise. Analyst targets can lag sharp falls, so a large upside to target often means the target has not been cut yet. Earnings reports in late October and early November can override any of these readings. The money-flow readings tilt the odds rather than confirm what institutions did: even the best method tested was right only 53% to 57% of the time, and reported holdings arrive months later in quarterly filings.</p>
@@ -2876,6 +2881,78 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     return w;
   }
 
+  // ---------- BEGIN halal lookup for every table (scripts/patch_halal_everywhere.py) ----------
+  // Holdings and former holdings: the daily rebuild's screen (the chip of Every holding). Any other stock: the same rules (halalOf) on
+  // TradingView's screener figures, read once in batches and kept in this browser for a day. slot(sym): the chip, or a placeholder filled later.
+  const HALAL = (function () {
+    const KEY = 'halal-v1', DAY = 864e5;
+    const COLS = ['industry', 'market_cap_basic', 'total_debt_fq', 'cash_n_short_term_invest_fq', 'cash_n_equivalents_fq', 'type'];
+    const known = new Map(), want = new Set(), none = new Set();
+    let cache = {}, seeded = false, timer = null, busy = false, retry = 0;
+    try { cache = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { cache = {}; }
+    Object.keys(cache).forEach((s) => { const x = cache[s]; if (x && Date.now() - x.t < DAY) known.set(s, { halal: x.h, halal_why: x.w }); else delete cache[s]; });
+    const num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
+    function seed() {
+      if (seeded || typeof dash === 'undefined') return;
+      ['former', 'holdings'].forEach((id) => {      // holdings last: a stock that is in both takes the current row
+        const d = dash.data(id);
+        if (d && d.status === 'ok') { seeded = true; d.data.forEach((r) => { if (r.sym && r.halal) known.set(r.sym, { halal: r.halal, halal_why: r.halal_why, rebuild: true }); }); }
+      });
+    }
+    function get(sym) {
+      seed();
+      if (!sym) return null;
+      const h = known.get(sym);
+      if (h) return h;
+      if (!none.has(sym) && sym.indexOf(':') > 0 && !want.has(sym)) { want.add(sym); clearTimeout(timer); timer = setTimeout(load, 250); }
+      return null;
+    }
+    async function load() {
+      if (busy) { clearTimeout(timer); timer = setTimeout(load, 1000); return; }
+      const syms = Array.from(want).filter((s) => !known.has(s));
+      want.clear();
+      if (!syms.length) return;
+      busy = true;
+      let got = 0, failed = false;
+      for (let i = 0; i < syms.length; i += 200) {
+        const part = syms.slice(i, i + 200);
+        try {
+          const res = await fetch('https://scanner.tradingview.com/global/scan', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ symbols: { tickers: part }, columns: COLS }) });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const j = await res.json(), seen = new Set();
+          (j.data || []).forEach((x) => {
+            const d = x.d; seen.add(x.s);
+            if (known.has(x.s)) return;
+            const h = halalOf({ industry: d[0], mcap: num(d[1]), debt: num(d[2]), cash: num(d[3]), cashEq: num(d[4]), fund: d[5] === 'fund' });
+            known.set(x.s, h); cache[x.s] = { h: h.halal, w: h.halal_why, t: Date.now() }; got++;
+          });
+          part.forEach((s) => { if (!seen.has(s)) none.add(s); });     // TradingView does not know the symbol: no chip
+        } catch (e) { failed = true; part.forEach((s) => want.add(s)); }
+      }
+      busy = false;
+      try { localStorage.setItem(KEY, JSON.stringify(cache)); } catch (e) { /* storage full or off: kept for this visit */ }
+      if (failed && retry < 3) { retry++; clearTimeout(timer); timer = setTimeout(load, 60000); }
+      if (got) { fill(); window.dispatchEvent(new Event('halal-data')); }
+    }
+    function fill(root) {
+      (root || document).querySelectorAll('.hl-wrap[data-halal-sym]').forEach((w) => {
+        if (w.firstChild) return;
+        const s = w.dataset.halalSym, h = known.get(s), c = h ? halalChip(h, s) : null;
+        if (c) w.replaceWith(c);
+      });
+    }
+    function slot(sym) {
+      const h = get(sym);
+      if (h) return halalChip(h, sym);
+      const w = document.createElement('span'); w.className = 'hl-wrap'; w.dataset.halalSym = sym || '';
+      return w;
+    }
+    const color = (v) => ({ 'Halal': 'var(--color-ok)', 'Not halal': 'var(--color-bad)', 'Doubtful': 'var(--series-1)' }[v] || 'var(--color-fg-muted)');
+    return { get, slot, fill, color };
+  })();
+  window.__halal = HALAL;
+  window.addEventListener('halal-data', () => { try { drawFlows(); } catch (e) { /* the money-flow chart is not drawn yet */ } });
+  // ---------- END halal lookup ----------
   // ---------- Candle touch column: the daily candle against the 200- and 50-day averages (events kept for 5 sessions) ----------
   // buy200 = came up from below, the high reached the 200-day and it closed above it; sell200 = came down from above, the low reached it and it closed below it;
   // buy50 = touched the 50-day downwards, closed above it, 50-day over the 200-day; sell50 = touched it upwards, closed below it, 50-day under the 200-day
@@ -3062,6 +3139,8 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
           const nameSp = t.append('tspan').style('fill', 'var(--color-fg)').style('font-weight', p.sym === state.sel ? 700 : 400).style('text-decoration', p.sym === state.sel ? 'underline' : 'none').text(p.name);
           if (p.owned) nameSp.style('cursor', 'pointer').on('click', (ev) => { ev.stopPropagation(); if (window.__showTab) window.__showTab('holdings'); select(p.sym, true); });
           t.append('tspan').style('fill', 'var(--color-fg-muted)').text(' ' + p.ticker + (p.owned ? ', yours' : ''));
+          const hh = HALAL.get(p.sym);
+          if (hh && hh.halal !== 'Not screened') t.append('tspan').style('fill', HALAL.color(hh.halal)).style('font-weight', 600).text(' ' + hh.halal);
         });
         if (n < list.length) t.append('tspan').style('fill', 'var(--color-fg-muted)').text('   …');
       };
@@ -3081,7 +3160,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       const pl = picks.get(r.group) || [];
       if (pl.length) {
         line(pl[0].basis.charAt(0).toUpperCase() + pl[0].basis.slice(1) + ':');
-        pl.forEach((p) => line(arrow(p.stock_flow) + ' ' + p.full_name + ' (' + p.ticker + ')' + (p.owned ? ', you own it' : '') + ': ' + signed(p.mom_rel) + ' vs market over 12 months, $' + fmtSek(p.tv_usd_m) + 'm a day', 't2'));
+        pl.forEach((p) => line(arrow(p.stock_flow) + ' ' + p.full_name + ' (' + p.ticker + ')' + (p.owned ? ', you own it' : '') + ((HALAL.get(p.sym) || {}).halal && HALAL.get(p.sym).halal !== 'Not screened' ? ' · ' + HALAL.get(p.sym).halal : '') + ': ' + signed(p.mom_rel) + ' vs market over 12 months, $' + fmtSek(p.tv_usd_m) + 'm a day', 't2'));
       } else line('Biggest: ' + r.top, 't2');
       const yy = yours.get(r.group);
       line(yy ? 'You own ' + yy.n + (yy.n === 1 ? ' holding, ' : ' holdings, ') + fmtSek(yy.sek) + ' SEK' : 'You own nothing here', 't2');
@@ -4939,7 +5018,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       const b = document.createElement('button'); b.type = 'button'; b.className = 'chart-link'; b.textContent = name;
       b.addEventListener('click', (e) => { e.stopPropagation(); openChart(sym, name); });
       const tk = document.createElement('span'); tk.className = 'tk'; tk.textContent = sym.split(':')[1];
-      c.append(b, document.createTextNode(' '), tk); return c;
+      c.append(b, document.createTextNode(' '), tk);
+      if (window.__halal) c.appendChild(window.__halal.slot(sym));   // the halal chip, the same rules as Every holding
+      return c;
     };
     const setupName = (k) => (SU.study && SU.study.setups[k] ? SU.study.setups[k].name : k);
     const stat = (k, mk) => (SU.study ? SU.study.stats.find((x) => x.setup === k && x.market === mk) : null);
@@ -5391,7 +5472,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       const b = document.createElement('button'); b.type = 'button'; b.className = 'chart-link'; b.textContent = name;
       b.addEventListener('click', (e) => { e.stopPropagation(); openChart(sym, name); });
       const tk = document.createElement('span'); tk.className = 'tk'; tk.textContent = sym.split(':')[1];
-      c.append(b, document.createTextNode(' '), tk); return c;
+      c.append(b, document.createTextNode(' '), tk);
+      if (window.__halal) c.appendChild(window.__halal.slot(sym));   // the halal chip, the same rules as Every holding
+      return c;
     };
     const setupName = (k) => (SU.study && SU.study.setups[k] ? SU.study.setups[k].name : k);
     const stat = (k, mk) => (SU.study ? SU.study.stats.find((x) => x.setup === k && x.market === mk) : null);
@@ -7393,6 +7476,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         c.classList.add('both-click'); c.addEventListener('click', () => openChart(sym, name));
       } else p.append(el('b', null, name));
       c.append(p, el('p', 'mut', shown + (extra ? ' · ' + extra : '')));
+      if (window.__halal) c.appendChild(window.__halal.slot(sym));   // the halal chip of Every holding (scripts/patch_halal_everywhere.py)
       return c;
     };
     const visible = (id) => { const p = $(id); return p && !p.hidden && !p.closest('.pane').hidden; };
@@ -7963,6 +8047,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
             p.appendChild(bt); c0.addEventListener('click', () => openChart(s, w.nm));
           } else p.appendChild(el('b', null, w.nm));
           c0.append(p, el('p', 'mut', s.split(':')[1] + ' · ' + w.mk));
+          if (window.__halal) c0.appendChild(window.__halal.slot(s));   // the halal chip of Every holding (scripts/patch_halal_everywhere.py)
           const why = el('td', 'lv-why');
           ks.forEach((k, i) => { const rt = sc.rate(k); why.appendChild(el('div', null, NAMES[sc.side][k] + (rt && rt.rate != null ? ' · ' + share(rt.rate) + ' of ' + rt.n : ''))); });
           why.appendChild(el('div', 'mut', (r.final ? 'close of ' : 'so far on ') + day(r.date)));

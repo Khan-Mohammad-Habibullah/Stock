@@ -119,6 +119,7 @@ JS = J_BEGIN + r"""
         c.classList.add('both-click'); c.addEventListener('click', () => openChart(sym, name));
       } else p.append(el('b', null, name));
       c.append(p, el('p', 'mut', shown + (extra ? ' · ' + extra : '')));
+      if (window.__halal) c.appendChild(window.__halal.slot(sym));   // the halal chip of Every holding (scripts/patch_halal_everywhere.py)
       return c;
     };
     const visible = (id) => { const p = $(id); return p && !p.hidden && !p.closest('.pane').hidden; };

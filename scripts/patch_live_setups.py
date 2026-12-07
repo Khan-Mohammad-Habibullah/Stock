@@ -200,6 +200,7 @@ MODULE = r'''
             p.appendChild(bt); c0.addEventListener('click', () => openChart(s, w.nm));
           } else p.appendChild(el('b', null, w.nm));
           c0.append(p, el('p', 'mut', s.split(':')[1] + ' · ' + w.mk));
+          if (window.__halal) c0.appendChild(window.__halal.slot(s));   // the halal chip of Every holding (scripts/patch_halal_everywhere.py)
           const why = el('td', 'lv-why');
           ks.forEach((k, i) => { const rt = sc.rate(k); why.appendChild(el('div', null, NAMES[sc.side][k] + (rt && rt.rate != null ? ' · ' + share(rt.rate) + ' of ' + rt.n : ''))); });
           why.appendChild(el('div', 'mut', (r.final ? 'close of ' : 'so far on ') + day(r.date)));
