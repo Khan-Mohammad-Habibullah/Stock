@@ -283,7 +283,8 @@ STAT_OLD = [
     ("{ r: 3, t: 'No longer matching', cls: 'n', tip: 'The latest close' + when + ' no longer meets every condition of any listed setup. The row stays in the table until its deadline.' }",
      "{ r: 3, t: 'No longer matching' + lv, cls: 'n', tip: lat + ' no longer meets every condition of any listed setup. The row stays in the table until its deadline.' }"),
     ("Judged on the latest completed close, which can be newer than the list, and the live price.' },",
-     "Judged on the latest completed close, which can be newer than the list, and the live price; while TradingView has a newer daily bar than the rebuild, every listed setup is re-checked on it every minute with the same rules (marked “live” until the close).' },"),
+     "Judged on the latest completed close, which can be newer than the list, and the live price; while TradingView has a newer daily bar than the rebuild, every listed setup is re-checked on it every minute with the same rules (marked “live” until the close).' },",
+     "(marked “live” until the close)."),   # the third item: the text that shows it is done (scripts/patch_setup_columns.py adds to this tip)
 ]
 LISTEN_OLD = "    window.__su = SU;\n    load();\n"
 LISTEN_NEW = "    window.__su = SU;\n    window.addEventListener('live-setups', () => { if (SU.cur && !document.hidden) drawAll(); });\n    load();\n"
@@ -306,8 +307,10 @@ def main():
     # Table C's hooks: only in Table C's own code (Table D is rebuilt from it by scripts/patch_setups_m1.py)
     cut = s.index("  // BEGIN Table D (scripts/patch_setups_m1.py)") if "  // BEGIN Table D (scripts/patch_setups_m1.py)" in s else len(s)
     head, tail = s[:cut], s[cut:]
-    for old, new in [(NOWC_OLD, NOWC_NEW), (WHEN_OLD, WHEN_NEW)] + STAT_OLD + [(LISTEN_OLD, LISTEN_NEW)]:
-        if new in head:
+    for item in [(NOWC_OLD, NOWC_NEW), (WHEN_OLD, WHEN_NEW)] + STAT_OLD + [(LISTEN_OLD, LISTEN_NEW)]:
+        old, new = item[0], item[1]
+        done = item[2] if len(item) > 2 else new
+        if done in head:
             continue
         if head.count(old) != 1:
             sys.exit("Table C: expected one %r, found %d" % (old[:80], head.count(old)))

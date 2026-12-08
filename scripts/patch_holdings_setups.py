@@ -335,7 +335,7 @@ BLOCK = BEGIN + r'''
       { k: 'st', label: 'Status', val: (r) => r.status, cell: (r) => { const x = el('td'); x.appendChild(upStatus(r)); return x; } },
     ]);
     const CW = { edge: 'wide', setups: 'list', rules: 'list', est: 'mid', e10: 'mid', rate: 'mid', tgt: 'mid' };   // column-width classes (CSS in patch_column_widths.py)
-    const UP_COLS = arrange(UP_ALL.map((c) => Object.assign(c, { w: c.w || CW[c.k] })), ['name', 'st', 'edge', 'px', 'tgt', 'since', 'sd', 'typ', 'dl'].concat(FCK, ['market', 'setups', 'rate', 'est', 'inv']));
+    const UP_COLS = arrange(UP_ALL.map((c) => Object.assign(c, { w: c.w || CW[c.k] })), ['name', 'st', 'edge', 'px', 'tgt', 'inv', 'since', 'sd', 'typ', 'dl', 'est', 'rate'].concat(FCK, ['market', 'setups']));
     const upFoot = (c) => {
       if (c.k === 'name') { const x = el('td', null, 'All stocks, any day'); x.colSpan = 1; return x; }
       if (/^m\d$/.test(c.k) && HX.st) return monthCell(HX.st.base_paths.All, +c.k.slice(1), 'above');
@@ -388,7 +388,7 @@ BLOCK = BEGIN + r'''
       { k: 'inv', label: 'Invalidation level (distance)', cls: 'sm', val: (r) => r.level, cell: (r) => (r.level == null ? '—' : px(r.level, r.cur) + ' (' + sg(nowPx(r) / r.level - 1) + ')'), tip: 'The highest close of the 10 sessions up to the setup day. A close above it means the setup no longer holds; the row is flagged at once.' },
       { k: 'st', label: 'Status', val: (r) => r.status, cell: (r) => { const x = el('td'); const p = nowPx(r); x.appendChild(r.status === 'fell' ? chip('Fell 20%', 'e2', 'A close at least 20% under the setup-day close within 42 trading days.') : p > r.level ? chip('Above invalidation', 'n', 'The price is above the level where the setup no longer holds.') : liveChip(r, 'fall')); return x; } },
     ]);
-    const FALL_COLS = arrange(FALL_ALL.map((c) => Object.assign(c, { w: c.w || CW[c.k] })), ['name', 'st', 'edge', 'px', 'tgt', 'since', 'sd', 'typ', 'dl'].concat(FCK, ['market', 'rules', 'rate', 'est', 'inv']));
+    const FALL_COLS = arrange(FALL_ALL.map((c) => Object.assign(c, { w: c.w || CW[c.k] })), ['name', 'st', 'edge', 'px', 'tgt', 'inv', 'since', 'sd', 'typ', 'dl', 'est', 'rate'].concat(FCK, ['market', 'rules']));
     const fallFoot = (c) => (c.k === 'name' ? el('td', null, 'All stocks, any day') : /^m\d$/.test(c.k) && HX.st ? monthCell(HX.st.base_paths.All, +c.k.slice(1), 'below') : el('td'));
     const fallDetail = (r) => {
       const w = box();
@@ -459,7 +459,7 @@ BLOCK = BEGIN + r'''
       { k: 'est', label: 'Estimated rate (as shown)', cls: 'sm', w: 'mid', dir: -1, val: (r) => (r.est ? r.est.est : null), cell: (r) => (r.side === 'rise' ? (r.est ? tdL([pct(r.est.est), 'range ' + Math.round(r.est.lo * 100) + '–' + Math.round(r.est.hi * 100) + '%'], 'sm') : tdL(['—'], 'sm')) : estCell2(r.est, r.best)), tip: 'The estimated chance of the goal that the table showed for this setup day.' },
       { k: 'inv', label: 'Invalidation level', cls: 'sm', val: (r) => dInv(r), cell: (r) => tdL([dInv(r) == null ? '—' : px(dInv(r), r.cur)], 'sm') },
     ]);
-    const DONE_COLS = arrange(DONE_ALL, ['name', 'from', 'res', 'end', 'edge', 'px', 'tgt', 'atdl', 'sd', 'typ', 'dl'].concat(FCK, ['market', 'setups', 'rate', 'est', 'inv']));
+    const DONE_COLS = arrange(DONE_ALL, ['name', 'from', 'res', 'end', 'edge', 'px', 'tgt', 'inv', 'atdl', 'sd', 'typ', 'dl', 'est', 'rate'].concat(FCK, ['market', 'setups']));
     const doneDetail = (r) => {
       const w = box(), o = r.outcome || {}, rise = r.side === 'rise';
       w.appendChild(para(r.name + ' · ' + r.market + ' · came from the ' + (rise ? 'rise' : 'fall') + ' table · setup day ' + dT(r.setup_day) + ' at a close of ' + px(r.setup_close, r.cur) + ' · target ' + px(dTgt(r), r.cur) + ' · deadline ' + dT(r.deadline) + '. ' +
