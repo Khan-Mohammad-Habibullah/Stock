@@ -879,10 +879,10 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const liveStill = (r, side) => { const L = liveRec(r); if (!L) return r.status === 'still'; return (side === 'rise' ? (r.setups || []).map((x) => x.setup) : (r.rules || []).map((x) => x.rule)).some((k) => L.match[k]); };
     const liveChip = (r, side) => {
       const L = liveRec(r), still = liveStill(r, side), cls = still ? (side === 'rise' ? 'b1' : 'e1') : 'n', what = side === 'rise' ? 'setup' : 'fall setup';
-      if (!L) return still ? chip('Still matching', cls, r.carried ? 'The deadline has passed, but the latest close still meets every condition of a listed ' + what + ', so the row stays here until it no longer does; then it moves to “Finished setups” below.' : 'The latest close still meets every condition of at least one listed ' + what + '.')
-        : chip('No longer matching', cls, 'The latest close no longer meets every condition; the row stays in the table until its deadline (42 trading days after the setup day), then moves to “Finished setups” below.');
+      if (!L) return still ? chip('Still matching', cls, r.carried ? 'The deadline has passed, but the latest close still meets every condition of a listed ' + what + ', so the row stays here until it no longer does; then it moves to the Finished setups tab.' : 'The latest close still meets every condition of at least one listed ' + what + '.')
+        : chip('No longer matching', cls, 'The latest close no longer meets every condition; the row stays in the table until its deadline (42 trading days after the setup day), then moves to the Finished setups tab.');
       return still ? chip('Still matching' + (L.final ? '' : ' · live'), cls, liveWhen(L) + ' still meets every condition of at least one listed ' + what + '.')
-        : chip('No longer matching' + (L.final ? '' : ' · live'), cls, liveWhen(L) + ' no longer meets every condition of any listed ' + what + '; the row stays in the table until its deadline (42 trading days after the setup day), then moves to “Finished setups” below.');
+        : chip('No longer matching' + (L.final ? '' : ' · live'), cls, liveWhen(L) + ' no longer meets every condition of any listed ' + what + '; the row stays in the table until its deadline (42 trading days after the setup day), then moves to the Finished setups tab.');
     };
     const liveHi = (r) => { const L = liveRec(r); return L ? L.maxAfter(r.setup_day) : null; };
 
@@ -1048,7 +1048,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const edgeR = edgeCol('rise'), edgeF = edgeCol('fall');
     const DONE_ALL = [
       { k: 'name', label: 'Stock', val: (r) => r.name, cell: (r) => { const c = nameTd(r); if (r.held_now === false) c.appendChild(el('span', 'hsx-sub', 'no longer held')); return c; } },
-      { k: 'from', label: 'Came from', val: (r) => r.side, cell: (r) => { const x = el('td'); const f = FROM[r.side]; x.appendChild(chip(f[0], f[1], f[2])); return x; }, tip: 'Which of the two tables above the row was in.' },
+      { k: 'from', label: 'Came from', val: (r) => r.side, cell: (r) => { const x = el('td'); const f = FROM[r.side]; x.appendChild(chip(f[0], f[1], f[2])); return x; }, tip: 'Which table the row was in: Rise setups or Fall patterns (their own tabs).' },
       { k: 'res', label: 'Goal reached by the deadline?', cls: 'sm', w: 'mid', dir: -1, val: (r) => (r.outcome ? (r.outcome.achieved ? 1 : 0) : null), cell: resCell, tip: 'Rise table: a close at least 20% above the setup-day close within 42 trading days. Fall table: a close at least 20% below it within 42 trading days. Judged on the same daily closes as the tables.' },
       { k: 'end', label: 'Status on its last day in the table', cls: 'sm', w: 'mid', val: (r) => r.end_status, cell: (r) => tdL([END_TXT[r.end_status] || r.end_status || '—', r.seen ? 'on ' + dT(r.seen) : '', r.moved ? 'moved here ' + dT(r.moved, false) : ''], 'sm'), tip: 'The Status column as the table last showed it. A row moves here the day after its deadline, or later if it still matched then, once it no longer does.' },
       { k: 'edge', label: 'Signal strength (chance of its goal)', cls: 'sm', dir: -1, w: 'wide', val: (r) => (r.edge ? r.edge.p : null), cell: (r) => (r.side === 'rise' ? edgeR : edgeF).cell(r), tip: 'As the table showed it on its last day: the chance of the table’s goal on the setup day and the tag it had then, and the chance now or why it no longer applied (goal reached or deadline passed).' },
@@ -1118,7 +1118,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       resSel.replaceChildren(...[['all', 'Every result'], ['yes', 'Goal reached (' + cr(true) + ')'], ['no', 'Goal missed (' + cr(false) + ')']].map(([v, t]) => { const o = el('option', null, t); o.value = v; return o; }));
       resSel.value = st.res;
       document.querySelectorAll('#hsx-dn-tabs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === st.mkt)));
-      $('hsx-dn-note').textContent = 'Rows of the two tables above whose deadline (42 trading days after the setup day) has passed. A row moves here the day after its deadline, unless it still matches on the latest close; then it stays in its table until it no longer does. Each row keeps what its table showed on its last day there (signal strength, setups or rules and their conditions, estimates, target, typical date, levels and the six forecast columns), the table it came from and whether it reached its goal by the deadline, judged on the same daily closes as the tables. Only the price now is live. Click a row for the details.';
+      $('hsx-dn-note').textContent = 'Rows of the Rise setups and Fall patterns tabs whose deadline (42 trading days after the setup day) has passed. A row moves here the day after its deadline, unless it still matches on the latest close; then it stays in its table until it no longer does. Each row keeps what its table showed on its last day there (signal strength, setups or rules and their conditions, estimates, target, typical date, levels and the six forecast columns), the table it came from and whether it reached its goal by the deadline, judged on the same daily closes as the tables. Only the price now is live. Click a row for the details.';
       $('hsx-dn-sum').textContent = doneSummary();
       // beside the headline: the share of finished setups that reached their goal by the deadline (“Goal reached by the deadline?”), rise and fall, for the selected market
       const rates = $('hsx-dn-rates'); rates.replaceChildren();
@@ -1134,7 +1134,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       const listed = HX.d ? HX.d.up.concat(HX.d.fall_all || []) : [];
       const due = listed.filter((r) => !r.carried && r.deadline < todayIso()), next = listed.map((r) => r.deadline).filter((d) => d >= todayIso()).sort()[0];
       $('hsx-dn-empty').textContent = all.length ? 'No finished setups match these filters.' : (HX.dd ? 'No finished setups yet.' : 'Not available yet: the list is written by the daily rebuild.') +
-        (due.length ? ' ' + due.length + (due.length === 1 ? ' row' : ' rows') + ' in the tables above passed ' + (due.length === 1 ? 'its' : 'their') + ' deadline (' + Array.from(new Set(due.map((r) => dT(r.deadline, false)))).join(', ') + '); they move here at the next morning rebuild (about 06:20 Stockholm time) unless they still match.' : next ? ' The next deadline in the tables above is ' + dT(next) + '; rows that no longer match move here at the rebuild after it.' : '');
+        (due.length ? ' ' + due.length + (due.length === 1 ? ' row' : ' rows') + ' in the Rise setups and Fall patterns tabs passed ' + (due.length === 1 ? 'its' : 'their') + ' deadline (' + Array.from(new Set(due.map((r) => dT(r.deadline, false)))).join(', ') + '); they move here at the next morning rebuild (about 06:20 Stockholm time) unless they still match.' : next ? ' The next deadline in the Rise setups and Fall patterns tabs is ' + dT(next) + '; rows that no longer match move here at the rebuild after it.' : '');
     }
     $('hsx-dn-from').addEventListener('change', (e) => { HX.dn.from = e.target.value; HX.dn.open = null; paint(); });
     $('hsx-dn-res').addEventListener('change', (e) => { HX.dn.res = e.target.value; HX.dn.open = null; paint(); });
@@ -1226,7 +1226,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       HX.fcMap = new Map((d.stocks || []).map((h) => [h.sym, h]));
       assignHome(d);
       const latest = Object.values(d.last_bar).sort().pop();
-      $('hsx-up-note').textContent = 'Your stock holdings that showed one of the twelve setups of “Setups before 20% rises” (Strategy tab), measured with the same rules. A holding is listed from its setup day until its deadline (42 trading days later), even if it no longer matches, reaches the target or falls below its invalidation level; the Status column shows where it stands. After the deadline it moves to “Finished setups in your holdings” below, with whether it reached +20%, unless it still matches on the latest close; then it stays here until it no longer does. Click a row for the conditions, the levels and the readings. Names are added and removed only at the daily rebuild; the price and the distances refresh every minute. The last six columns are a forecast for each stock from its latest close.';
+      $('hsx-up-note').textContent = 'Your stock holdings that showed one of the twelve setups of “Setups before 20% rises” (Strategy tab), measured with the same rules. A holding is listed from its setup day until its deadline (42 trading days later), even if it no longer matches, reaches the target or falls below its invalidation level; the Status column shows where it stands. After the deadline it moves to the Finished setups tab, with whether it reached +20%, unless it still matches on the latest close; then it stays here until it no longer does. Click a row for the conditions, the levels and the readings. Names are added and removed only at the daily rebuild; the price and the distances refresh every minute. The last six columns are a forecast for each stock from its latest close.';
       const newOnes = d.up.some((r) => r.setups.some((m) => isNew(m.setup)));
       $('hsx-up-warn').hidden = !newOnes; $('hsx-up-warn').textContent = '⚠ Setups a) to g) (marked “new setup”): ' + NEW_WARN + ' The estimated success rates come from the same past cases, and the forecast from the same stock list, so this applies to them too.';
       ['up', 'fall'].forEach((kind) => document.querySelectorAll('#hsx-' + kind + '-tabs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === HX[kind].mkt))));
@@ -1249,7 +1249,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       // fall table
       const passed = d.fall_passed || [];
       const tested = st ? st.fall.order.length : 6;
-      $('hsx-fall-note').textContent = 'Your stock holdings that showed one of the ' + tested + ' fall setups, measured with the same kind of rules as the rise table. A holding is listed from its setup day until its deadline (42 trading days later), even if it no longer matches; the Status column shows where it stands. After the deadline it moves to “Finished setups in your holdings” below, with whether it fell 20%, unless it still matches on the latest close; then it stays here until it no longer does. A fall means the lowest close in the next 42 trading days (two months) is at least 20% under the setup-day close. Click a row for the conditions and the readings. Names are added and removed only at the daily rebuild; the price and the distances refresh every minute. The six forecast columns are a forecast for each stock from its latest close.';
+      $('hsx-fall-note').textContent = 'Your stock holdings that showed one of the ' + tested + ' fall setups, measured with the same kind of rules as the rise table. A holding is listed from its setup day until its deadline (42 trading days later), even if it no longer matches; the Status column shows where it stands. After the deadline it moves to the Finished setups tab, with whether it fell 20%, unless it still matches on the latest close; then it stays here until it no longer does. A fall means the lowest close in the next 42 trading days (two months) is at least 20% under the setup-day close. Click a row for the conditions and the readings. Names are added and removed only at the daily rebuild; the price and the distances refresh every minute. The six forecast columns are a forecast for each stock from its latest close.';
       $('hsx-fall-warn').hidden = false;
       const passTxt = () => { const R = st && st.fall.rules; const ns = passed.map((k) => fname(k) + ' (' + ((R && R[k] && R[k].results.build.fall.n) || '?') + ' cases in the build years, ' + ((R && R[k] && R[k].results.check.fall.n) || '?') + ' in the check years)').join('; '); return '⚠ Only ' + (passed.length === 1 ? 'one of the ' + tested + ' fall setups' : passed.length + ' of the ' + tested + ' fall setups') + ' passed the test: ' + ns + '. Treat that with care: ' + tested + ' rules were tested against three different outcomes before this single 20% outcome was chosen, so one passing can be luck, and it rests on a small number of cases. The other rules did not pass; their rows are marked “did not pass the test” and are shown for information, not as a signal.'; };
       $('hsx-fall-warn').textContent = passed.length ? passTxt() : '⚠ None of the ' + tested + ' fall setups passed the test, so every row is marked “did not pass the test”. The ' + tested + ' fixed rules were written down before testing and run on every stock and day; to be used a rule had to beat the rate of a 20% fall within two months among days with the same volatility by at least 5 points in both the build years and the check years, with at least 30 cases in each and no single market, year or month holding more than half of its cases. None did, so these patterns were no better than any stock with the same volatility and the rates in this table do not single anything out. The names are shown for information, not as a signal.';
@@ -1265,7 +1265,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       $('hsx-fall-live').hidden = !passed.length && !lf.logged;
       $('hsx-fall-live').className = 'hs-note' + (lf.warn ? ' hsx-warn' : '');
       $('hsx-fall-live').textContent = !passed.length && !lf.logged ? '' : lf.resolved >= 20 ? (lf.warn ? '⚠ The live record is more than 10 points under the historical rate: ' : 'Live record: ') + pct(lf.rate) + ' of ' + lf.resolved + ' judged cases fell 20% within two months, against a historical ' + pct(lf.hist) + '.' : 'Live record: ' + lf.resolved + ' of ' + lf.logged + ' logged cases judged so far; shown from 20.';
-      $('hsx-fall-how').textContent = 'How it is worked out: the rules, the cases and the base rates come from a monthly study on the same stock list and daily bars as “Setups before 20% rises”, with one case per stock and rule every 42 trading days, rules judged on the years before ' + (st ? dT(st.period.split) : '1 Jul 2024') + ' and checked unchanged on the years since. The six rules were written down before any testing, but they were first tested against a 10% fall within a month and a fall of more than 20% within three, and this single 20% outcome was chosen afterwards to simplify the table, so the test is less independent than it looks. Because the rules were written with the whole period in view, the check years are not fully independent either, and the stock list leaves out companies that fell and dropped out, which makes falls look rarer than they were. The six forecast columns are the same per-stock forecast as in the rise table above (from the latest close, explained under that table). It describes past chart patterns and is not advice.';
+      $('hsx-fall-how').textContent = 'How it is worked out: the rules, the cases and the base rates come from a monthly study on the same stock list and daily bars as “Setups before 20% rises”, with one case per stock and rule every 42 trading days, rules judged on the years before ' + (st ? dT(st.period.split) : '1 Jul 2024') + ' and checked unchanged on the years since. The six rules were written down before any testing, but they were first tested against a 10% fall within a month and a fall of more than 20% within three, and this single 20% outcome was chosen afterwards to simplify the table, so the test is less independent than it looks. Because the rules were written with the whole period in view, the check years are not fully independent either, and the stock list leaves out companies that fell and dropped out, which makes falls look rarer than they were. The six forecast columns are the same per-stock forecast as in the rise table (Rise setups tab) (from the latest close, explained under that table). It describes past chart patterns and is not advice.';
       if (st) {
         const R = st.fall.rules;
         const f = (v) => (v && v.n ? pct(v.rate, 1) + ' (same-volatility base ' + pct(v.matched, 1) + ', ' + v.n.toLocaleString('en-GB') + ' cases)' : '—');
@@ -1588,10 +1588,10 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const liveStill = (r, side) => { const L = liveRec(r); if (!L) return r.status === 'still'; return (side === 'rise' ? (r.setups || []).map((x) => x.setup) : (r.rules || []).map((x) => x.rule)).some((k) => L.match[k]); };
     const liveChip = (r, side) => {
       const L = liveRec(r), still = liveStill(r, side), cls = still ? (side === 'rise' ? 'b1' : 'e1') : 'n', what = side === 'rise' ? 'setup' : 'fall setup';
-      if (!L) return still ? chip('Still matching', cls, r.carried ? 'The deadline has passed, but the latest close still meets every condition of a listed ' + what + ', so the row stays here until it no longer does; then it moves to “Finished one-month setups” below.' : 'The latest close still meets every condition of at least one listed ' + what + '.')
-        : chip('No longer matching', cls, 'The latest close no longer meets every condition; the row stays in the table until its deadline (21 trading days after the setup day), then moves to “Finished one-month setups” below.');
+      if (!L) return still ? chip('Still matching', cls, r.carried ? 'The deadline has passed, but the latest close still meets every condition of a listed ' + what + ', so the row stays here until it no longer does; then it moves to the Finished setups tab.' : 'The latest close still meets every condition of at least one listed ' + what + '.')
+        : chip('No longer matching', cls, 'The latest close no longer meets every condition; the row stays in the table until its deadline (21 trading days after the setup day), then moves to the Finished setups tab.');
       return still ? chip('Still matching' + (L.final ? '' : ' · live'), cls, liveWhen(L) + ' still meets every condition of at least one listed ' + what + '.')
-        : chip('No longer matching' + (L.final ? '' : ' · live'), cls, liveWhen(L) + ' no longer meets every condition of any listed ' + what + '; the row stays in the table until its deadline (21 trading days after the setup day), then moves to “Finished one-month setups” below.');
+        : chip('No longer matching' + (L.final ? '' : ' · live'), cls, liveWhen(L) + ' no longer meets every condition of any listed ' + what + '; the row stays in the table until its deadline (21 trading days after the setup day), then moves to the Finished setups tab.');
     };
     const liveHi = (r) => { const L = liveRec(r); return L ? L.maxAfter(r.setup_day) : null; };
 
@@ -1757,7 +1757,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const edgeR = edgeCol('rise'), edgeF = edgeCol('fall');
     const DONE_ALL = [
       { k: 'name', label: 'Stock', val: (r) => r.name, cell: (r) => { const c = nameTd(r); if (r.held_now === false) c.appendChild(el('span', 'hsm-sub', 'no longer held')); return c; } },
-      { k: 'from', label: 'Came from', val: (r) => r.side, cell: (r) => { const x = el('td'); const f = FROM[r.side]; x.appendChild(chip(f[0], f[1], f[2])); return x; }, tip: 'Which of the two tables above the row was in.' },
+      { k: 'from', label: 'Came from', val: (r) => r.side, cell: (r) => { const x = el('td'); const f = FROM[r.side]; x.appendChild(chip(f[0], f[1], f[2])); return x; }, tip: 'Which table the row was in: Rise setups or Fall patterns (their own tabs).' },
       { k: 'res', label: 'Goal reached by the deadline?', cls: 'sm', w: 'mid', dir: -1, val: (r) => (r.outcome ? (r.outcome.achieved ? 1 : 0) : null), cell: resCell, tip: 'Rise table: a close at least 10% above the setup-day close within 21 trading days. Fall table: a close at least 10% below it within 21 trading days. Judged on the same daily closes as the tables.' },
       { k: 'end', label: 'Status on its last day in the table', cls: 'sm', w: 'mid', val: (r) => r.end_status, cell: (r) => tdL([END_TXT[r.end_status] || r.end_status || '—', r.seen ? 'on ' + dT(r.seen) : '', r.moved ? 'moved here ' + dT(r.moved, false) : ''], 'sm'), tip: 'The Status column as the table last showed it. A row moves here the day after its deadline, or later if it still matched then, once it no longer does.' },
       { k: 'edge', label: 'Signal strength (chance of its goal)', cls: 'sm', dir: -1, w: 'wide', val: (r) => (r.edge ? r.edge.p : null), cell: (r) => (r.side === 'rise' ? edgeR : edgeF).cell(r), tip: 'As the table showed it on its last day: the chance of the table’s goal on the setup day and the tag it had then, and the chance now or why it no longer applied (goal reached or deadline passed).' },
@@ -1827,7 +1827,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       resSel.replaceChildren(...[['all', 'Every result'], ['yes', 'Goal reached (' + cr(true) + ')'], ['no', 'Goal missed (' + cr(false) + ')']].map(([v, t]) => { const o = el('option', null, t); o.value = v; return o; }));
       resSel.value = st.res;
       document.querySelectorAll('#hsm-dn-tabs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === st.mkt)));
-      $('hsm-dn-note').textContent = 'Rows of the two tables above whose deadline (21 trading days after the setup day) has passed. A row moves here the day after its deadline, unless it still matches on the latest close; then it stays in its table until it no longer does. Each row keeps what its table showed on its last day there (signal strength, setups or rules and their conditions, estimates, target, typical date, levels and the six forecast columns), the table it came from and whether it reached its goal by the deadline, judged on the same daily closes as the tables. Only the price now is live. Click a row for the details.';
+      $('hsm-dn-note').textContent = 'Rows of the Rise setups and Fall patterns tabs whose deadline (21 trading days after the setup day) has passed. A row moves here the day after its deadline, unless it still matches on the latest close; then it stays in its table until it no longer does. Each row keeps what its table showed on its last day there (signal strength, setups or rules and their conditions, estimates, target, typical date, levels and the six forecast columns), the table it came from and whether it reached its goal by the deadline, judged on the same daily closes as the tables. Only the price now is live. Click a row for the details.';
       $('hsm-dn-sum').textContent = doneSummary();
       // beside the headline: the share of finished setups that reached their goal by the deadline (“Goal reached by the deadline?”), rise and fall, for the selected market
       const rates = $('hsm-dn-rates'); rates.replaceChildren();
@@ -1843,7 +1843,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       const listed = HX.d ? HX.d.up.concat(HX.d.fall_all || []) : [];
       const due = listed.filter((r) => !r.carried && r.deadline < todayIso()), next = listed.map((r) => r.deadline).filter((d) => d >= todayIso()).sort()[0];
       $('hsm-dn-empty').textContent = all.length ? 'No finished setups match these filters.' : (HX.dd ? 'No finished setups yet.' : 'Not available yet: the list is written by the daily rebuild.') +
-        (due.length ? ' ' + due.length + (due.length === 1 ? ' row' : ' rows') + ' in the tables above passed ' + (due.length === 1 ? 'its' : 'their') + ' deadline (' + Array.from(new Set(due.map((r) => dT(r.deadline, false)))).join(', ') + '); they move here at the next morning rebuild (about 06:20 Stockholm time) unless they still match.' : next ? ' The next deadline in the tables above is ' + dT(next) + '; rows that no longer match move here at the rebuild after it.' : '');
+        (due.length ? ' ' + due.length + (due.length === 1 ? ' row' : ' rows') + ' in the Rise setups and Fall patterns tabs passed ' + (due.length === 1 ? 'its' : 'their') + ' deadline (' + Array.from(new Set(due.map((r) => dT(r.deadline, false)))).join(', ') + '); they move here at the next morning rebuild (about 06:20 Stockholm time) unless they still match.' : next ? ' The next deadline in the Rise setups and Fall patterns tabs is ' + dT(next) + '; rows that no longer match move here at the rebuild after it.' : '');
     }
     $('hsm-dn-from').addEventListener('change', (e) => { HX.dn.from = e.target.value; HX.dn.open = null; paint(); });
     $('hsm-dn-res').addEventListener('change', (e) => { HX.dn.res = e.target.value; HX.dn.open = null; paint(); });
@@ -1935,7 +1935,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       HX.fcMap = new Map((d.stocks || []).map((h) => [h.sym, h]));
       assignHome(d);
       const latest = Object.values(d.last_bar).sort().pop();
-      $('hsm-up-note').textContent = 'Your stock holdings that showed one of the twelve setups of “Setups before 20% rises” (Strategy tab), measured with the same rules but judged on a rise of 10% within one month (Table D on the Strategy tab lists the same for every stock). A holding is listed from its setup day until its deadline (21 trading days later), even if it no longer matches, reaches the target or falls below its invalidation level; the Status column shows where it stands. After the deadline it moves to “Finished one-month setups in your holdings” below, with whether it reached +10%, unless it still matches on the latest close; then it stays here until it no longer does. Click a row for the conditions, the levels and the readings. Names are added and removed only at the daily rebuild; the price and the distances refresh every minute. The last six columns are a forecast for each stock from its latest close.';
+      $('hsm-up-note').textContent = 'Your stock holdings that showed one of the twelve setups of “Setups before 20% rises” (Strategy tab), measured with the same rules but judged on a rise of 10% within one month (Table D on the Strategy tab lists the same for every stock). A holding is listed from its setup day until its deadline (21 trading days later), even if it no longer matches, reaches the target or falls below its invalidation level; the Status column shows where it stands. After the deadline it moves to the Finished setups tab, with whether it reached +10%, unless it still matches on the latest close; then it stays here until it no longer does. Click a row for the conditions, the levels and the readings. Names are added and removed only at the daily rebuild; the price and the distances refresh every minute. The last six columns are a forecast for each stock from its latest close.';
       const newOnes = d.up.some((r) => r.setups.some((m) => isNew(m.setup)));
       $('hsm-up-warn').hidden = !newOnes; $('hsm-up-warn').textContent = '⚠ Setups a) to g) (marked “new setup”): ' + NEW_WARN + ' The estimated success rates come from the same past cases, and the forecast from the same stock list, so this applies to them too.';
       ['up', 'fall'].forEach((kind) => document.querySelectorAll('#hsm-' + kind + '-tabs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === HX[kind].mkt))));
@@ -1958,7 +1958,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       // fall table
       const passed = d.fall_passed || [];
       const tested = st ? st.fall.order.length : 6;
-      $('hsm-fall-note').textContent = 'Your stock holdings that showed one of the ' + tested + ' fall setups, measured with the same kind of rules as the rise table. A holding is listed from its setup day until its deadline (21 trading days later), even if it no longer matches; the Status column shows where it stands. After the deadline it moves to “Finished one-month setups in your holdings” below, with whether it fell 10%, unless it still matches on the latest close; then it stays here until it no longer does. A fall means the lowest close in the next 21 trading days (one month) is at least 10% under the setup-day close. Click a row for the conditions and the readings. Names are added and removed only at the daily rebuild; the price and the distances refresh every minute. The six forecast columns are a forecast for each stock from its latest close.';
+      $('hsm-fall-note').textContent = 'Your stock holdings that showed one of the ' + tested + ' fall setups, measured with the same kind of rules as the rise table. A holding is listed from its setup day until its deadline (21 trading days later), even if it no longer matches; the Status column shows where it stands. After the deadline it moves to the Finished setups tab, with whether it fell 10%, unless it still matches on the latest close; then it stays here until it no longer does. A fall means the lowest close in the next 21 trading days (one month) is at least 10% under the setup-day close. Click a row for the conditions and the readings. Names are added and removed only at the daily rebuild; the price and the distances refresh every minute. The six forecast columns are a forecast for each stock from its latest close.';
       $('hsm-fall-warn').hidden = false;
       const passTxt = () => { const R = st && st.fall.rules; const ns = passed.map((k) => fname(k) + ' (' + ((R && R[k] && R[k].results.build.fall.n) || '?') + ' cases in the build years, ' + ((R && R[k] && R[k].results.check.fall.n) || '?') + ' in the check years)').join('; '); return '⚠ Only ' + (passed.length === 1 ? 'one of the ' + tested + ' fall setups' : passed.length + ' of the ' + tested + ' fall setups') + ' passed the test: ' + ns + '. Treat that with care: ' + tested + ' rules were tested against three different outcomes, this one among them, so one passing can be luck, and it rests on a small number of cases. The other rules did not pass; their rows are marked “did not pass the test” and are shown for information, not as a signal.'; };
       $('hsm-fall-warn').textContent = passed.length ? passTxt() : '⚠ None of the ' + tested + ' fall setups passed the test, so every row is marked “did not pass the test”. The ' + tested + ' fixed rules were written down before testing and run on every stock and day; to be used a rule had to beat the rate of a 10% fall within one month among days with the same volatility by at least 5 points in both the build years and the check years, with at least 30 cases in each and no single market, year or month holding more than half of its cases. None did, so these patterns were no better than any stock with the same volatility and the rates in this table do not single anything out. The names are shown for information, not as a signal.';
@@ -1974,7 +1974,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       $('hsm-fall-live').hidden = !passed.length && !lf.logged;
       $('hsm-fall-live').className = 'hs-note' + (lf.warn ? ' hsm-warn' : '');
       $('hsm-fall-live').textContent = !passed.length && !lf.logged ? '' : lf.resolved >= 20 ? (lf.warn ? '⚠ The live record is more than 10 points under the historical rate: ' : 'Live record: ') + pct(lf.rate) + ' of ' + lf.resolved + ' judged cases fell 10% within one month, against a historical ' + pct(lf.hist) + '.' : 'Live record: ' + lf.resolved + ' of ' + lf.logged + ' logged cases judged so far; shown from 20.';
-      $('hsm-fall-how').textContent = 'How it is worked out: the rules, the cases and the base rates come from a monthly study on the same stock list and daily bars as “Setups before 20% rises”, judged on a fall of 10% within one month, with one case per stock and rule every 21 trading days, rules judged on the years before ' + (st ? dT(st.period.split) : '1 Jul 2024') + ' and checked unchanged on the years since. The six rules were written down before any testing, and a 10% fall within a month was one of the three outcomes they were first tested against (the fall table in “Setups: ±20% in 2 months” uses a 20% fall within 2 months), so the test is less independent than it looks. Because the rules were written with the whole period in view, the check years are not fully independent either, and the stock list leaves out companies that fell and dropped out, which makes falls look rarer than they were. The six forecast columns are the same per-stock forecast as in the rise table above (from the latest close, explained under that table). It describes past chart patterns and is not advice.';
+      $('hsm-fall-how').textContent = 'How it is worked out: the rules, the cases and the base rates come from a monthly study on the same stock list and daily bars as “Setups before 20% rises”, judged on a fall of 10% within one month, with one case per stock and rule every 21 trading days, rules judged on the years before ' + (st ? dT(st.period.split) : '1 Jul 2024') + ' and checked unchanged on the years since. The six rules were written down before any testing, and a 10% fall within a month was one of the three outcomes they were first tested against (the fall table in “Setups: ±20% in 2 months” uses a 20% fall within 2 months), so the test is less independent than it looks. Because the rules were written with the whole period in view, the check years are not fully independent either, and the stock list leaves out companies that fell and dropped out, which makes falls look rarer than they were. The six forecast columns are the same per-stock forecast as in the rise table (Rise setups tab) (from the latest close, explained under that table). It describes past chart patterns and is not advice.';
       if (st) {
         const R = st.fall.rules;
         const f = (v) => (v && v.n ? pct(v.rate, 1) + ' (same-volatility base ' + pct(v.matched, 1) + ', ' + v.n.toLocaleString('en-GB') + ' cases)' : '—');
@@ -7753,6 +7753,81 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     show(fromHash());
   })();
 </script>
+<!-- BEGIN setup table tabs (scripts/patch_setup_subtabs.py) -->
+  <style>
+    .hs-inner-tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: thin; border-bottom: 1px solid var(--color-border-line); margin: 2px 0 0; }
+    .hs-inner-tabs button { flex: none; font: inherit; font-weight: 500; padding: 9px 14px 8px; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px;
+      background: none; color: var(--color-fg-muted); cursor: pointer; }
+    .hs-inner-tabs button:hover { color: var(--color-fg); }
+    .hs-inner-tabs button[aria-selected="true"] { color: var(--color-fg); border-bottom-color: var(--color-fg); font-weight: 600; }
+    .hs-inner-tabs button:focus-visible { outline: 2px solid var(--color-fg); outline-offset: -2px; }
+    .hs-inner-tabs .n { margin-left: 7px; color: var(--color-fg-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+    :is(.hsx-block, .hsm-block)[hidden] { display: none !important; }
+    :is(#hsx-up, #hsx-fall, #hsx-dn, #hsm-up, #hsm-fall, #hsm-dn) { border-top: 0; }
+  </style>
+  <script>
+  // ---------- one tab per holdings setup table: Rise setups, Fall patterns, Finished setups (scripts/patch_setup_subtabs.py) ----------
+  (function () {
+    const GROUPS = [
+      { pre: 'hsx', store: 'hs.inner.setups2', name: 'the two-month setup tables', labels: ['Rise setups (+20%)', 'Fall patterns (−20%)', 'Finished setups'] },
+      { pre: 'hsm', store: 'hs.inner.setups1', name: 'the one-month setup tables', labels: ['Rise setups (+10%)', 'Fall patterns (−10%)', 'Finished setups'] },
+    ];
+    const KEYS = ['up', 'fall', 'dn'];
+    GROUPS.forEach((g) => {
+      const blocks = KEYS.map((k) => document.getElementById(g.pre + '-' + k));
+      if (blocks.some((b) => !b)) return;
+      const nav = document.createElement('div');
+      nav.className = 'hs-inner-tabs'; nav.setAttribute('role', 'tablist'); nav.setAttribute('aria-label', 'Tables of ' + g.name);
+      const nums = [];
+      const btns = KEYS.map((k, i) => {
+        const b = document.createElement('button'), n = document.createElement('span');
+        b.type = 'button'; b.id = g.pre + '-' + k + '-tab'; b.setAttribute('role', 'tab'); b.setAttribute('aria-controls', g.pre + '-' + k);
+        b.textContent = g.labels[i]; n.className = 'n'; b.appendChild(n); nums.push(n);
+        blocks[i].setAttribute('role', 'tabpanel'); blocks[i].setAttribute('aria-labelledby', b.id);
+        nav.appendChild(b);
+        return b;
+      });
+      blocks[0].parentNode.insertBefore(nav, blocks[0]);
+      const stickyTop = () => {
+        let h = 0;
+        document.querySelectorAll('.site-tabs, .sub-tabs[data-page]').forEach((x) => { if (x.offsetParent && getComputedStyle(x).position === 'sticky') h += x.offsetHeight; });
+        return h;
+      };
+      let cur = -1;
+      function show(i, opt) {
+        opt = opt || {};
+        if (!(i >= 0 && i < KEYS.length)) i = 0;
+        const changed = cur !== i; cur = i;
+        btns.forEach((b, j) => { b.setAttribute('aria-selected', String(j === i)); b.tabIndex = j === i ? 0 : -1; });
+        blocks.forEach((bl, j) => { bl.hidden = j !== i; });
+        try { localStorage.setItem(g.store, KEYS[i]); } catch (e) { /* private mode */ }
+        if (changed && opt.scroll !== false) {   // scrolled down past the tabs: start the table at its top
+          const y = nav.getBoundingClientRect().top + window.scrollY - stickyTop() - 8;
+          if (window.scrollY > y) window.scrollTo({ top: Math.max(0, y) });
+        }
+      }
+      btns.forEach((b, i) => {
+        b.addEventListener('click', () => show(i));
+        b.addEventListener('keydown', (e) => {
+          const n = e.key === 'ArrowRight' ? (i + 1) % btns.length : e.key === 'ArrowLeft' ? (i + btns.length - 1) % btns.length : e.key === 'Home' ? 0 : e.key === 'End' ? btns.length - 1 : -1;
+          if (n < 0) return;
+          e.preventDefault(); btns[n].focus(); show(n);
+        });
+      });
+      // how many rows each table lists now (its own "… shown" count, which follows its filters)
+      const counts = () => KEYS.forEach((k, i) => {
+        const c = document.getElementById(g.pre + '-' + k + '-shown'), m = c && c.textContent.match(/^\s*(\d+)/);
+        nums[i].textContent = m ? m[1] : '';
+      });
+      KEYS.forEach((k) => { const c = document.getElementById(g.pre + '-' + k + '-shown'); if (c && window.MutationObserver) new MutationObserver(counts).observe(c, { childList: true, characterData: true, subtree: true }); });
+      counts();
+      let saved = null;
+      try { saved = localStorage.getItem(g.store); } catch (e) { /* private mode */ }
+      show(Math.max(0, KEYS.indexOf(saved)), { scroll: false });
+    });
+  })();
+  </script>
+<!-- END setup table tabs -->
 <!-- BEGIN live setup matching (scripts/patch_live_setups.py) -->
 
   <style>
