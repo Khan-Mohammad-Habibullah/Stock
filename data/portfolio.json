@@ -1,6 +1,6 @@
 {
- "updated": "2026-11-30 14:50",
- "source": "Nordnet export of 2026-11-30 14:50",
+ "updated": "2026-12-08 19:09",
+ "source": "Nordnet export of 2026-12-08 19:09",
  "positions": [
   {
    "sym": "NYSE:BMNR",
@@ -20,13 +20,6 @@
    "sym": "NYSE:UBER",
    "qty": 34,
    "name": "Uber Technologies",
-   "market": "US",
-   "cur": "USD"
-  },
-  {
-   "sym": "NASDAQ:ZS",
-   "qty": 4,
-   "name": "Zscaler",
    "market": "US",
    "cur": "USD"
   },
@@ -53,7 +46,7 @@
   },
   {
    "sym": "NASDAQ:VICR",
-   "qty": 7,
+   "qty": 13,
    "name": "Vicor",
    "market": "US",
    "cur": "USD"
@@ -74,14 +67,14 @@
   },
   {
    "sym": "NASDAQ:CLBT",
-   "qty": 40,
+   "qty": 47,
    "name": "Cellebrite",
    "market": "US",
    "cur": "USD"
   },
   {
    "sym": "NASDAQ:INTC",
-   "qty": 22,
+   "qty": 31,
    "name": "Intel",
    "market": "US",
    "cur": "USD"
@@ -123,7 +116,7 @@
   },
   {
    "sym": "XETR:ESIT",
-   "qty": 90,
+   "qty": 50,
    "name": "iShares MSCI Europe IT UCITS",
    "market": "Europe ETF",
    "cur": "EUR"
@@ -144,14 +137,14 @@
   },
   {
    "sym": "NASDAQ:TMDX",
-   "qty": 9,
+   "qty": 6,
    "name": "TransMedics Group",
    "market": "US",
    "cur": "USD"
   },
   {
    "sym": "NASDAQ:PRCT",
-   "qty": 30,
+   "qty": 3,
    "name": "Procept BioRobotics",
    "market": "US",
    "cur": "USD"
@@ -165,7 +158,7 @@
   },
   {
    "sym": "NASDAQ:LTRX",
-   "qty": 73,
+   "qty": 139,
    "name": "Lantronix",
    "market": "US",
    "cur": "USD"
@@ -200,14 +193,14 @@
   },
   {
    "sym": "OMXSTO:BIOG_B",
-   "qty": 60,
+   "qty": 89,
    "name": "BioGaia B",
    "market": "Sweden",
    "cur": "SEK"
   },
   {
    "sym": "NYSE:CRM",
-   "qty": 4,
+   "qty": 1,
    "name": "Salesforce",
    "market": "US",
    "cur": "USD"
@@ -228,7 +221,7 @@
   },
   {
    "sym": "NYSE:ALB",
-   "qty": 7,
+   "qty": 11,
    "name": "Albemarle",
    "market": "US",
    "cur": "USD"
@@ -368,7 +361,7 @@
   },
   {
    "sym": "NASDAQ:NVDA",
-   "qty": 16,
+   "qty": 17,
    "name": "NVIDIA",
    "market": "US",
    "cur": "USD"
@@ -508,7 +501,7 @@
   },
   {
    "sym": "NYSE:MOD",
-   "qty": 2,
+   "qty": 1,
    "name": "Modine Manufacturing",
    "market": "US",
    "cur": "USD"
@@ -697,7 +690,7 @@
   },
   {
    "sym": "XETR:LAR0",
-   "qty": 3,
+   "qty": 4,
    "name": "Lam Research",
    "market": "Germany",
    "cur": "EUR"
@@ -748,6 +741,13 @@
    "sym": "XETR:AMD",
    "qty": 3,
    "name": "Advanced Micro Devices",
+   "market": "Germany",
+   "cur": "EUR"
+  },
+  {
+   "sym": "XETR:OHB",
+   "qty": 3,
+   "name": "OHB SE",
    "market": "Germany",
    "cur": "EUR"
   }
@@ -1021,6 +1021,14 @@
    "cur": "USD",
    "gone_by": "2026-11-24",
    "last_qty": 2
+  },
+  {
+   "sym": "NASDAQ:ZS",
+   "name": "Zscaler",
+   "market": "US",
+   "cur": "USD",
+   "gone_by": "2026-12-08",
+   "last_qty": 4
   }
  ],
  "names": {
@@ -1157,28 +1165,34 @@
   "Cameco": "TSX:CCO",
   "Micron Technology": "XETR:MTE",
   "Arista Networks": "XETR:1170",
-  "Advanced Micro Devices": "XETR:AMD"
+  "Advanced Micro Devices": "XETR:AMD",
+  "OHB SE": "XETR:OHB"
  },
  "last_inbox": {
-  "file": "holdings-202611301450.json",
-  "exported": "2026-11-30 14:50",
-  "read": 118,
-  "added": [],
-  "sold": [],
+  "file": "holdings-202612081909.json",
+  "exported": "2026-12-08 19:09",
+  "read": 117,
+  "added": [
+   "OHB SE"
+  ],
+  "sold": [
+   "Zscaler"
+  ],
   "back": [],
-  "changed": 1,
-  "auto_matched": [],
+  "changed": 13,
+  "auto_matched": [
+   "OHB SE -> XETR:OHB"
+  ],
   "unmatched": [
-   "Nordic Semiconductor (several possible matches: OSL:NOD, OMXSTO:NODO)",
-   "Röko B (no listed stock with that name has a matching price)",
-   "Union Pacific (several possible matches: NYSE:UNP, XETR:UNP)",
-   "Borregaard (several possible matches: OSL:BRG, OMXSTO:BRGO)",
-   "Procter & Gamble (several possible matches: XETR:PRG, NYSE:PG)",
-   "Norsk Hydro (several possible matches: OSL:NHY, OMXSTO:NHYO)",
-   "Fortum (several possible matches: XETR:FOT, OMXHEX:FORTUM)",
-   "Emerson Electric (several possible matches: NYSE:EMR, XETR:EMR)",
    "Revenio Group (several possible matches: OMXHEX:REG1V, XETR:R0V)",
-   "Palo Alto Networks (several possible matches: XETR:5AP, NASDAQ:PANW)"
+   "Procter & Gamble (several possible matches: NYSE:PG, XETR:PRG)",
+   "Röko B (no listed stock with that name has a matching price)",
+   "Nordic Semiconductor (several possible matches: OSL:NOD, OMXSTO:NODO)",
+   "Borregaard (several possible matches: OSL:BRG, OMXSTO:BRGO)",
+   "Norsk Hydro (several possible matches: OSL:NHY, OMXSTO:NHYO)",
+   "Union Pacific (several possible matches: NYSE:UNP, XETR:UNP)",
+   "Fortum (several possible matches: OMXHEX:FORTUM, XETR:FOT)",
+   "Emerson Electric (several possible matches: XETR:EMR, NYSE:EMR)"
   ],
   "refused": null
  }
