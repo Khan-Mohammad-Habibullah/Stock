@@ -642,6 +642,10 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     ul.hsx-chk li { display: flex; gap: 8px; align-items: baseline; }
     ul.hsx-chk .mk { width: 1.1em; flex: none; text-align: center; font-weight: 700; }
     ul.hsx-chk .lv { color: var(--color-fg-muted); margin-left: auto; padding-left: 8px; }
+    #hsx-dn .hsx-dn-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+    #hsx-dn .hsx-dn-rates { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+    #hsx-dn .hsx-dn-rates .chip { font-size: var(--cds-font-size-body, 0.95rem); font-weight: 600; padding: 3px 10px; }
+    #hsx-dn .hsx-dn-rates:empty { display: none; }
     #hsx-dn table td.sm { white-space: normal; min-width: 8.5rem; }
     #hsx-dn table td.hsx-mo { white-space: nowrap; min-width: 6.5rem; }
     #hsx-up details summary, #hsx-fall details summary { cursor: pointer; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
@@ -680,7 +684,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     <p class="hs-note" id="hsx-fall-stamp"></p>
   </div>
   <div class="hsx-block" id="hsx-dn">
-    <h3 class="h3">Finished setups in your holdings (deadline passed)</h3>
+    <div class="hsx-dn-head"><h3 class="h3">Finished setups in your holdings (deadline passed)</h3><span class="hsx-dn-rates" id="hsx-dn-rates"></span></div>
     <p class="hs-note" id="hsx-dn-note">Loading&hellip;</p>
     <p class="hs-note" id="hsx-dn-sum"></p>
     <div class="scr-tabs" id="hsx-dn-tabs" role="group" aria-label="Market for the finished setups table"></div>
@@ -1116,6 +1120,14 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       document.querySelectorAll('#hsx-dn-tabs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === st.mkt)));
       $('hsx-dn-note').textContent = 'Rows of the two tables above whose deadline (42 trading days after the setup day) has passed. A row moves here the day after its deadline, unless it still matches on the latest close; then it stays in its table until it no longer does. Each row keeps what its table showed on its last day there (signal strength, setups or rules and their conditions, estimates, target, typical date, levels and the six forecast columns), the table it came from and whether it reached its goal by the deadline, judged on the same daily closes as the tables. Only the price now is live. Click a row for the details.';
       $('hsx-dn-sum').textContent = doneSummary();
+      // beside the headline: the share of finished setups that reached their goal by the deadline (“Goal reached by the deadline?”), rise and fall, for the selected market
+      const rates = $('hsx-dn-rates'); rates.replaceChildren();
+      ['rise', 'fall'].forEach((side) => {
+        const rs = all.filter((r) => r.side === side && r.outcome && inM(r, HX.dn)); if (!rs.length) return;
+        const hit = rs.filter((r) => r.outcome.achieved).length, where = HX.dn.mkt === 'All' ? 'all markets' : HX.dn.mkt + ' only';
+        rates.appendChild(chip((side === 'rise' ? 'Rise goal (+20%) reached: ' : 'Fall goal (−20%) reached: ') + pct(hit / rs.length) + ' · ' + hit + ' of ' + rs.length, side === 'rise' ? 'b2' : 'e2',
+          'Of the finished setups from the ' + (side === 'rise' ? 'rise table, the share with a close at least 20% above' : 'fall table, the share with a close at least 20% below') + ' the setup-day close by the deadline (42 trading days after the setup day); ' + where + '. Each row shows it in “Goal reached by the deadline?”.'));
+      });
       const n = drawDone();
       $('hsx-dn-wrap').hidden = !n; $('hsx-dn-empty').hidden = !!n;
       $('hsx-dn-shown').textContent = n + (n === 1 ? ' setup shown' : ' setups shown');
@@ -1338,6 +1350,10 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     ul.hsm-chk li { display: flex; gap: 8px; align-items: baseline; }
     ul.hsm-chk .mk { width: 1.1em; flex: none; text-align: center; font-weight: 700; }
     ul.hsm-chk .lv { color: var(--color-fg-muted); margin-left: auto; padding-left: 8px; }
+    #hsm-dn .hsm-dn-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+    #hsm-dn .hsm-dn-rates { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+    #hsm-dn .hsm-dn-rates .chip { font-size: var(--cds-font-size-body, 0.95rem); font-weight: 600; padding: 3px 10px; }
+    #hsm-dn .hsm-dn-rates:empty { display: none; }
     #hsm-dn table td.sm { white-space: normal; min-width: 8.5rem; }
     #hsm-dn table td.hsm-mo { white-space: nowrap; min-width: 6.5rem; }
     #hsm-up details summary, #hsm-fall details summary { cursor: pointer; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
@@ -1377,7 +1393,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     <p class="hs-note" id="hsm-fall-stamp"></p>
   </div>
   <div class="hsm-block" id="hsm-dn">
-    <h3 class="h3">Finished one-month setups in your holdings (deadline passed)</h3>
+    <div class="hsm-dn-head"><h3 class="h3">Finished one-month setups in your holdings (deadline passed)</h3><span class="hsm-dn-rates" id="hsm-dn-rates"></span></div>
     <p class="hs-note" id="hsm-dn-note">Loading&hellip;</p>
     <p class="hs-note" id="hsm-dn-sum"></p>
     <div class="scr-tabs" id="hsm-dn-tabs" role="group" aria-label="Market for the finished setups table"></div>
@@ -1813,6 +1829,14 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       document.querySelectorAll('#hsm-dn-tabs button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === st.mkt)));
       $('hsm-dn-note').textContent = 'Rows of the two tables above whose deadline (21 trading days after the setup day) has passed. A row moves here the day after its deadline, unless it still matches on the latest close; then it stays in its table until it no longer does. Each row keeps what its table showed on its last day there (signal strength, setups or rules and their conditions, estimates, target, typical date, levels and the six forecast columns), the table it came from and whether it reached its goal by the deadline, judged on the same daily closes as the tables. Only the price now is live. Click a row for the details.';
       $('hsm-dn-sum').textContent = doneSummary();
+      // beside the headline: the share of finished setups that reached their goal by the deadline (“Goal reached by the deadline?”), rise and fall, for the selected market
+      const rates = $('hsm-dn-rates'); rates.replaceChildren();
+      ['rise', 'fall'].forEach((side) => {
+        const rs = all.filter((r) => r.side === side && r.outcome && inM(r, HX.dn)); if (!rs.length) return;
+        const hit = rs.filter((r) => r.outcome.achieved).length, where = HX.dn.mkt === 'All' ? 'all markets' : HX.dn.mkt + ' only';
+        rates.appendChild(chip((side === 'rise' ? 'Rise goal (+10%) reached: ' : 'Fall goal (−10%) reached: ') + pct(hit / rs.length) + ' · ' + hit + ' of ' + rs.length, side === 'rise' ? 'b2' : 'e2',
+          'Of the finished setups from the ' + (side === 'rise' ? 'rise table, the share with a close at least 10% above' : 'fall table, the share with a close at least 10% below') + ' the setup-day close by the deadline (21 trading days after the setup day); ' + where + '. Each row shows it in “Goal reached by the deadline?”.'));
+      });
       const n = drawDone();
       $('hsm-dn-wrap').hidden = !n; $('hsm-dn-empty').hidden = !!n;
       $('hsm-dn-shown').textContent = n + (n === 1 ? ' setup shown' : ' setups shown');
