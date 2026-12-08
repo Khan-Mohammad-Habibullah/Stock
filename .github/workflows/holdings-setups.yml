@@ -80,8 +80,9 @@ jobs:
           fi
           [ -f data/holdings_study.json ] || study=yes
           if [ "${{ github.event_name }}" = "push" ]; then force=yes; fi
-          # a model file written before the daily re-check of listed rows existed: rerun the study once so the re-check is fitted and tested
-          python3 -c "import json,sys; m=json.load(open('data/edge_model.json')); sys.exit(0 if all('live' in (m.get('setup_' + s) or {}) for s in ('rise', 'fall')) else 1)" 2>/dev/null || study=yes
+          # a model file written before the daily re-check of listed rows (or before the tag bands and the 25% check of 8 Dec 2026) existed:
+          # rerun the study once so they are fitted and tested
+          python3 -c "import json,sys; m=json.load(open('data/edge_model.json')); sys.exit(0 if all(k in (m.get('setup_' + s) or {}) for s in ('rise', 'fall') for k in ('live', 'bands')) and 'stretch' in m.get('setup_rise', {}) else 1)" 2>/dev/null || study=yes
           if [ "$study" = yes ] || [ ! -f data/holdings_study_m1.json ] || [ ! -f data/edge_model_m1.json ]; then study_m1=yes; fi
           goals="${{ inputs.goals }}"; [ -n "$goals" ] || goals="m2 m1"
           case " $goals " in *" m2 "*) ;; *) study=no ;; esac

@@ -111,6 +111,29 @@ def study(D, cut):
 
 TIERS = (("very_strong", 0.90), ("strong", 0.75))   # top 10% and top 25% of past setup days (first day of each run) by the model's chance
 LAM_SETUP = 50.0
+# Rise tags in the holdings tables only when the setup-day close is less than 25% above its 50-day average (vs50 < STRETCH): stretched
+# stocks fall 20% more often. Used only if, on the walk-forward check, Very strong keeps its rate of reaching +20% within STRETCH_KEEP and
+# the share that fell 20% instead goes down (res["stretch"]["use"]). The tiers, cut-offs and models themselves are not changed by it.
+STRETCH, STRETCH_KEEP = 0.25, 0.01
+
+
+def _rate(G, col):
+    return float(G[col].mean()) if len(G) else None
+
+
+def _bands(O, vs, st):
+    """Setup-day bands as the tables show them: Very strong, Strong (top 25% but not top 10%), no tag; how often each reached the table's
+    goal (hit) and the opposite 20% move (other) on the check quarters."""
+    out = {}
+    for name, m in (("very_strong", vs), ("strong", st & ~vs), ("none", ~st)):
+        G = O[m.values] if len(O) else O
+        out[name] = dict(n=int(len(G)), hit=_rate(G, "y"), other=_rate(G, "yo"))
+    return out
+
+
+def _not_stretched(D):
+    """True where the setup-day close is less than STRETCH above the 50-day average (no average yet counts as not stretched)."""
+    return ~(D["vs50"] >= STRETCH) if "vs50" in D else pd.Series(True, index=D.index)
 
 
 def _fit(rows, y):
@@ -157,7 +180,8 @@ def study_setups(S, cut, out, paths=None):
             p = _pred(te, w, mu, sd)
             t10, t25 = np.quantile(ptr, 0.90), np.quantile(ptr, 0.75)
             oos.append(pd.DataFrame({"q": str(q), "p": p, "y": te[y].values, "yo": te[yo].values, "very_strong": p >= t10, "strong": p >= t25,
-                                     "thr_very_strong": t10, "thr_strong": t25, "sym": te.sym.values, "date": te.date.values, "rv20": te.rv20.values}))
+                                     "thr_very_strong": t10, "thr_strong": t25, "sym": te.sym.values, "date": te.date.values, "rv20": te.rv20.values,
+                                     "vs50": te.vs50.values if "vs50" in te else np.nan}))
         OA = pd.concat(oos, ignore_index=True) if oos else pd.DataFrame(columns=["q", "p", "y", "yo", "very_strong", "strong", "date"])
         O = OA[pd.to_datetime(OA.date) >= cut] if len(OA) else OA
         res = dict(check=dict(all=dict(n=int(len(O)), hit=float(O.y.mean()) if len(O) else None, other=float(O.yo.mean()) if len(O) else None)),
@@ -174,6 +198,28 @@ def study_setups(S, cut, out, paths=None):
                      by_quarter={str(k): dict(hit=float(v["mean"]), n=int(v["size"])) for k, v in byq_all.iterrows()})
             res["tiers"][name] = dict(quantile=qt, check=c, passed=bool(c["n"] >= SL.MIN_CASES and c["hit"] is not None and res["check"]["all"]["hit"]
                                                                          and c["hit"] >= PASS_RATIO * res["check"]["all"]["hit"]))
+        # the holdings tables' policy: the setup-day bands (Very strong / Strong / no tag) with the opposite move, and for the rise table the
+        # check "less than 25% above the 50-day average" judged on the same quarters (used only if it keeps Very strong's rate and cuts its falls)
+        ok_all = pd.Series(True, index=O.index)
+        if side == "rise" and len(O):
+            okv = _not_stretched(O)
+            before = {nm: O[O[nm]] for nm, _ in TIERS}
+            after = {nm: O[O[nm] & okv] for nm, _ in TIERS}
+            st_ = lambda G: dict(n=int(len(G)), hit=_rate(G, "y"), other=_rate(G, "yo"))
+            vb, va = st_(before["very_strong"]), st_(after["very_strong"])
+            use = bool(va["n"] >= SL.MIN_CASES and vb["hit"] is not None and va["hit"] is not None and va["hit"] >= vb["hit"] - STRETCH_KEEP
+                       and va["other"] < vb["other"])
+            rm = O[(O.very_strong | O.strong) & ~okv]
+            res["stretch"] = dict(limit=STRETCH, feature="vs50", keep=STRETCH_KEEP, use=use,
+                                  rule="a rise tag only if the setup-day close is less than %d%% above its 50-day average" % round(STRETCH * 100),
+                                  before={nm: st_(G) for nm, G in before.items()}, after={nm: st_(G) for nm, G in after.items()},
+                                  removed=st_(rm), bands_before=_bands(O, O.very_strong, O.strong), bands_after=_bands(O, O.very_strong & okv, O.strong & okv))
+            if use:
+                ok_all = okv
+        res["bands"] = _bands(O, O.very_strong & ok_all, O.strong & ok_all) if len(O) else None
+        res["bands_period"] = [str(pd.to_datetime(O.date).min().date()), str(pd.to_datetime(O.date).max().date())] if len(O) else None
+        if len(OA):
+            OA = OA.assign(ok=_not_stretched(OA).values if (res.get("stretch") or {}).get("use") else True)
         # calibration of the out-of-sample chances: logit(actual) = a + b * logit(chance)
         if len(O) >= 200:
             lp = np.log(np.clip(O.p.values, 1e-4, 1 - 1e-4) / (1 - np.clip(O.p.values, 1e-4, 1 - 1e-4)))
@@ -254,7 +300,7 @@ def live_rows(OA, paths, side):
             ck = np.concatenate([[c0], w])[ks]
             parts.append(pd.DataFrame({"sym": sym, "d0": r.date, "q": r.q, "k": ks, "c0": c0, "ck": ck, "rv": r.rv20, "lp0": float(_logit(r.p)),
                                        "very_strong": bool(r.very_strong), "strong": bool(r.strong), "thr_very_strong": r.thr_very_strong,
-                                       "thr_strong": r.thr_strong, "y": float(hd <= H)}))
+                                       "thr_strong": r.thr_strong, "y": float(hd <= H), "ok": bool(getattr(r, "ok", True))}))
     return pd.concat(parts, ignore_index=True) if parts else None
 
 
@@ -289,9 +335,14 @@ def study_live(OA, paths, side, cut, res):
                            by_quarter={str(k_): dict(hit=float(v["mean"]), n=int(v["size"]), fixed=float(byf.get(k_, np.nan))) for k_, v in byq.iterrows()})
         if (res["tiers"].get(name) or {}).get("passed"):
             ok = ok and kept.groupby(["sym", "d0"]).ngroups >= SL.MIN_CASES and len(kept) and len(fixed) and kept.y.mean() > fixed.y.mean()
+    # the tag the holdings tables show each listed day (Very strong, else Strong, else none; rise tags only where the setup day passed the
+    # 25% check when it is in use), and how often the target was reached after that day by the deadline
+    vs_ = T.very_strong & T.ok & (T.pl >= T.thr_very_strong)
+    st_ = ~vs_ & T.strong & T.ok & (T.pl >= T.thr_strong)
+    shown = {nm: grp(T[m.values]) for nm, m in (("very_strong", vs_), ("strong", st_), ("none", ~vs_ & ~st_))}
     wa = SM.fit_logit(X, R.y.values, lam=LIVE_LAM)          # used from now on: every listed row with a known outcome
     return dict(passed=bool(ok), coef=[float(x) for x in w], coef_now=[float(x) for x in wa], inputs=["const", "logit chance on the setup day", "z: move still needed / (volatility x sqrt(days left / 252))", "log change since the setup day", "share of the 42 days gone"],
-                n_build=int(trm.sum()), n_check=int(tem.sum()), n_fit=int(len(R)), base_check=float(T.y.mean()), tiers=tiers,
+                n_build=int(trm.sum()), n_check=int(tem.sum()), n_fit=int(len(R)), base_check=float(T.y.mean()), tiers=tiers, shown=shown,
                 calibration=SM.groups(T.pl.values, T.y.values), build_from=str(d0[trm].min().date()), check_from=str(cut.date()))
 
 

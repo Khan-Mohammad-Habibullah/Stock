@@ -320,16 +320,30 @@ def main():
                                 avg_p=(float(np.mean([e["p"] for e in done])) if done else None), base=base, suspended=suspended[side_],
                                 by_tag={t: dict(judged=len([e for e in done if e["tag"] == t]), hits=sum(e["status"] == "hit" for e in done if e["tag"] == t)) for t in ("very_strong", "strong")})
 
-    def edge_at(df_, i, side, now=False):
+    # the holdings tables' rule for rise tags (edge_model.STRETCH): a tag only if the setup-day close is less than 25% above its 50-day
+    # average, in use when the monthly study found that it keeps Very strong's rate and cuts the 20% falls that follow (stretch.use).
+    # Table C on the Strategy tab keeps the plain tags (policy=False).
+    stretch_on = bool((((EDGE or {}).get("setup_rise") or {}).get("stretch") or {}).get("use"))
+
+    def stretched_at(df_, i, side, policy):
+        if not (policy and stretch_on and side == "rise" and "vs50" in df_):
+            return None
+        v = df_.vs50.iloc[i]
+        return round(float(v), 3) if pd.notna(v) and v >= EM.STRETCH else None
+
+    def edge_at(df_, i, side, now=False, policy=True):
         """The table's goal only (a 20% rise for the rise table, a 20% fall for the fall table): on the setup day the chance from the
-        setup-day model and its tag (Very strong / Strong, only where that tier held up on the check years); for the latest close (now=True)
-        the chance from the all-days model."""
+        setup-day model and its tag (Very strong / Strong, only where that tier held up on the check years; for the holdings' rise table
+        only if the close was less than 25% above its 50-day average); for the latest close (now=True) the chance from the all-days model."""
         if not EDGE:
             return None
         if not now and EDGE.get("setup_" + side):
             p, tag = EM.score_setup(EDGE, df_.iloc[[i]], side)
             if suspended.get(side):
                 tag = None
+            st_ = stretched_at(df_, i, side, policy)
+            if st_ is not None:
+                return dict(p=round(p, 3), tag=None, strong=False, stretched=st_, tag_model=tag)
             return dict(p=round(p, 3), tag=tag, strong=bool(tag))
         pr, pf = EM.score(EDGE, df_.iloc[[i]])
         return dict(p=round(float(pr[0] if side == "rise" else pf[0]), 3))
@@ -352,9 +366,10 @@ def main():
                                since=min([e["date"] for e in es] or [None]) if es else None,
                                by_tag={t: dict(judged=len([e for e in done if e["tag"] == t]), hits=sum(e["status"] == "hit" for e in done if e["tag"] == t)) for t in ("very_strong", "strong")})
 
-    def edge_live(df_, sd, side, done_):
+    def edge_live(df_, sd, side, done_, policy=True):
         """The chance now of the row's target by its deadline and the tag that still holds; None when the re-check is not in use.
-        why: 'reached' (target already met), 'deadline' (past it), 'below' (the setup-day tag no longer holds: the chance now is under its cut-off)."""
+        why: 'reached' (target already met), 'deadline' (past it), 'below' (the setup-day tag no longer holds: the chance now is under its cut-off),
+        'stretched' (holdings' rise table: the setup-day close was 25% or more above its 50-day average, so no tag)."""
         m_ = (EDGE or {}).get("setup_" + side) or {}
         if not (m_.get("live") or {}).get("passed"):
             return None
@@ -370,7 +385,40 @@ def main():
         if live_susp.get(side):
             tag_ = None
         t0 = EM.score_setup(EDGE, df_.iloc[[sd]], side)[1]
+        if stretched_at(df_, sd, side, policy) is not None:
+            return dict(p=round(p_, 3), tag=None, why="stretched", k=int(k_), tag_model=tag_)
         return dict(p=round(p_, 3), tag=tag_, why=("below" if t0 and not tag_ else None), k=int(k_))
+
+    def recheck_record(snap):
+        """A finished row's daily re-check, replayed on every listed day (day 0 = the setup day, up to the day before the target was reached,
+        or to the deadline) with the current models and the holdings tables' rules, as edge_model.live_rows does on the study's rows: per tag
+        shown (Very strong, Strong, none), the days and how many of them were followed by the target by the deadline (each tagged row and day,
+        judged at its deadline). None when the re-check is not in use or the row's daily bars are not at hand."""
+        side_ = snap["side"]
+        m_ = (EDGE or {}).get("setup_" + side_) or {}
+        df_ = frames.get(snap["sym"])
+        if not (m_.get("live") or {}).get("passed") or df_ is None or "rv20" not in df_:
+            return None
+        at_ = np.where(df_.date.values == np.datetime64(pd.Timestamp(snap["setup_day"])))[0]
+        if not len(at_):
+            return None
+        sd, H = int(at_[0]), SL.HORIZON
+        w = df_.c.values[sd + 1:sd + 1 + H].astype(float)
+        c0, rv = float(df_.c.iloc[sd]), float(df_.rv20.iloc[sd])
+        if len(w) < H or not (rv > 0):
+            return None
+        tgt = c0 * EM.GOAL[side_]
+        reach = (w >= tgt) if side_ == "rise" else (w <= tgt)
+        hd = int(np.argmax(reach)) + 1 if reach.any() else H + 1
+        pr = EM.setup_raw(EDGE, df_.iloc[[sd]], side_)
+        st_ = stretched_at(df_, sd, side_, True) is not None
+        rec, y = {t: [0, 0] for t in ("very_strong", "strong", "none")}, int(hd <= H)
+        for k in range(0, min(hd, H)):
+            t_ = EM.score_live(EDGE, side_, pr, c0, c0 if k == 0 else float(w[k - 1]), rv, k)[1]
+            key = "none" if (st_ or not t_) else t_
+            rec[key][0] += 1
+            rec[key][1] += y
+        return dict(rec, model=EDGE.get("built"), replayed=True)
 
     last_bar = {}
     for mk in need:
@@ -585,9 +633,9 @@ def main():
                     dfe["market"] = mk
                     dfe = EM.add_market(dfe, M_edge)
                 sd_c = int(np.where(dfe.date.values == np.datetime64(pd.Timestamp(eb)))[0][0])
-                e0 = edge_at(dfe, sd_c, "rise")
+                e0 = edge_at(dfe, sd_c, "rise", policy=False)
                 tgt_c = float(dfe.c.iloc[sd_c]) * (1 + SL.RISE)
-                ce = dict(e0 or {}, setup_day=eb, live=edge_live(dfe, sd_c, "rise", bool(len(after) and after.c.max() >= tgt_c)))
+                ce = dict(e0 or {}, setup_day=eb, live=edge_live(dfe, sd_c, "rise", bool(len(after) and after.c.max() >= tgt_c), policy=False))
             cfc[s] = dict(last_close=fmt(one.c.iloc[0]), last_date=ld.isoformat(), fc=f, now=now_s, edge=ce)
             if mk not in recent:
                 recent[mk] = [d.strftime("%Y-%m-%d") for d in df.date.iloc[-80:]]
@@ -606,8 +654,11 @@ def main():
         """The tag shown now: the re-checked one when the re-check is in use, otherwise the setup-day tag."""
         return (r["edge_live"] or {}).get("tag") if r.get("edge_live") is not None else (r.get("edge") or {}).get("tag")
 
-    def link_groups(rows):
-        tagged = [r for r in rows if cur_tag(r) and r["sym"] in frames]
+    def link_groups(rows, tags=("very_strong", "strong")):
+        tagged = [r for r in rows if cur_tag(r) in tags and r["sym"] in frames]
+        for r in rows:
+            if r.get("edge") and r not in tagged:
+                r["edge"].pop("linked", None)
         if len(tagged) < 2:
             return
         R = pd.concat({r["sym"]: frames[r["sym"]].set_index("date").c.astype(float).pct_change().tail(60) for r in tagged}, axis=1)
@@ -627,7 +678,7 @@ def main():
         for r in tagged:
             r["edge"]["linked"] = [name_of[x] for x in syms if x != r["sym"] and root(x) == root(r["sym"])]
     link_groups(rows_up)
-    link_groups(rows_fall_all)
+    link_groups(rows_fall_all, tags=("very_strong",))     # fall: only Very strong is a signal ("Strong" shows as Watch)
 
     # ---- finished rows: refresh the last snapshot of every listed row; a row that is no longer listed and whose deadline has passed is
     # judged on the closes up to its deadline and moved to the finished list with everything it showed on its last day in the table
@@ -655,9 +706,16 @@ def main():
             out_ = dict(achieved=snap.get("status") == ("reached" if rise_ else "fell"), from_snapshot=True, complete=False,
                         best=(fmt(snap["max_since"] / snap["setup_close"] - 1) if rise_ and snap.get("max_since") else
                               fmt(snap["min_since"] / snap["setup_close"] - 1) if not rise_ and snap.get("min_since") else None))
-        DS["done"].append(dict(snap, outcome=out_, moved=local.date().isoformat(), end_status=snap.get("status"), held_now=snap["sym"] in pos))
+        rc_ = recheck_record(snap)
+        DS["done"].append(dict(snap, outcome=out_, moved=local.date().isoformat(), end_status=snap.get("status"), held_now=snap["sym"] in pos,
+                               **({"recheck": rc_} if rc_ else {})))
         del DS["pending"][k_]
         moved += 1
+    for e in DS["done"]:     # rows finished before the replay existed (or without bars then): replayed once when their bars are at hand
+        if "recheck" not in e:
+            rc_ = recheck_record(e)
+            if rc_:
+                e["recheck"] = rc_
     DS["done"].sort(key=lambda e: (e["deadline"], e["sym"]), reverse=True)
 
     # ---- the log (one entry per stock, table and setup day) and the live records
