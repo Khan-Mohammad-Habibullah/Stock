@@ -165,13 +165,15 @@ def current_month(R, qty, now_local):
     v0 = float((base[ok] * q).sum())
     if v0 <= 0:
         return None
-    pts = []
+    pts, v_prev = [], v0
     for i, d in enumerate(days):
         if d not in done:
             continue
         row = P.loc[pd.Timestamp(d), ok]
         v = float((row.fillna(base[ok]) * q).sum())
-        pts.append(dict(date=d.isoformat(), day=i + 1, pct=round(v / v0 - 1, 5), sek=round(v - v0)))
+        # chg / chg_sek: that day's own move, against the close of the trading day before it (the first day: the previous month-end)
+        pts.append(dict(date=d.isoformat(), day=i + 1, pct=round(v / v0 - 1, 5), sek=round(v - v0), chg=round(v / v_prev - 1, 5), chg_sek=round(v - v_prev)))
+        v_prev = v
     out = dict(month="%d-%02d" % (y, m), base_date=b_date.date().isoformat(), n_days=len(days), holdings=len(ok), days=pts,
                source="daily closes as on the exchange (split-adjusted, not adjusted for dividends: the closes of TradingView's daily chart), "
                       "from Yahoo Finance, in SEK at each day's exchange rate")
@@ -179,17 +181,21 @@ def current_month(R, qty, now_local):
         out["hi"] = max(pts, key=lambda x: x["pct"])
         out["lo"] = min(pts, key=lambda x: x["pct"])
         out["last"] = pts[-1]
+        # the biggest one-day gain and loss so far (the card's second and third box); none while no day has gained (lost)
+        ups, downs = [x for x in pts if x["chg"] > 0], [x for x in pts if x["chg"] < 0]
+        out["up"] = max(ups, key=lambda x: x["chg"]) if ups else None
+        out["down"] = min(downs, key=lambda x: x["chg"]) if downs else None
     return out
 
 
-def month_paths(P, w):
+def month_paths(P, w, today=None):
     """P: SEK closes (dates x holdings, forward-filled a few days); w: today's value per holding.
     -> list of dict(ym, year, month, dates, path) for every complete past month with enough coverage."""
     total = float(w.sum())
     first = P.apply(lambda c: c.first_valid_index())
     out = []
     months = pd.PeriodIndex(P.index, freq="M").unique().sort_values()
-    today = pd.Timestamp(dt.date.today())
+    today = pd.Timestamp(today or dt.date.today())
     for per in months[1:]:
         if per >= today.to_period("M"):
             break
@@ -348,19 +354,168 @@ def method_check(MP, PR):
     return out
 
 
-def build(S, qty, names, miss, positions):
+# ---- the biggest ONE-DAY gain and loss inside each month (the card's second and third box): which day, and how big that day's own move is
+# (against the close of the trading day before it, not the total since the month started). Each way of picking the day and the size is
+# judged on every month of the last CHECK_YEARS years with only what was known before that month; the most accurate is used.
+DAY_METHODS = ("pattern", "often", "first", "mid", "last", "us_jobs", "opex")
+SIZE_METHODS = ("volatility", "scaled", "same_month", "all_months", "last_month")
+_EMAX = {}
+
+
+def daily_moves(path):
+    """A month's path (change since the previous month-end, day by day) -> each day's own move."""
+    c = np.concatenate([[0.0], np.asarray(path, float)])
+    return (1 + c[1:]) / (1 + c[:-1]) - 1
+
+
+def emax(n):
+    """Expected largest of n independent standard normal draws (fixed seed, so the file does not change from run to run)."""
+    if n not in _EMAX:
+        _EMAX[n] = float(np.random.default_rng(0).standard_normal((20000, n)).max(axis=1).mean())
+    return _EMAX[n]
+
+
+def us_jobs_day(y, m):
+    """The US jobs report (BLS Employment Situation) of month m: the third Friday after the week that includes the 12th of the month before."""
+    py, pm = (y, m - 1) if m > 1 else (y - 1, 12)
+    d = dt.date(py, pm, 12)
+    d = d + dt.timedelta(days=(5 - d.weekday()) % 7 + 20)
+    if not XC.is_open("USA", d):    # a holiday: the Thursday before (4 July), or a week later when that is in the month before (1 January)
+        d = d - dt.timedelta(days=1) if d.day > 1 and XC.is_open("USA", d - dt.timedelta(days=1)) else d + dt.timedelta(days=7)
+    return d
+
+
+def opex_day(y, m):
+    """Monthly options expiry: the third Friday (the 15th to the 21st)."""
+    d = dt.date(y, m, 15)
+    return d + dt.timedelta(days=(4 - d.weekday()) % 7)
+
+
+def day_index(dates, d):
+    """Position of the first trading day on or after d."""
+    for i, x in enumerate(dates):
+        if x >= d:
+            return i
+    return len(dates) - 1
+
+
+def day_ctx(prior, dates, y, m):
+    """What the day methods need for a month with these trading days, from the same month in earlier years (prior)."""
+    n = len(dates)
+    D = np.vstack([resample(daily_moves(q["path"]), n) for q in prior])
+    oh, ol = np.zeros(n), np.zeros(n)
+    for q in prior:
+        mv = daily_moves(q["path"])
+        k = len(mv)
+        for arr, a in ((oh, int(np.argmax(mv))), (ol, int(np.argmin(mv)))):
+            arr[min(n - 1, max(0, int(round((a + 1) / k * n)) - 1))] += 1
+    sm = lambda v: np.convolve(v, [1, 1, 1], mode="same")
+    return dict(n=n, dates=dates, y=y, m=m, med=np.median(D, axis=0), often_hi=sm(oh), often_lo=sm(ol))
+
+
+def pick_day1(method, c, high):
+    if method == "pattern":     # the day with the best (worst) typical move in past years' same month
+        return int(np.argmax(c["med"]) if high else np.argmin(c["med"]))
+    if method == "often":       # the day that most often had the month's biggest gain (loss) in past years' same month
+        return int(np.argmax(c["often_hi"] if high else c["often_lo"]))
+    if method == "us_jobs":
+        return day_index(c["dates"], us_jobs_day(c["y"], c["m"]))
+    if method == "opex":
+        return day_index(c["dates"], opex_day(c["y"], c["m"]))
+    return {"first": 0, "mid": (c["n"] - 1) // 2, "last": c["n"] - 1}[method]
+
+
+def ext(q, high):
+    mv = daily_moves(q["path"])
+    return float(mv.max() if high else mv.min())
+
+
+def pick_size(method, high, prior_same, prior_all, sd, n, msd):
+    sgn = 1 if high else -1
+    if method == "volatility":  # the biggest of n days of a normal random walk with the portfolio's recent volatility
+        return sgn * sd * emax(n) if sd else None
+    if method == "scaled":      # past months' biggest move measured in that time's volatility, times today's volatility
+        v = [ext(q, high) / msd[q["ym"]] * sd for q in prior_all[-36:] if msd.get(q["ym"])]
+        return float(np.median(v)) if v and sd else None
+    if method == "same_month":
+        v = [ext(q, high) for q in prior_same]
+        return float(np.median(v)) if v else None
+    if method == "all_months":
+        v = [ext(q, high) for q in prior_all[-36:]]
+        return float(np.median(v)) if v else None
+    return ext(prior_all[-1], high) if prior_all else None      # last_month
+
+
+def pre_sd(PR, start):
+    past = PR[PR.index < pd.Timestamp(start)].tail(60)
+    return float(past.std()) if len(past) >= 40 else None
+
+
+def day_check(MP, PR):
+    """Each day method and size method for the biggest one-day gain and loss, judged on every month of the last CHECK_YEARS years with
+    only what was known before it."""
+    if not MP:
+        return None
+    last_year = max(p["year"] for p in MP)
+    msd = {p["ym"]: pre_sd(PR, p["dates"][0]) for p in MP}
+    R = {x: dict(off={m: [] for m in DAY_METHODS}, size={m: [] for m in SIZE_METHODS}, chance=[], act=[]) for x in ("up", "down")}
+    months = []
+    for j, p in enumerate(MP):
+        if p["year"] <= last_year - CHECK_YEARS:
+            continue
+        prior = [q for q in MP if q["month"] == p["month"] and q["year"] < p["year"]]
+        if len(prior) < MIN_YEARS:
+            continue
+        dates = [dt.date.fromisoformat(d) for d in p["dates"]]
+        n = len(dates)
+        c = day_ctx(prior, dates, p["year"], p["month"])
+        sd = msd.get(p["ym"])
+        mv = daily_moves(p["path"])
+        months.append(p["ym"])
+        for x, high in (("up", True), ("down", False)):
+            a = int(np.argmax(mv) if high else np.argmin(mv))
+            R[x]["act"].append(float(mv[a]))
+            R[x]["chance"].append(len([i for i in range(n) if abs(i - a) <= 1]) / n)
+            for m in DAY_METHODS:
+                R[x]["off"][m].append(abs(pick_day1(m, c, high) - a))
+            for m in SIZE_METHODS:
+                v = pick_size(m, high, prior, MP[:j], sd, n, msd)
+                R[x]["size"][m].append(abs(v - mv[a]) if v is not None else np.nan)
+    if not months:
+        return None
+    out = dict(months=len(months), first=min(months), last=max(months))
+    for x in ("up", "down"):
+        off = {m: np.array(R[x]["off"][m]) for m in DAY_METHODS}
+        se = {m: float(np.nanmean(R[x]["size"][m])) for m in SIZE_METHODS}
+        out[x] = dict(hit1={m: float((off[m] <= 1).mean()) for m in DAY_METHODS}, exact={m: float((off[m] == 0).mean()) for m in DAY_METHODS},
+                      days_off={m: float(off[m].mean()) for m in DAY_METHODS}, chance1=float(np.mean(R[x]["chance"])),
+                      size_err=se, size_method=min(se, key=se.get), actual_median=float(np.median(R[x]["act"])))
+    # the day methods for the gain and for the loss: the pair that most often came within one trading day of the actual day (summed over
+    # the two), fewer days off on average breaking ties; build() takes the first pair that gives two different days
+    out["pairs"] = [list(pr) for pr in sorted(((a, b) for a in DAY_METHODS for b in DAY_METHODS),
+                                               key=lambda pr: (-(out["up"]["hit1"][pr[0]] + out["down"]["hit1"][pr[1]]),
+                                                               out["up"]["days_off"][pr[0]] + out["down"]["days_off"][pr[1]]))]
+    return out
+
+
+def build(S, qty, names, miss, positions, asof=None):
+    """asof (a date): use only prices up to that close, as if built the morning after it (to remake a forecast made then)."""
     syms = [s for s in S if qty.get(s)]
     P = pd.DataFrame({s: S[s] for s in syms}).sort_index()
+    if asof is not None:
+        P = P[P.index <= pd.Timestamp(asof)]
     P = P.ffill(limit=5)
     last = P.ffill().iloc[-1]
     w = pd.Series({s: qty[s] * float(last[s]) for s in syms})
-    w = w[w > 0]
+    w = w[(w > 0) & w.notna()]
     P = P[w.index]
-    MP = month_paths(P, w)
+    today = (asof + dt.timedelta(days=1)) if asof is not None else dt.date.today()
+    MP = month_paths(P, w, today)
     PR = port_returns(P, w)
     MC = method_check(MP, PR)
+    DC = day_check(MP, PR)
+    msd = {p["ym"]: pre_sd(PR, p["dates"][0]) for p in MP}
     sd_now = float(PR.tail(60).std()) if len(PR) >= 40 else None
-    today = dt.date.today()
     y, m = today.year, today.month
     nxt = {}
     for i in range(0, 13):          # the current month too (its path is cut to the days still to come on the page)
@@ -392,11 +547,21 @@ def build(S, qty, names, miss, positions):
                 v = pick_amt(am, med, int(np.argmax(med) if high else np.argmin(med)), past, MP, sd_now, len(days), high)
                 best[x] = dict(i=i, date=days[i].isoformat(), day=i + 1, pct=(round(float(v), 5) if v is not None else None), date_method=dm, amt_method=am)
             nxt[key]["best"] = best
+        if DC:   # the biggest one-day gain and loss: the day (two different days) and that day's own move
+            c = day_ctx(past, days, yy, mm)
+            pr = next((pr for pr in DC["pairs"] if pick_day1(pr[0], c, True) != pick_day1(pr[1], c, False)), DC["pairs"][0])
+            for x, high, dm in (("up", True, pr[0]), ("down", False, pr[1])):
+                i = pick_day1(dm, c, high)
+                sm_ = DC[x]["size_method"]
+                v = pick_size(sm_, high, past, MP, sd_now, len(days), msd)
+                nxt[key].setdefault("best", {})[x] = dict(i=i, date=days[i].isoformat(), day=i + 1, n_days=len(days), pct=(round(float(v), 5) if v is not None else None),
+                                                          date_method=dm, size_method=sm_)
     total = float(w.sum())
     return dict(built=dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes"), data_to=P.index.max().date().isoformat(),
                 holdings=len(positions), used=int(len(w)), value_sek=round(total),
                 missing=[dict(sym=s, name=names.get(s, s), why=miss[s]) for s in sorted(miss)],
-                past_months=len(MP), first_month=(MP[0]["ym"] if MP else None), months=nxt, check=check(MP), methods=MC, daily_vol=sd_now,
+                past_months=len(MP), first_month=(MP[0]["ym"] if MP else None), months=nxt, check=check(MP), methods=MC, day_methods=DC, daily_vol=sd_now,
+                asof=(asof.isoformat() if asof is not None else None),
                 rules=dict(min_cover=MIN_COVER, min_years=MIN_YEARS, check_years=CHECK_YEARS, calendars=list(CALS), years=YEARS))
 
 
@@ -404,7 +569,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=OUT)
     ap.add_argument("--test", help="pickle with columns sym, date, c (local test without the network)")
+    ap.add_argument("--asof", help="use only prices up to this close (YYYY-MM-DD), as if built the morning after; no month so far")
     a = ap.parse_args()
+    asof = dt.date.fromisoformat(a.asof) if a.asof else None
     PF = json.load(open(PORT))
     positions = PF["positions"]
     names = {p["sym"]: p["name"] for p in positions}
@@ -417,8 +584,8 @@ def main():
     qty = {p["sym"]: float(p.get("qty") or 0) for p in positions}
     if not a.test and len(S) < 0.5 * len(positions):
         raise SystemExit("prices for only %d of %d holdings; keeping the last good file" % (len(S), len(positions)))
-    out = build(S, qty, names, miss, positions)
-    if not a.test:   # the month so far (the signal card's second value), from the closes of TradingView's daily chart
+    out = build(S, qty, names, miss, positions, asof)
+    if not a.test and asof is None:   # the month so far (the signal card's second value), from the closes of TradingView's daily chart
         try:
             cm = current_month(load_raw(positions), qty, dt.datetime.now(dt.timezone.utc).astimezone(STO))
         except Exception as e:
@@ -438,6 +605,19 @@ def main():
             print(k, "not enough years", v["years"])
     print("check:", json.dumps(ck))
     print("methods:", json.dumps(out["methods"]))
+    dc = out.get("day_methods")
+    if dc:
+        for x in ("up", "down"):
+            r = dc[x]
+            print("one-day %s: months %d, within 1 day %s (chance %.2f), size error %s -> %s, actual median %+.2f%%" % (
+                x, dc["months"], {k: round(v, 2) for k, v in r["hit1"].items()}, r["chance1"], {k: round(v * 100, 2) for k, v in r["size_err"].items()},
+                r["size_method"], r["actual_median"] * 100))
+        print("pair order:", dc["pairs"][:5])
+    for k, v in out["months"].items():
+        b = v.get("best") or {}
+        if b.get("up"):
+            print(k, "biggest gain %s %+.2f%% (%s/%s)" % (b["up"]["date"], b["up"]["pct"] * 100, b["up"]["date_method"], b["up"]["size_method"]),
+                  "biggest loss %s %+.2f%% (%s/%s)" % (b["down"]["date"], b["down"]["pct"] * 100, b["down"]["date_method"], b["down"]["size_method"]))
 
 
 if __name__ == "__main__":

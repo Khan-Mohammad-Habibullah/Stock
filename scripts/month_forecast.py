@@ -9,7 +9,12 @@ For the current month and the next eleven:
     holdings the model does not cover (funds, short histories) get the no-signal forecast (their own volatility and the average drift);
     a smooth curve through the six horizons gives each month's share (beyond six months the curve is extended);
   * the highest and lowest point within the month (date, percent since the previous month-end, SEK), by the methods that were most accurate on
-    past months (scripts/holdings_month_path.py, "methods").
+    past months (scripts/holdings_month_path.py, "methods");
+  * the biggest one-day gain and the biggest one-day loss within the month ("up", "down": the day, that day's own move against the close
+    before it, and that move in SEK on the value at the previous month-end), by the methods that were most accurate on past months
+    (scripts/holdings_month_path.py, "day_methods").
+A forecast made before the one-day moves existed gets them added once, from prices up to its own base close only (what it would have said
+then); nothing else in it changes.
 Inputs are the files the daily jobs write: data/holdings_setups.json (per-holding forecasts, made from the latest close), data/holdings_study.json
 (the model and its check), data/holdings_month_path.json and data/portfolio.json (quantities). Prices for holdings the model does not cover and
 the exchange rates come from Yahoo.
@@ -81,6 +86,47 @@ def no_signal(sigma, model):
     return out
 
 
+def one_day(best, start):
+    """The month's biggest one-day gain and loss from the month paths' best methods, with the SEK move on the value at the month's start."""
+    out = {}
+    for x in ("up", "down"):
+        b = (best or {}).get(x)
+        if b and b.get("pct") is not None:
+            out[x] = dict(date=b["date"], day=b["day"], n_days=b.get("n_days"), pct=b["pct"], sek=round(b["pct"] * start),
+                          date_method=b["date_method"], size_method=b["size_method"])
+    return out
+
+
+def fill_one_day(F, path, now):
+    """Add the one-day moves to this month's forecast (made before they existed), from prices up to its base close only."""
+    PF = json.load(open(PORT))
+    # the holdings the forecast was made for (stored with it), not today's
+    positions = F.get("positions") or [p for p in PF["positions"] if float(p.get("qty") or 0) > 0]
+    names = {p["sym"]: p["name"] for p in positions}
+    qty = {p["sym"]: float(p["qty"]) for p in positions}
+    S, miss = MPATH.load_live(positions)
+    if len(S) < 0.5 * len(positions):
+        print("prices for only %d of %d holdings; the one-day moves wait for the next run" % (len(S), len(positions))); return
+    base = dt.date.fromisoformat(F["base_date"])
+    B = MPATH.build(S, qty, names, miss, positions, asof=base)
+    if B["data_to"] > F["base_date"]:
+        raise SystemExit("the prices used run to %s, after the forecast's base close %s" % (B["data_to"], F["base_date"]))
+    n = 0
+    for k, mrec in F["months"].items():
+        pm_ = B["months"].get(k) or {}
+        if pm_.get("enough"):
+            add = one_day(pm_.get("best"), mrec["start_value"])
+            if add:
+                mrec.update(add); n += 1
+    F["day_methods"] = B.get("day_methods")
+    F["days_added"] = dict(made=now.isoformat(timespec="minutes"), data_to=B["data_to"], holdings=B["used"], same_holdings=bool(F.get("positions")))
+    json.dump(F, open(path, "w"), separators=(",", ":"))
+    print("one-day moves added to the %s forecast for %d months, from prices to %s (%d holdings)" % (F["month"], n, B["data_to"], B["used"]))
+    for k, v in F["months"].items():
+        if v.get("up"):
+            print(k, "biggest gain %s %+.2f%% %+d SEK" % (v["up"]["date"], v["up"]["pct"] * 100, v["up"]["sek"]), "biggest loss %s %+.2f%% %+d SEK" % (v["down"]["date"], v["down"]["pct"] * 100, v["down"]["sek"]))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--force", action="store_true")
@@ -93,6 +139,8 @@ def main():
     forced = a.force or (os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch" and os.environ.get("FORCE") == "true")
     prev = json.load(open(a.out)) if os.path.exists(a.out) else None
     if prev and prev.get("month") == cur and not forced:
+        if not prev.get("days_added") and any("up" not in v for v in prev.get("months", {}).values()):
+            fill_one_day(prev, a.out, now); return
         print("the forecast for %s was made on %s; it stays until the next month" % (cur, prev.get("made_local", "?")[:10])); return
 
     HSd, ST, MP = json.load(open(HS)), json.load(open(HSTUDY)), json.load(open(HPATH))
@@ -171,6 +219,8 @@ def main():
                 mrec[x] = dict(date=b["date"], day=b["day"], n_days=pm_["n_days"], pct=b["pct"], sek=(round(b["pct"] * start) if b["pct"] is not None else None),
                                date_method=b["date_method"], amt_method=b["amt_method"])
             mrec["path_years"] = [pm_["from_"], pm_["to"], pm_["years"]]
+        if pm_.get("enough"):
+            mrec.update(one_day(pm_.get("best"), start))
         months[key] = mrec
     h21 = model["h"]["21"]
     acc = dict(kind=h21.get("kind"), gain=h21.get("gain_chosen", 0.0), side_right=h21.get("side_right_chosen"), n_check=h21.get("n_check"), cover=h21.get("cover_chosen"),
@@ -185,8 +235,9 @@ def main():
             tv_src[t or "n/a"] = tv_src.get(t or "n/a", 0) + 1
     out = dict(month=cur, made=now.isoformat(timespec="minutes"), made_local=local.isoformat(timespec="minutes"), base_date=base_dates[-1],
                value_sek=round(total), holdings=len(rows), model_covered=sum(r["src"] == "model" for r in rows), no_signal=[r["name"] for r in rows if r["src"] != "model"],
-               missing=missing, fx=fx, fx_date=fx_date, months=months, accuracy=acc, path_methods=MP.get("methods"), tv_source=tv_src,
-               model_built=ST.get("built"), path_built=MP.get("built"))
+               missing=missing, fx=fx, fx_date=fx_date, months=months, accuracy=acc, path_methods=MP.get("methods"), day_methods=MP.get("day_methods"), tv_source=tv_src,
+               model_built=ST.get("built"), path_built=MP.get("built"),
+               positions=[dict({k: p[k] for k in ("sym", "name", "cur", "market", "country") if p.get(k) is not None}, qty=float(p["qty"])) for p in pos.values()])
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     json.dump(out, open(a.out, "w"), separators=(",", ":"))
     print("forecast for %s made from the close of %s: value %.0f SEK, %d holdings (%d by the model)" % (cur, base_dates[-1], total, len(rows), out["model_covered"]))

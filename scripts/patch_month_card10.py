@@ -94,6 +94,8 @@ CSS_NEW = CSS_OLD + """  .mix-fc .fc-two { gap: 6px; align-content: start; }
 
 def main():
     s = open(PATH, encoding="utf-8").read()
+    if "const DAY_TXT = {" in s:    # scripts/patch_month_card11.py has replaced the highest and lowest point with one-day moves
+        print("month card: predicted and actual so far (already superseded by patch_month_card11)"); return
     for old, new in EDITS:
         if new in s:
             continue
