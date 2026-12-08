@@ -490,6 +490,12 @@ def day_check(MP, PR):
         out[x] = dict(hit1={m: float((off[m] <= 1).mean()) for m in DAY_METHODS}, exact={m: float((off[m] == 0).mean()) for m in DAY_METHODS},
                       days_off={m: float(off[m].mean()) for m in DAY_METHODS}, chance1=float(np.mean(R[x]["chance"])),
                       size_err=se, size_method=min(se, key=se.get), actual_median=float(np.median(R[x]["act"])))
+    # the size: ONE method for both the gain and the loss (the smallest error on the two together), so the two sizes are on the same footing
+    joint = {m: out["up"]["size_err"][m] + out["down"]["size_err"][m] for m in SIZE_METHODS}
+    out["size_method"] = min(joint, key=joint.get)
+    for x in ("up", "down"):
+        out[x]["size_best_alone"] = out[x]["size_method"]
+        out[x]["size_method"] = out["size_method"]
     # the day methods for the gain and for the loss: the pair that most often came within one trading day of the actual day (summed over
     # the two), fewer days off on average breaking ties; build() takes the first pair that gives two different days
     out["pairs"] = [list(pr) for pr in sorted(((a, b) for a in DAY_METHODS for b in DAY_METHODS),
