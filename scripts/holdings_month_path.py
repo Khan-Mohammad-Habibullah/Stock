@@ -40,7 +40,8 @@ MIN_YEARS = 5        # a calendar-month pattern needs at least five past years
 CHECK_YEARS = 5      # the check covers the months of the last five years
 CALS = ("USA", "Sweden")   # the coming month's trading days: days when the US or the Swedish market is open (most of the value trades there)
 STO = zoneinfo.ZoneInfo("Europe/Stockholm")
-USED = {"yt": {}, "fx": {}}  # filled by load_live: the Yahoo ticker that worked for each holding, and the exchange-rate series
+USED = {"yt": {}, "fx": {}, "loc": {}, "raw_loc": {}}  # filled by load_live / load_raw: the Yahoo ticker that worked for each holding, the
+# exchange-rate series, and each holding's closes in its own currency (adjusted, and as on TradingView's daily chart)
 
 
 def to_series(B, tz):
@@ -95,6 +96,7 @@ def load_live(positions):
                 last = "%s is quoted in %s, the holding in %s" % (yt, ycur, cur)
                 continue
             USED["yt"][sym] = yt
+            USED["loc"][sym] = s
             if cur != "SEK":
                 if cur not in fx:
                     last = "no %s/SEK exchange rate" % cur
@@ -128,6 +130,7 @@ def load_raw(positions):
         except Exception as e:
             print("raw closes for %s failed: %s" % (sym, str(e)[:100]))
             return
+        USED["raw_loc"][sym] = s
         if cur != "SEK":
             if cur not in fx:
                 return
@@ -141,7 +144,27 @@ def load_raw(positions):
     return out
 
 
-def current_month(R, qty, now_local):
+def day_movers(Rloc, syms, names, d, high, k=5):
+    """The k holdings that moved most up (high) or down on day d: that day's close against the holding's previous close, in its own currency
+    (the closes of TradingView's daily chart). Holdings that did not trade that day are left out."""
+    ts, out = pd.Timestamp(d), []
+    for s in syms:
+        x = Rloc.get(s)
+        if x is None:
+            continue
+        x = x.dropna()
+        if ts not in x.index:
+            continue
+        i = x.index.get_loc(ts)
+        if not isinstance(i, int) or i < 1:
+            continue
+        out.append(dict(sym=s, name=names.get(s, s), pct=round(float(x.iloc[i] / x.iloc[i - 1] - 1), 4)))
+    out = [z for z in out if (z["pct"] > 0 if high else z["pct"] < 0)]
+    out.sort(key=lambda z: -z["pct"] if high else z["pct"])
+    return out[:k]
+
+
+def current_month(R, qty, now_local, Rloc=None, names=None):
     """The month so far, for the signal card's second value: today's holdings (today's quantities) on each COMPLETED trading day of the month
     (a day on which the US or the Swedish market is open, as the forecast counts them), valued at that day's close as on TradingView's daily
     chart and that day's exchange rate, against the previous month-end; with the highest and the lowest of those closes so far.
@@ -185,6 +208,10 @@ def current_month(R, qty, now_local):
         ups, downs = [x for x in pts if x["chg"] > 0], [x for x in pts if x["chg"] < 0]
         out["up"] = max(ups, key=lambda x: x["chg"]) if ups else None
         out["down"] = min(downs, key=lambda x: x["chg"]) if downs else None
+        if Rloc:   # the five holdings that moved most that day
+            for key_, high in (("up", True), ("down", False)):
+                if out.get(key_):
+                    out[key_] = dict(out[key_], top=day_movers(Rloc, ok, names or {}, out[key_]["date"], high))
     return out
 
 
@@ -504,8 +531,81 @@ def day_check(MP, PR):
     return out
 
 
-def build(S, qty, names, miss, positions, asof=None):
-    """asof (a date): use only prices up to that close, as if built the morning after it (to remake a forecast made then)."""
+# ---- the five holdings most likely to move most on the month's biggest one-day gain (loss): each holding's typical (median) move, in its own
+# currency, on the portfolio's biggest up (down) day of each of the last TOP_MONTHS months, with at least TOP_MIN such days of prices
+TOP_MONTHS, TOP_MIN, TOP_K = 36, 12, 5
+
+
+def moves_table(L, syms, asof=None):
+    """Each holding's daily move against its own previous close, in its own currency (NaN on days it did not trade)."""
+    cols = {}
+    for s in syms:
+        x = L.get(s)
+        if x is None:
+            continue
+        x = x.dropna()
+        if asof is not None:
+            x = x[x.index <= pd.Timestamp(asof)]
+        cols[s] = x.pct_change()
+    return pd.DataFrame(cols).sort_index()
+
+
+def big_days(MP, high):
+    """The date of the portfolio's biggest one-day gain (loss) in each of these months."""
+    out = []
+    for p in MP:
+        mv = daily_moves(p["path"])
+        out.append(p["dates"][int(np.argmax(mv) if high else np.argmin(mv))])
+    return out
+
+
+def typical_movers(RL, dates, names, high, k=TOP_K):
+    M = RL.reindex(pd.DatetimeIndex([pd.Timestamp(d) for d in dates]))
+    out = []
+    for s in M.columns:
+        v = M[s].dropna()
+        if len(v) < TOP_MIN:
+            continue
+        out.append(dict(sym=s, name=names.get(s, s), pct=round(float(v.median()), 4), hit=round(float((v > 0).mean() if high else (v < 0).mean()), 3), n=int(len(v))))
+    out = [z for z in out if (z["pct"] > 0 if high else z["pct"] < 0)]
+    out.sort(key=lambda z: -z["pct"] if high else z["pct"])
+    return out[:k]
+
+
+def top_check(MP, RL, names):
+    """Out of sample: for each month of the last CHECK_YEARS years, the five picked from the months before it, against all holdings, on the
+    month's actual biggest up (down) day."""
+    if not MP or RL.empty:
+        return None
+    last_year = max(p["year"] for p in MP)
+    res = {"up": [], "down": []}
+    for j, p in enumerate(MP):
+        if p["year"] <= last_year - CHECK_YEARS:
+            continue
+        prior = MP[max(0, j - TOP_MONTHS):j]
+        if len(prior) < TOP_MIN:
+            continue
+        mv = daily_moves(p["path"])
+        for x, high in (("up", True), ("down", False)):
+            d = pd.Timestamp(p["dates"][int(np.argmax(mv) if high else np.argmin(mv))])
+            if d not in RL.index:
+                continue
+            row = RL.loc[d].dropna()
+            pick = [z["sym"] for z in typical_movers(RL, big_days(prior, high), names, high) if z["sym"] in row.index]
+            if len(row) < 10 or len(pick) < 3:
+                continue
+            t, a = float(row[pick].mean()), float(row.mean())
+            res[x].append(dict(top=t, all=a, beat=(t > a) if high else (t < a)))
+    out = {}
+    for x, R in res.items():
+        if R:
+            out[x] = dict(months=len(R), top_avg=float(np.mean([r["top"] for r in R])), all_avg=float(np.mean([r["all"] for r in R])), beat=float(np.mean([r["beat"] for r in R])))
+    return out or None
+
+
+def build(S, qty, names, miss, positions, asof=None, L=None):
+    """asof (a date): use only prices up to that close, as if built the morning after it (to remake a forecast made then).
+    L: each holding's closes in its own currency (for the five holdings under the one-day boxes); S when not given."""
     syms = [s for s in S if qty.get(s)]
     P = pd.DataFrame({s: S[s] for s in syms}).sort_index()
     if asof is not None:
@@ -522,6 +622,9 @@ def build(S, qty, names, miss, positions, asof=None):
     DC = day_check(MP, PR)
     msd = {p["ym"]: pre_sd(PR, p["dates"][0]) for p in MP}
     sd_now = float(PR.tail(60).std()) if len(PR) >= 40 else None
+    RL = moves_table(L if L is not None else S, list(w.index), asof)
+    TC = top_check(MP, RL, names)
+    TOP = {"up": typical_movers(RL, big_days(MP[-TOP_MONTHS:], True), names, True), "down": typical_movers(RL, big_days(MP[-TOP_MONTHS:], False), names, False)}
     y, m = today.year, today.month
     nxt = {}
     for i in range(0, 13):          # the current month too (its path is cut to the days still to come on the page)
@@ -561,12 +664,13 @@ def build(S, qty, names, miss, positions, asof=None):
                 sm_ = DC[x]["size_method"]
                 v = pick_size(sm_, high, past, MP, sd_now, len(days), msd)
                 nxt[key].setdefault("best", {})[x] = dict(i=i, date=days[i].isoformat(), day=i + 1, n_days=len(days), pct=(round(float(v), 5) if v is not None else None),
-                                                          date_method=dm, size_method=sm_)
+                                                          date_method=dm, size_method=sm_, top=TOP[x])
     total = float(w.sum())
     return dict(built=dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes"), data_to=P.index.max().date().isoformat(),
                 holdings=len(positions), used=int(len(w)), value_sek=round(total),
                 missing=[dict(sym=s, name=names.get(s, s), why=miss[s]) for s in sorted(miss)],
                 past_months=len(MP), first_month=(MP[0]["ym"] if MP else None), months=nxt, check=check(MP), methods=MC, day_methods=DC, daily_vol=sd_now,
+                top_check=TC, top_rules=dict(months=TOP_MONTHS, min_days=TOP_MIN, k=TOP_K),
                 asof=(asof.isoformat() if asof is not None else None),
                 rules=dict(min_cover=MIN_COVER, min_years=MIN_YEARS, check_years=CHECK_YEARS, calendars=list(CALS), years=YEARS))
 
@@ -590,10 +694,10 @@ def main():
     qty = {p["sym"]: float(p.get("qty") or 0) for p in positions}
     if not a.test and len(S) < 0.5 * len(positions):
         raise SystemExit("prices for only %d of %d holdings; keeping the last good file" % (len(S), len(positions)))
-    out = build(S, qty, names, miss, positions, asof)
+    out = build(S, qty, names, miss, positions, asof, None if a.test else USED["loc"])
     if not a.test and asof is None:   # the month so far (the signal card's second value), from the closes of TradingView's daily chart
         try:
-            cm = current_month(load_raw(positions), qty, dt.datetime.now(dt.timezone.utc).astimezone(STO))
+            cm = current_month(load_raw(positions), qty, dt.datetime.now(dt.timezone.utc).astimezone(STO), USED["raw_loc"], names)
         except Exception as e:
             cm = None
             print("the month so far failed: %s" % e)
@@ -619,6 +723,11 @@ def main():
                 x, dc["months"], {k: round(v, 2) for k, v in r["hit1"].items()}, r["chance1"], {k: round(v * 100, 2) for k, v in r["size_err"].items()},
                 r["size_method"], r["actual_median"] * 100))
         print("pair order:", dc["pairs"][:5])
+    print("top five check:", json.dumps(out.get("top_check")))
+    b0 = next((v.get("best") for v in out["months"].values() if (v.get("best") or {}).get("up")), None)
+    if b0:
+        for x in ("up", "down"):
+            print("five for the biggest %s day:" % x, ", ".join("%s %+.1f%% (%d%% of %d)" % (z["name"], z["pct"] * 100, z["hit"] * 100, z["n"]) for z in b0[x]["top"]))
     for k, v in out["months"].items():
         b = v.get("best") or {}
         if b.get("up"):

@@ -90,7 +90,7 @@ EDITS = [
      """us_jobs: 'the day of the US jobs report, usually the first Friday', opex: 'the monthly options expiry on the third Friday' };"""),
 ]
 # an edit is also done when one of these is on the page (a later edit above changed part of its result)
-DONE_ALSO = {"  const DAY_TXT = { pattern:": True, "    const dm = F.day_methods;\n    if (dm && dm.up && dm.down && rec.up && rec.down) {": True}
+DONE_ALSO = {"  const DAY_TXT = { pattern:": True, "      const tagP1 = F.days_added ?": True, "      const one = (lab, x) => item(lab, fcDay(x.date),": True, "    const dm = F.day_methods;\n    if (dm && dm.up && dm.down && rec.up && rec.down) {": True}
 
 
 def main():

@@ -93,22 +93,31 @@ def one_day(best, start):
         b = (best or {}).get(x)
         if b and b.get("pct") is not None:
             out[x] = dict(date=b["date"], day=b["day"], n_days=b.get("n_days"), pct=b["pct"], sek=round(b["pct"] * start),
-                          date_method=b["date_method"], size_method=b["size_method"])
+                          date_method=b["date_method"], size_method=b["size_method"], top=b.get("top"))
     return out
 
 
+def needs_fill(F):
+    """This month's forecast was made before the one-day moves (or the five holdings under them) existed."""
+    if not F.get("days_added") and any("up" not in v for v in F.get("months", {}).values()):
+        return True
+    return not (F.get("days_added") or {}).get("top") and any(v.get("up") and "top" not in v["up"] for v in F.get("months", {}).values())
+
+
 def fill_one_day(F, path, now):
-    """Add the one-day moves to this month's forecast (made before they existed), from prices up to its base close only."""
+    """Add the one-day moves (and the five holdings under them) to this month's forecast, made before they existed, from prices up to its
+    base close only; what is already there stays as it is."""
     PF = json.load(open(PORT))
     # the holdings the forecast was made for (stored with it), not today's
     positions = F.get("positions") or [p for p in PF["positions"] if float(p.get("qty") or 0) > 0]
     names = {p["sym"]: p["name"] for p in positions}
     qty = {p["sym"]: float(p["qty"]) for p in positions}
     S, miss = MPATH.load_live(positions)
+    L = dict(MPATH.USED["loc"])
     if len(S) < 0.5 * len(positions):
         print("prices for only %d of %d holdings; the one-day moves wait for the next run" % (len(S), len(positions))); return
     base = dt.date.fromisoformat(F["base_date"])
-    B = MPATH.build(S, qty, names, miss, positions, asof=base)
+    B = MPATH.build(S, qty, names, miss, positions, asof=base, L=L)
     if B["data_to"] > F["base_date"]:
         raise SystemExit("the prices used run to %s, after the forecast's base close %s" % (B["data_to"], F["base_date"]))
     n = 0
@@ -116,15 +125,26 @@ def fill_one_day(F, path, now):
         pm_ = B["months"].get(k) or {}
         if pm_.get("enough"):
             add = one_day(pm_.get("best"), mrec["start_value"])
-            if add:
-                mrec.update(add); n += 1
-    F["day_methods"] = B.get("day_methods")
-    F["days_added"] = dict(made=now.isoformat(timespec="minutes"), data_to=B["data_to"], holdings=B["used"], same_holdings=bool(F.get("positions")))
+            for x, v in add.items():
+                if x in mrec:
+                    mrec[x]["top"] = v.get("top")      # only the five holdings are new
+                else:
+                    mrec[x] = v
+            n += bool(add)
+    F.setdefault("day_methods", B.get("day_methods"))
+    F["top_check"], F["top_rules"] = B.get("top_check"), B.get("top_rules")
+    da = F.get("days_added") or dict(made=now.isoformat(timespec="minutes"), data_to=B["data_to"], holdings=B["used"], same_holdings=bool(F.get("positions")))
+    da.update(top=now.isoformat(timespec="minutes"))
+    F["days_added"] = da
     json.dump(F, open(path, "w"), separators=(",", ":"))
     print("one-day moves added to the %s forecast for %d months, from prices to %s (%d holdings)" % (F["month"], n, B["data_to"], B["used"]))
     for k, v in F["months"].items():
         if v.get("up"):
             print(k, "biggest gain %s %+.2f%% %+d SEK" % (v["up"]["date"], v["up"]["pct"] * 100, v["up"]["sek"]), "biggest loss %s %+.2f%% %+d SEK" % (v["down"]["date"], v["down"]["pct"] * 100, v["down"]["sek"]))
+    m0 = F["months"].get(F["month"]) or {}
+    for x in ("up", "down"):
+        print("five for the biggest %s day:" % x, ", ".join("%s %+.1f%%" % (z["name"], z["pct"] * 100) for z in ((m0.get(x) or {}).get("top") or [])))
+    print("top five check:", json.dumps(F.get("top_check")))
 
 
 def main():
@@ -139,7 +159,7 @@ def main():
     forced = a.force or (os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch" and os.environ.get("FORCE") == "true")
     prev = json.load(open(a.out)) if os.path.exists(a.out) else None
     if prev and prev.get("month") == cur and not forced:
-        if not prev.get("days_added") and any("up" not in v for v in prev.get("months", {}).values()):
+        if needs_fill(prev):
             fill_one_day(prev, a.out, now); return
         print("the forecast for %s was made on %s; it stays until the next month" % (cur, prev.get("made_local", "?")[:10])); return
 
@@ -235,7 +255,8 @@ def main():
             tv_src[t or "n/a"] = tv_src.get(t or "n/a", 0) + 1
     out = dict(month=cur, made=now.isoformat(timespec="minutes"), made_local=local.isoformat(timespec="minutes"), base_date=base_dates[-1],
                value_sek=round(total), holdings=len(rows), model_covered=sum(r["src"] == "model" for r in rows), no_signal=[r["name"] for r in rows if r["src"] != "model"],
-               missing=missing, fx=fx, fx_date=fx_date, months=months, accuracy=acc, path_methods=MP.get("methods"), day_methods=MP.get("day_methods"), tv_source=tv_src,
+               missing=missing, fx=fx, fx_date=fx_date, months=months, accuracy=acc, path_methods=MP.get("methods"), day_methods=MP.get("day_methods"),
+               top_check=MP.get("top_check"), top_rules=MP.get("top_rules"), tv_source=tv_src,
                model_built=ST.get("built"), path_built=MP.get("built"),
                positions=[dict({k: p[k] for k in ("sym", "name", "cur", "market", "country") if p.get(k) is not None}, qty=float(p["qty"])) for p in pos.values()])
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
