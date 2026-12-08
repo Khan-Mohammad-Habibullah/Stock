@@ -89,6 +89,11 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
   .mix-fc .fc-item .sub { color: var(--color-fg-muted); font-variant-numeric: tabular-nums; }
   .mix-fc .fc-item .sub { white-space: pre-line; }
   .mix-fc .fc-item .sub::first-line { color: var(--color-fg); font-weight: 600; }
+  .mix-fc .fc-two { gap: 6px; align-content: start; }
+  .mix-fc .fc-two .fc-v { display: grid; gap: 1px; }
+  .mix-fc .fc-two .fc-v + .fc-v { padding-top: 6px; border-top: 1px dashed var(--color-border-line); }
+  .mix-fc .fc-two .tag { font-size: 0.78rem; letter-spacing: 0.02em; color: var(--color-fg-muted); }
+  .mix-fc .fc-two .fc-v + .fc-v .tag { color: var(--color-fg); font-weight: 600; }
   .hs-card h2 { margin: 0; font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); }
   .hs-note { margin: 0; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); max-width: 80ch; }
   .hs-grid2 { display: grid; gap: var(--cds-gap-md); grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); }
@@ -3551,14 +3556,28 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       .then((r) => (r.ok ? r.json() : null)).then((j) => { MFC.d = j; }).catch(() => {})
       .finally(() => { MFC.busy = false; MFC.t = Date.now(); drawOctFc(); });
   }
+  // this month so far (scripts/holdings_month_path.py, "current"): the card's second value, from the closes of TradingView's daily chart, rebuilt every weekday
+  const MPC = { d: null, busy: false, t: 0 };
+  function loadMonthSoFar() {
+    if (MPC.busy || (MPC.t && Date.now() - MPC.t < (MPC.d ? 3600e3 : 300e3))) return;
+    MPC.busy = true;
+    fetch('data/holdings_month_path.json?t=' + Math.floor(Date.now() / 600e3), { cache: 'no-cache' })
+      .then((r) => (r.ok ? r.json() : null)).then((j) => { MPC.d = j && j.current ? j.current : null; }).catch(() => {})
+      .finally(() => { MPC.busy = false; MPC.t = Date.now(); drawOctFc(); });
+  }
   const fcDay = (iso) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   const METHOD_TXT = { pattern: 'the day your current holdings were typically highest (lowest) in past years’ same month', first: 'the month’s first trading day', mid: 'the middle of the month', last: 'the month’s last trading day',
     same_month: 'the typical highest (lowest) point in past years’ same month', all_months: 'the typical highest (lowest) point of the last three years’ months', volatility: 'the size a random walk with the portfolio’s recent volatility typically reaches' };
   function drawOctFc() {
     const box = document.getElementById('mix-oct-fc'); if (!box) return;
-    loadMonthFc();
+    loadMonthFc(); loadMonthSoFar();
     const c0 = nowYM(), curKey = ymKey(c0.y, c0.m), key = MC.m || curKey;
     const F = MFC.d, rec = F && F.months ? F.months[key] : null;
+    const A = MPC.d && MPC.d.month === key ? MPC.d : null;     // the month so far: only for the current month
+    const dShort = (iso) => new Date(iso.slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+    // a box with two values: as predicted at the start of the month, and the actual month so far (when it is the current month)
+    const val = (tag, big, sub, cl) => { const v = document.createElement('div'); v.className = 'fc-v'; const t = document.createElement('div'); t.className = 'tag'; t.textContent = tag; const bb = document.createElement('div'); bb.className = 'big' + (cl ? ' ' + cl : ''); bb.textContent = big; const u = document.createElement('div'); u.className = 'sub'; u.textContent = sub; v.append(t, bb, u); return v; };
+    const item2 = (lab, pred, act) => { const d = document.createElement('div'); d.className = 'fc-item fc-two'; const l = document.createElement('div'); l.className = 'lab'; l.textContent = lab; d.append(l, pred, act); return d; };
     const item = (lab, big, sub, cls) => { const d = document.createElement('div'); d.className = 'fc-item'; const l = document.createElement('div'); l.className = 'lab'; l.textContent = lab; const bb = document.createElement('div'); bb.className = 'big' + (cls ? ' ' + cls : ''); bb.textContent = big; const u = document.createElement('div'); u.className = 'sub'; u.textContent = sub; d.append(l, bb, u); return d; };
     const cls = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : '');
     const pct1 = (v) => fcSigned(v, (x) => (x * 100).toFixed(1) + '%'), sek = (v) => fcSigned(v, (x) => fmtSek(Math.round(x)) + ' SEK');
@@ -3570,19 +3589,37 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       return;
     }
     const grid = document.createElement('div'); grid.className = 'fc-grid';
-    grid.appendChild(item('Predicted change in ' + monthName(key), pct1(rec.pct), sek(rec.sek) + ' · from the end of ' + prevName(key) + ' to ' + fcLongDate(rec.end_date), cls(rec.pct)));
     const hi = rec.hi, lo = rec.lo;
+    if (key === curKey) {
+      // the current month: each box shows the value as predicted and the actual month so far
+      const tagP = 'Predicted on ' + dShort(F.made_local), tagA = A && A.last ? 'Actual so far · to the close of ' + dShort(A.last.date) : 'Actual so far';
+      const none = (what) => val(tagA, '—', A ? 'No completed trading day of ' + monthName(key) + ' yet.' : (MPC.busy || !MPC.t ? 'Loading…' : 'Not available yet: ' + what + ' comes with the next weekday rebuild.'), '');
+      const pt = (x) => pct1(x.pct) + ' · ' + sek(x.sek) + ' in total\nsince the end of ' + prevName(key) + ' (trading day ' + x.day + ' of ' + x.n_days + ')';
+      const ptA = (x) => pct1(x.pct) + ' · ' + sek(x.sek) + ' in total\nsince the end of ' + prevName(key) + ' (trading day ' + x.day + ' of ' + A.n_days + ')';
+      grid.appendChild(item2('Change in ' + monthName(key),
+        val(tagP, pct1(rec.pct), sek(rec.sek) + ' · from the end of ' + prevName(key) + ' to ' + fcLongDate(rec.end_date), cls(rec.pct)),
+        A && A.last ? val(tagA, pct1(A.last.pct), sek(A.last.sek) + ' · from the end of ' + prevName(key) + ' to ' + fcLongDate(A.last.date) + '\n(trading day ' + A.last.day + ' of ' + A.n_days + ')', cls(A.last.pct)) : none('the month so far')));
+      grid.appendChild(item2('Highest point in ' + monthName(key) + ' (largest increase)',
+        hi ? val(tagP, fcDay(hi.date), pt(hi), cls(hi.pct)) : val(tagP, 'Not enough history', 'Fewer than 5 past years of this month with prices for most of your holdings.', ''),
+        A && A.hi ? val(tagA, fcDay(A.hi.date), ptA(A.hi), cls(A.hi.pct)) : none('the highest close so far')));
+      grid.appendChild(item2('Lowest point in ' + monthName(key) + ' (largest decrease)',
+        lo ? val(tagP, fcDay(lo.date), pt(lo), cls(lo.pct)) : val(tagP, 'Not enough history', 'Fewer than 5 past years of this month with prices for most of your holdings.', ''),
+        A && A.lo ? val(tagA, fcDay(A.lo.date), ptA(A.lo), cls(A.lo.pct)) : none('the lowest close so far')));
+    } else {
+    grid.appendChild(item('Predicted change in ' + monthName(key), pct1(rec.pct), sek(rec.sek) + ' · from the end of ' + prevName(key) + ' to ' + fcLongDate(rec.end_date), cls(rec.pct)));
     if (hi && lo) {
       grid.appendChild(item('Highest point in ' + monthName(key) + ' (largest increase)', fcDay(hi.date), pct1(hi.pct) + ' · ' + sek(hi.sek) + ' in total\nsince the end of ' + prevName(key) + ' (trading day ' + hi.day + ' of ' + hi.n_days + ')', cls(hi.pct)));
       grid.appendChild(item('Lowest point in ' + monthName(key) + ' (largest decrease)', fcDay(lo.date), pct1(lo.pct) + ' · ' + sek(lo.sek) + ' in total\nsince the end of ' + prevName(key) + ' (trading day ' + lo.day + ' of ' + lo.n_days + ')', cls(lo.pct)));
     } else {
       grid.appendChild(item('Highest and lowest point', 'Not enough history', 'Fewer than 5 past years of this month with prices for most of your holdings.', ''));
     }
+    }
     const ac = F.accuracy || {}, pm = F.path_methods || {};
     const tvH = Object.keys(ac.tv_used || {}).filter((h) => ac.tv_used[h]).map((h) => Math.round(+h / 21));
     const ag = ac.tv_agreement;
     const parts = [];
-    parts.push('Made once on ' + fcLongDate(F.made_local.slice(0, 10)) + ' from the close of ' + fcLongDate(F.base_date) + ' and fixed until the next month starts (today’s prices and any trades since then do not change it). Portfolio then: ' + fmtSek(F.value_sek) + ' SEK in ' + F.holdings + ' holdings.');
+    parts.push('Made once on ' + fcLongDate(F.made_local.slice(0, 10)) + ' from the close of ' + fcLongDate(F.base_date) + ' and fixed until the next month starts (today’s prices and any trades since then do not change it), for the ' + F.holdings + ' holdings then.');
+    if (key === curKey) parts.push('Actual so far: your holdings today (today’s quantities' + (A ? ', ' + A.holdings + ' with prices' : '') + ') on each completed trading day of ' + monthName(key) + ' (a day when the US or the Swedish market is open, as the forecast counts them), at that day’s close as on TradingView’s daily chart (the exchange’s close from Yahoo Finance, split-adjusted but not adjusted for dividends) and that day’s exchange rate, measured from the end of ' + prevName(key) + '; the highest and lowest points are the highest and lowest of those closes so far. It is rebuilt every weekday after the board (latest close counted: ' + (A && A.last ? fcLongDate(A.last.date) : '—') + '); the session still trading today counts from its close. At the end of the month these are the actual change, high and low to set against the prediction.');
     parts.push('Predicted change: the sum of each holding’s middle forecast from the holdings forecast model (the same as the forecast columns on the My holdings tab): its volatility, its chart readings (trend, momentum, distance from the 52-week high and the 50- and 200-day averages, volume), the setups and fall rules, and TradingView’s technical ratings (moving averages and oscillators) ' + (tvH.length ? 'for ' + (tvH.length === 6 ? 'every horizon' : 'month' + (tvH.length > 1 ? 's ' : ' ') + tvH.join(', ')) + ', where they made the check better' : '— tested, but not used, because they did not make the check better') + (ag && ag.ma ? ' (recomputed TradingView ratings match TradingView’s own at correlation ' + ag.ma.corr.toFixed(2) + ' for moving averages and ' + ag.osc.corr.toFixed(2) + ' for oscillators)' : '') + '. ' + (F.no_signal && F.no_signal.length ? F.no_signal.length + ' holdings the model does not cover (funds, short histories) get their volatility and the average drift only. ' : '') + 'The middle of each stock’s forecast starts from an average drift that is ' + (ac.drift_abs && ac.drift_abs['21'] ? 'the same for every stock' : 'scaled with the stock’s volatility') + ' (the two ways were compared in the check and the more accurate one is used). ' + 'Each month’s share comes from a smooth curve through the model’s forecasts for 1 to 6 months (fitted per holding, because neighbouring horizons are fitted separately and their differences are mostly noise); months beyond six extend that curve. The average drift it starts from comes from today’s large companies, which partly rose to get there, so it is probably on the high side.');
     if (ac.side_right != null) parts.push('How good it is (one month ahead, checked on ' + (ac.n_check || 0).toLocaleString('en-GB') + ' stock-months after ' + fcLongDate(ac.cut) + '): the middle forecast was on the right side of a no-signal forecast ' + Math.round(ac.side_right * 100) + '% of the time and its error was ' + ((ac.gain || 0) * 100).toFixed(2) + '% smaller' + (ac.kind === 'none' ? ' — it did not beat the no-signal forecast, so the no-signal forecast is used' : '') + '. That is a small edge: whole-market swings are not forecast, so treat the number as a rough direction.');
     if (pm.hi && pm.lo) {

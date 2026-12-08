@@ -20,6 +20,8 @@ import os
 import sys
 import threading
 import time
+import urllib.parse
+import zoneinfo
 
 import numpy as np
 import pandas as pd
@@ -37,6 +39,8 @@ MIN_COVER = 0.5      # a past month is used only if holdings with prices then ma
 MIN_YEARS = 5        # a calendar-month pattern needs at least five past years
 CHECK_YEARS = 5      # the check covers the months of the last five years
 CALS = ("USA", "Sweden")   # the coming month's trading days: days when the US or the Swedish market is open (most of the value trades there)
+STO = zoneinfo.ZoneInfo("Europe/Stockholm")
+USED = {"yt": {}, "fx": {}}  # filled by load_live: the Yahoo ticker that worked for each holding, and the exchange-rate series
 
 
 def to_series(B, tz):
@@ -49,6 +53,17 @@ def to_series(B, tz):
 def fetch(yt):
     B, cur, tz = L.retry(SD.fetch_adj, yt, YEARS)
     return to_series(B, tz), cur
+
+
+def fetch_raw(yt, days=80):
+    """Daily closes as the exchange printed them (split-adjusted, not adjusted for dividends): the closes of TradingView's daily chart."""
+    p2 = int(time.time()) + 86400
+    p1 = p2 - days * 86400
+    j = L.http_json("https://query1.finance.yahoo.com/v8/finance/chart/%s?period1=%d&period2=%d&interval=1d" % (urllib.parse.quote(yt), p1, p2))
+    res = j["chart"]["result"][0]
+    cl = res["indicators"]["quote"][0]["close"]
+    B = [(t, 0, 0, 0, c, 0) for t, c in zip(res.get("timestamp") or [], cl) if c]
+    return to_series(B, res["meta"].get("exchangeTimezoneName")), res["meta"].get("currency")
 
 
 def load_live(positions):
@@ -79,6 +94,7 @@ def load_live(positions):
             if ycur and cur and ycur.upper() != cur.upper():
                 last = "%s is quoted in %s, the holding in %s" % (yt, ycur, cur)
                 continue
+            USED["yt"][sym] = yt
             if cur != "SEK":
                 if cur not in fx:
                     last = "no %s/SEK exchange rate" % cur
@@ -94,7 +110,76 @@ def load_live(positions):
 
     with concurrent.futures.ThreadPoolExecutor(6) as ex:
         list(ex.map(one, positions))
+    USED["fx"] = fx
     return out, miss
+
+
+def load_raw(positions):
+    """This month's closes as on TradingView's daily chart, in SEK at each day's exchange rate: {sym: series} for the holdings load_live found."""
+    fx, out, lock = USED["fx"], {}, threading.Lock()
+
+    def one(p):
+        sym, cur = p["sym"], p.get("cur") or "SEK"
+        yt = USED["yt"].get(sym)
+        if not yt:
+            return
+        try:
+            s, _ = L.retry(fetch_raw, yt)
+        except Exception as e:
+            print("raw closes for %s failed: %s" % (sym, str(e)[:100]))
+            return
+        if cur != "SEK":
+            if cur not in fx:
+                return
+            r = fx[cur].reindex(fx[cur].index.union(s.index)).ffill().reindex(s.index)
+            s = (s * r).dropna()
+        with lock:
+            out[sym] = s
+
+    with concurrent.futures.ThreadPoolExecutor(6) as ex:
+        list(ex.map(one, positions))
+    return out
+
+
+def current_month(R, qty, now_local):
+    """The month so far, for the signal card's second value: today's holdings (today's quantities) on each COMPLETED trading day of the month
+    (a day on which the US or the Swedish market is open, as the forecast counts them), valued at that day's close as on TradingView's daily
+    chart and that day's exchange rate, against the previous month-end; with the highest and the lowest of those closes so far.
+    R: {sym: SEK close series} from load_raw."""
+    y, m = now_local.year, now_local.month
+    days = trading_days(y, m)
+    done = [d for d in days if d < now_local.date()]
+    syms = [s for s in R if qty.get(s)]
+    if not syms or not days:
+        return None
+    P = pd.DataFrame({s: R[s] for s in syms}).sort_index()
+    start = pd.Timestamp(y, m, 1)
+    before = P.index[P.index < start]
+    if not len(before):
+        return None
+    P = P.reindex(P.index.union(pd.DatetimeIndex([pd.Timestamp(d) for d in days]))).sort_index().ffill(limit=5)
+    b_date = before[-1]
+    base = P.loc[b_date]
+    ok = [s for s in syms if pd.notna(base[s])]
+    q = pd.Series({s: qty[s] for s in ok})
+    v0 = float((base[ok] * q).sum())
+    if v0 <= 0:
+        return None
+    pts = []
+    for i, d in enumerate(days):
+        if d not in done:
+            continue
+        row = P.loc[pd.Timestamp(d), ok]
+        v = float((row.fillna(base[ok]) * q).sum())
+        pts.append(dict(date=d.isoformat(), day=i + 1, pct=round(v / v0 - 1, 5), sek=round(v - v0)))
+    out = dict(month="%d-%02d" % (y, m), base_date=b_date.date().isoformat(), n_days=len(days), holdings=len(ok), days=pts,
+               source="daily closes as on the exchange (split-adjusted, not adjusted for dividends: the closes of TradingView's daily chart), "
+                      "from Yahoo Finance, in SEK at each day's exchange rate")
+    if pts:
+        out["hi"] = max(pts, key=lambda x: x["pct"])
+        out["lo"] = min(pts, key=lambda x: x["pct"])
+        out["last"] = pts[-1]
+    return out
 
 
 def month_paths(P, w):
@@ -333,6 +418,15 @@ def main():
     if not a.test and len(S) < 0.5 * len(positions):
         raise SystemExit("prices for only %d of %d holdings; keeping the last good file" % (len(S), len(positions)))
     out = build(S, qty, names, miss, positions)
+    if not a.test:   # the month so far (the signal card's second value), from the closes of TradingView's daily chart
+        try:
+            cm = current_month(load_raw(positions), qty, dt.datetime.now(dt.timezone.utc).astimezone(STO))
+        except Exception as e:
+            cm = None
+            print("the month so far failed: %s" % e)
+        if cm:
+            out["current"] = cm
+            print("this month so far: %d completed days, latest %s %+.2f%%" % (len(cm["days"]), (cm.get("last") or {}).get("date"), 100 * (cm.get("last") or {}).get("pct", 0)))
     json.dump(out, open(a.out, "w"), separators=(",", ":"))
     ck = out["check"]
     print("holdings used %d of %d, past months %d from %s" % (out["used"], out["holdings"], out["past_months"], out["first_month"]))
