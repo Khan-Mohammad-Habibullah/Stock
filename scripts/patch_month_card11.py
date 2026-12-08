@@ -20,7 +20,7 @@ EDITS = [
      """    same_month: 'the typical highest (lowest) point in past years’ same month', all_months: 'the typical highest (lowest) point of the last three years’ months', volatility: 'the size a random walk with the portfolio’s recent volatility typically reaches' };
   // the month's largest one-day increase and decrease (scripts/holdings_month_path.py, "day_methods")
   const DAY_TXT = { pattern: 'the day with the best (worst) typical move in past years’ same month', often: 'the day that most often had the month’s biggest gain (loss) in past years’ same month',
-    first: 'the month’s first trading day', mid: 'the middle of the month', last: 'the month’s last trading day', us_jobs: 'the day of the US jobs report (usually the first Friday)', opex: 'the monthly options expiry (the third Friday)' };
+    first: 'the month’s first trading day', mid: 'the middle of the month', last: 'the month’s last trading day', us_jobs: 'the day of the US jobs report, usually the first Friday', opex: 'the monthly options expiry on the third Friday' };
   const SIZE_TXT = { volatility: 'the biggest one-day move that a random walk with the portfolio’s recent volatility typically has in a month', scaled: 'the typical biggest one-day move of the last three years’ months, scaled to today’s volatility',
     same_month: 'the typical biggest one-day move in past years’ same month', all_months: 'the typical biggest one-day move of the last three years’ months', last_month: 'last month’s biggest one-day move' };
 """),
@@ -86,9 +86,11 @@ EDITS = [
     # 8 Dec, later: one size method for both sides (the page may still have the first version of the note)
     ("""'). Size of the increase: ' + SIZE_TXT[su] + ' (on average ' + pts(dm.up.size_err[su]) + ' points off; the actual biggest one-day gain was typically ' + pct1(dm.up.actual_median) + '); size of the decrease: ' + SIZE_TXT[sd] + ' (' + pts(dm.down.size_err[sd]) + ' points off; typically ' + pct1(dm.down.actual_median) + '). The SEK amount""",
      """'). ' + (su === sd ? 'Size of both: ' + SIZE_TXT[su] + ', the way with the smallest error on the gains and the losses together (on average ' + pts(dm.up.size_err[su]) + ' points off for the gain and ' + pts(dm.down.size_err[sd]) + ' for the loss; the actual biggest one-day gain was typically ' + pct1(dm.up.actual_median) + ' and the biggest loss ' + pct1(dm.down.actual_median) + ').' : 'Size of the increase: ' + SIZE_TXT[su] + ' (on average ' + pts(dm.up.size_err[su]) + ' points off; the actual biggest one-day gain was typically ' + pct1(dm.up.actual_median) + '); size of the decrease: ' + SIZE_TXT[sd] + ' (' + pts(dm.down.size_err[sd]) + ' points off; typically ' + pct1(dm.down.actual_median) + ').') + ' The SEK amount"""),
+    ("""us_jobs: 'the day of the US jobs report (usually the first Friday)', opex: 'the monthly options expiry (the third Friday)' };""",
+     """us_jobs: 'the day of the US jobs report, usually the first Friday', opex: 'the monthly options expiry on the third Friday' };"""),
 ]
 # an edit is also done when one of these is on the page (a later edit above changed part of its result)
-DONE_ALSO = {"    const dm = F.day_methods;\n    if (dm && dm.up && dm.down && rec.up && rec.down) {": True}
+DONE_ALSO = {"  const DAY_TXT = { pattern:": True, "    const dm = F.day_methods;\n    if (dm && dm.up && dm.down && rec.up && rec.down) {": True}
 
 
 def main():
