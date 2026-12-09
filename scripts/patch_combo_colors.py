@@ -5,16 +5,16 @@ In "Setups: ±20% in 2 months" and "Setups: ±10% in 1 month" (Rise setups, Fall
 is colored by the historical goal-hit rate of the best combination of setups (fall rules) it met in full on its setup day:
   * the combinations and their rates: data/setups_study(_m1).json "combos" (scripts/setups_study.py: every setup, pair and trio present
     on the same day, counted like the study, kept from 25 cases; the same for the six fall rules against the fall goal);
-  * a row gets the combinations whose setups (rules) were all met on its setup day (its "met_sd" from holdings_setups.py, otherwise
-    its setups that matched that day), the one with the highest rate (hits / cases, unrounded);
+  * which combination (fourth version, 9 Dec 2026): the combinations whose setups (rules) the stock meets in full NOW, the one with the
+    highest rate (hits / cases, unrounded); now is TradingView's newer daily bar from the live setup matching (re-checked every minute),
+    otherwise the latest close of the rebuild ("met_up" / "met_fall"). The setup day no longer colors a name (the first three versions
+    used it); it is kept only for the record line under Finished setups;
   * rise: 70% or more bold green, 65% to under 70% green, 60% to under 65% bold blue, 55% to under 60% blue, under 55% unchanged;
     fall: 70% or more bold red, 65% to under 70% red, 60% to under 65% bold orange, 50% to under 60% orange, under 50% unchanged
     (second version, 9 Dec 2026; the first had three levels from 60% on both sides);
-  * live (third version, 9 Dec 2026): a row in the Rise setups / Fall patterns tables, a near-match row and a stock in the "Matching now"
-    boxes is also colored by the best combination it meets in full now: TradingView's newer daily bar from the live setup matching
-    (re-checked every minute, so the color changes within a minute of a match), otherwise the latest close; a table row takes the higher
-    of its setup-day and its current color, and without a color of its own side the other side's (a holding is listed in one table only).
-    Finished rows keep their setup-day color (the record);
+  * every table of the two tabs (Rise setups, Fall patterns, Finished setups, the near-match tables) and the "Matching now" boxes; a row
+    with no color of its own side takes the other side's color when the stock meets a colored combination there (a holding is listed
+    in one table only);
   * a colored name's tooltip gives the combination, its rate, cases, stocks and opposite-move rate (setup day and/or now);
   * a note under each table gives the legend and the caveats, worked out from the same data (and, under Finished setups, how the
     colored rows did).
@@ -98,7 +98,7 @@ HELPERS = MARK + """
     const C = su.combos, g = side === 'rise' ? '+' + mv(su) : 'a fall of ' + mv(su), list = C[side] || [];
     const on = list.filter((x) => level(rate(x), side) > 0);
     const out = ['Stock name colors: the historical rate of ' + g + ' within ' + days(su) + ' trading days of the best combination of ' + (side === 'rise' ? 'setups' : 'fall rules') +
-      ' the stock meets in full (one, two or three on the same day; from the monthly study, combinations with at least ' + C.min_cases + ' past cases), on the row’s setup day or now, whichever is higher; now is TradingView’s newer daily bar, re-checked every minute (otherwise the latest close), so a color can appear during the day: '].concat(keyList(side), ['; no color under ' + FLOOR[side] + '. A name with no color from ' + (side === 'rise' ? 'the setups' : 'the fall rules') + ' takes the ' + (side === 'rise' ? 'fall colors (red or orange)' : 'rise colors (green or blue)') + ' when the stock meets a colored ' + (side === 'rise' ? 'fall-rule' : 'setup') + ' combination. The “Matching now” box below is colored the same way. ']);
+      ' the stock meets in full now (one, two or three on the same day; from the monthly study, combinations with at least ' + C.min_cases + ' past cases); now is TradingView’s newer daily bar, re-checked every minute (otherwise the latest close), so a color can appear or go during the day, and the setup day does not count: '].concat(keyList(side), ['; no color under ' + FLOOR[side] + '. A name with no color from ' + (side === 'rise' ? 'the setups' : 'the fall rules') + ' takes the ' + (side === 'rise' ? 'fall colors (red or orange)' : 'rise colors (green or blue)') + ' when the stock meets a colored ' + (side === 'rise' ? 'fall-rule' : 'setup') + ' combination. The “Matching now” box below is colored the same way. ']);
     if (!on.length) {
       const b = list[0];
       out.push('No combination reaches ' + FLOOR[side] + ' in the latest study' + (b ? ' (best: ' + cname(b, su) + ', ' + pc(rate(b)) + ' of ' + b.n + ' cases)' : '') + ', so no names are colored here; the colors switch on by themselves if a later monthly study finds one.');
@@ -130,36 +130,22 @@ HELPERS = MARK + """
   };
   window.COMBX = {
     best, level, rate, tip,
-    // color a stock's name: a table row by the higher of its setup-day and its current combination, a finished row by its setup day
-    // only, a near-match row or a "Matching now" stock (row null, sym given) by its current one; st: the stock's entry in "stocks".
-    // A row with no color of its own side takes the other side's color when the stock meets a colored combination there (now, or on
-    // the setup day of its row in the other table, which is not shown because a holding is listed in one table only).
+    // color a stock's name by the best combination it meets in full now (row: the table row, or null for a "Matching now" stock;
+    // st: the stock's entry in "stocks"); a row with no color of its own side takes the other side's when the stock meets one there
     paint: (nameEl, row, side, su, st, sym) => {
       if (!nameEl || !su || !su.combos) return;
       sym = sym || (row && row.sym);
-      const done = !!(row && row.moved);
-      const colorOf = (r, sd) => {
-        const A = r && r.setup_day ? best(r, sd, su) : null;
-        let N = null;
-        if (!done) {
-          const ns = nowSet(sym, sd, st), x = ns ? bestIn(new Set(ns.keys), sd, su) : null;
-          if (x) N = Object.assign({ x }, ns);
-        }
-        const la = A ? level(rate(A), sd) : 0, ln = N ? level(rate(N.x), sd) : 0;
-        return { A, N, la, ln, l: Math.max(la, ln), r, sd };
+      const colorOf = (sd) => {
+        const ns = nowSet(sym, sd, st), x = ns ? bestIn(new Set(ns.keys), sd, su) : null;
+        return x ? Object.assign({ x, sd, l: level(rate(x), sd) }, ns) : { l: 0 };
       };
-      let R = colorOf(row, side);
-      if (!R.l && !done && row !== null) {
-        const o = colorOf(row && row._other, side === 'rise' ? 'fall' : 'rise');
-        if (o.l) R = o;
-      }
+      let R = colorOf(side);
+      if (!R.l && row !== null) { const o = colorOf(side === 'rise' ? 'fall' : 'rise'); if (o.l) R = o; }
       if (!R.l) return;
       nameEl.classList.add('cmb-' + R.sd + R.l);
       const lines = [];
       if (R.sd !== side) lines.push('Colored by its ' + (R.sd === 'rise' ? 'rise setups (green or blue)' : 'fall rules (red or orange)') + ', not by this table’s ' + (side === 'rise' ? 'rise setups' : 'fall rules') + ':');
-      if (R.la) lines.push('Setup day (' + day(R.r.setup_day) + (R.sd !== side ? ', ' + (R.sd === 'rise' ? 'its row in Rise setups' : 'its row in Fall patterns') : '') + '): ' + tip(R.A, R.sd, su));
-      if (R.ln) lines.push('Now (' + (R.N.live ? (R.N.final ? 'the close of ' + day(R.N.date) + ', TradingView' : 'today’s price so far, ' + day(R.N.date) + ', TradingView, re-checked every minute; the close decides') : 'the latest close, ' + day(R.N.date)) + '): ' + tip(R.N.x, R.sd, su));
-      if (R.la && R.ln) lines.push('The color follows the higher of the two.');
+      lines.push('Now (' + (R.live ? (R.final ? 'the close of ' + day(R.date) + ', TradingView' : 'today’s price so far, ' + day(R.date) + ', TradingView, re-checked every minute; the close decides') : 'the latest close, ' + day(R.date)) + '): ' + tip(R.x, R.sd, su));
       nameEl.title = lines.join('\\n');
     },
     // the notes under the three tables of one tab (pre: 'hsx' or 'hsm'); H: that tab's state (study, finished rows)
@@ -176,12 +162,12 @@ HELPERS = MARK + """
         by[k] = by[k] || [0, 0]; by[k][0] += 1; if (o.achieved) by[k][1] += 1;
       });
       const NM = {}; ['rise', 'fall'].forEach((sd) => KEYS[sd].forEach(([c, nm]) => { NM[c] = nm; }));
-      const nodes = ['Stock names are colored as in the Rise setups and Fall patterns tabs, by the best combination of setups (fall rules) the row met in full on its setup day only (the record, not today’s readings). Rise, the share of past cases that reached +' + mv(su) + ': ']
+      const nodes = ['Stock names are colored as in the Rise setups and Fall patterns tabs, by the best combination of setups (fall rules) the stock meets in full now (TradingView’s newer daily bar, re-checked every minute, otherwise the latest close), not on its setup day. Rise, the share of past cases that reached +' + mv(su) + ': ']
         .concat(keyList('rise'), ['. Fall, the share that fell ' + mv(su) + ': '], keyList('fall'), ['. See the notes there for the caveats. ']);
       const ks = Object.keys(NM).filter((k) => by[k]);
-      if (!ks.length) nodes.push('None of the rows here has a colored name.');
+      if (!ks.length) nodes.push('Record: none of the rows here had a combination of these levels on its setup day.');
       else {
-        nodes.push('How the colored rows here did: ');
+        nodes.push('Record, by the combination each row had on its setup day (not the colors shown): ');
         ks.forEach((k, i) => { nodes.push(key(k, NM[k]), ' ' + by[k][1] + ' of ' + by[k][0] + ' reached ' + (k[0] === 'r' ? 'the goal' : 'the fall') + (i < ks.length - 1 ? '; ' : '.')); });
       }
       set(pre + '-dn-cmb', nodes);
@@ -231,7 +217,7 @@ def main():
     else:
         s = s.rstrip("\n") + "\n" + HELPERS + "\n"
     open(PATH, "w", encoding="utf-8").write(s)
-    print("stock names colored by the setup combination of the setup day, in both holdings setup tabs")
+    print("stock names colored by the setup combination met now, in both holdings setup tabs")
 
 
 if __name__ == "__main__":
