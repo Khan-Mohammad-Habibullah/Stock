@@ -535,6 +535,43 @@ def main():
                 row["carried"] = True
                 sink.append(row)
 
+        # ---- re-entry: a stock whose row on a side has finished (moved to "Finished setups", or moving there today) comes back to that table
+        # with a new setup day when it matches a setup (fall rule) again: the first day after its last day in the table on which it met one,
+        # if that is within the window and the stock is not listed on that side otherwise. Without this, a stock that kept matching after its
+        # row finished (for example because it had reached its target or fallen below its invalidation level) had no new run start, so the
+        # window above never listed it again.
+        def ended_on(side_, sink_):
+            ends = [e.get("last_date") or e["deadline"] for e in DS["done"] if e["sym"] == s and e["side"] == side_]
+            ends += [v.get("last_date") or v["deadline"] for v in DS["pending"].values() if v["sym"] == s and v["side"] == side_ and v["deadline"] < dates[-1]
+                     and not any(r["sym"] == s and r["setup_day"] == v["setup_day"] for r in sink_)]
+            return max(ends) if ends else None
+
+        def reentry(side_, keys_, horizon_, sink_):
+            keys_ = [k for k in keys_ if k in df]
+            end = ended_on(side_, sink_) if keys_ else None
+            if not end:
+                return None
+            f = df[keys_].fillna(False).astype(bool).any(axis=1).values
+            for i in range(max(1, n - horizon_), n):
+                if dates[i] > end and f[i]:
+                    return i
+            return None
+
+        if not any(r["sym"] == s for r in rows_up):
+            sd_r = reentry("rise", SL.ORDER, SL.HORIZON, rows_up)
+            if sd_r is not None:
+                row = make_up(runs_in_window(df, SL.ORDER, W=n - sd_r), sd_r)
+                row["reentry"] = True
+                rows_up.append(row)
+        for allowed, sink in ((passed, rows_fall), (HF.FALL_ORDER if frules else [], rows_fall_all)):
+            if allowed and not any(r["sym"] == s for r in sink):
+                sd_r = reentry("fall", allowed, HF.M2, rows_fall_all)
+                Wr = runs_in_window(df, allowed, W=n - sd_r) if sd_r is not None else {}
+                if Wr:
+                    row = make_fall(Wr, sd_r)
+                    row["reentry"] = True
+                    sink.append(row)
+
         # ---- how many of each setup's and each fall rule's conditions the latest close meets (for the "k conditions met" filter)
         def near(order, rules, valfn):
             out = []
