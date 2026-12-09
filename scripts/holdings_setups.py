@@ -582,6 +582,9 @@ def main():
                     cl = cond_list(rules, k, r_now, valfn)
                     out.append([k, met, tot, "".join("1" if c["ok"] else "0" for c in cl), [c["v"] for c in cl]])
             return out
+
+        def met_all(order, rules):   # every setup's (or rule's) count of conditions met on the latest close: {key: [met, total]}
+            return {k: [int(r_now[k + "_met"]), len(rules[k]["conds"])] for k in order}
         fcm = (hstudy or {}).get("forecast")
         fc = None
         if fcm:
@@ -597,7 +600,8 @@ def main():
             for x, h in zip(fc, FC.H):
                 x["date"] = XC.trading_days_after(mk, ld, h).isoformat()
         held.append(dict(sym=s, name=c["name"], market=mk, cur=t.get("currency"), last_close=fmt(r_now.c), last_date=r_now.date.strftime("%Y-%m-%d"), fc=fc,
-                         near_up=near(SL.ORDER, SL.SETUPS, SDLY.cond_value), near_fall=near(HF.FALL_ORDER, HF.FALL_RULES, fall_value)))
+                         near_up=near(SL.ORDER, SL.SETUPS, SDLY.cond_value), near_fall=near(HF.FALL_ORDER, HF.FALL_RULES, fall_value),
+                         met_up=met_all(SL.ORDER, SL.SETUPS), met_fall=met_all(HF.FALL_ORDER, HF.FALL_RULES)))
 
     # ---- forecasts for Table C's current candidates (same model and inputs as the holdings' forecast columns), written to their own file
     fcm_c = (hstudy or {}).get("forecast")
