@@ -125,6 +125,62 @@ def _pred(rows, w, mean, std):
     return SM.predict(design(raw(rows), mean, std), w)
 
 
+# ---- direction check of the tags: the chance of the table's goal is mostly a chance of a big move either way (on rise setup days the
+# chances of +20% and of -20% correlate about 0.7), so a tag also needs the goal's chance to be clearly larger than the chance of the
+# opposite move (a 20% fall for a rise row, a 20% rise for a fall row; 10% within 21 days for the one-month goal) from a second model on
+# the same setup days and factors: direction share = chance / (chance + opposite chance), both raw, at or above DIR_Q of the share among
+# Strong-or-better setup days of the training data. Judged on the walk-forward check; used only where it passes direction_compare.
+DIR_Q = 0.60
+DIR_MIN = 30
+
+
+def direction_compare(O, side):
+    """The tiers with and without the direction check on the walk-forward check (O: setup days from SPLIT). Rise: in use only if Very strong
+    reached the goal more often AND moved the other way less often, with at least DIR_MIN Very strong cases. Fall: only if it raises the
+    Very strong hit rate (DIR_MIN cases)."""
+    def g(G):
+        return dict(n=int(len(G)), hit=(float(G.y.mean()) if len(G) else None), other=(float(G.yo.mean()) if len(G) else None))
+    tiers = {}
+    for name, _ in TIERS:
+        G = O[O[name]]
+        K = G[G.dir_ok]
+        byq = {str(q): dict(without=g(Gq), with_=g(Gq[Gq.dir_ok])) for q, Gq in G.groupby("q")}
+        tiers[name] = dict(without=g(G), with_=g(K), kept=(float(len(K) / len(G)) if len(G) else None), by_quarter=byq)
+    vs = tiers["very_strong"]
+    a, b = vs["without"], vs["with_"]
+    ok = b["n"] >= DIR_MIN and a["hit"] is not None and b["hit"] is not None and b["hit"] > a["hit"]
+    if side == "rise":
+        ok = ok and b["other"] < a["other"]
+    # calibration of the opposite chance on the same check (what the page shows as "chance of the opposite move")
+    lp = _logit(O.po.values)
+    ab = SM.fit_logit(np.column_stack([np.ones(len(lp)), lp]), O.yo.values.astype(float), lam=1e-6) if len(O) >= 200 else None
+    rule = ("Very strong reaches the goal more often AND moves the other way less often, with at least %d Very strong cases" % DIR_MIN if side == "rise"
+            else "Very strong reaches the goal more often, with at least %d Very strong cases" % DIR_MIN)
+    print("direction check %s: Very strong reached %.3f -> %.3f, other way %.3f -> %.3f (n %d -> %d); Strong+ reached %.3f -> %.3f, other %.3f -> %.3f -> %s" % (
+        side, a["hit"] or 0, b["hit"] or 0, a["other"] or 0, b["other"] or 0, a["n"], b["n"], tiers["strong"]["without"]["hit"] or 0, tiers["strong"]["with_"]["hit"] or 0,
+        tiers["strong"]["without"]["other"] or 0, tiers["strong"]["with_"]["other"] or 0, "in use" if ok else "not used"))
+    return dict(use=bool(ok), rule=rule, check=dict(tiers=tiers, n=int(len(O)), cut_median=float(np.median(O.dir_cut)), check_from=str(pd.to_datetime(O.date).min().date())),
+                calib_opp=([float(ab[0]), float(ab[1])] if ab is not None else None))
+
+
+def direction(model, df, side):
+    """For one setup-day row: the direction share, the calibrated chance of the opposite move, the cut-off and whether the check is in use.
+    None when the model file has no direction model."""
+    m = (model or {}).get("setup_" + side) or {}
+    D = m.get("direction")
+    if not D or not m.get("coef"):
+        return None
+    R = raw(df)
+    p = float(SM.predict(design(R, m["mean"], m["std"]), np.array(m["coef"]))[0])
+    po = float(SM.predict(design(R, D["mean"], D["std"]), np.array(D["coef"]))[0])
+    share = p / (p + po)
+    opp = po
+    if D.get("calib_opp"):
+        a, b = D["calib_opp"]
+        opp = float(1 / (1 + np.exp(-(a + b * float(_logit(po))))))
+    return dict(share=round(share, 3), opp=round(opp, 3), cut=round(D["cut"], 3), ok=bool(share >= D["cut"]), use=bool(D.get("use")))
+
+
 def study_setups(S, cut, out, paths=None):
     """S: EVERY setup day (rise setups or fall rules) from SL.STUDY_FROM with features, outcomes and the run starts (<flag>_st).
     For each table:
@@ -158,9 +214,16 @@ def study_setups(S, cut, out, paths=None):
                 continue
             p = _pred(te, w, mu, sd)
             t10, t25 = np.quantile(ptr, 0.90), np.quantile(ptr, 0.75)
+            # the direction check: the same factors and setup days, the opposite outcome; its cut-off from the training rows (DIR_Q of the
+            # direction share among Strong-or-better run starts)
+            wo, muo, sdo = _fit(tr, yo)
+            ptro = _pred(tr[tr.start], wo, muo, sdo)
+            po = _pred(te, wo, muo, sdo)
+            dcut = float(np.quantile((ptr / (ptr + ptro))[ptr >= t25], DIR_Q))
+            share = p / (p + po)
             oos.append(pd.DataFrame({"q": str(q), "p": p, "y": te[y].values, "yo": te[yo].values, "very_strong": p >= t10, "strong": p >= t25,
                                      "thr_very_strong": t10, "thr_strong": t25, "sym": te.sym.values, "date": te.date.values, "rv20": te.rv20.values,
-                                     "row": te.index.values}))
+                                     "row": te.index.values, "po": po, "share": share, "dir_cut": dcut, "dir_ok": share >= dcut}))
         OA = pd.concat(oos, ignore_index=True) if oos else pd.DataFrame(columns=["q", "p", "y", "yo", "very_strong", "strong", "date"])
         O = OA[pd.to_datetime(OA.date) >= cut] if len(OA) else OA
         res = dict(check=dict(all=dict(n=int(len(O)), hit=float(O.y.mean()) if len(O) else None, other=float(O.yo.mean()) if len(O) else None)),
@@ -188,11 +251,18 @@ def study_setups(S, cut, out, paths=None):
             # the "Estimated success rate" column: the calibrated chance by tenths, its ceiling and range (estimate_block)
             res["estimate"] = estimate_block(pc, O.y.values.astype(float), cut)
             LAST_OOS[side] = O.assign(pc=pc)
+        dirc = direction_compare(O, side) if len(O) else None
         # the model from now on: every setup day with a known outcome; tier thresholds from its chances on all run starts
         w, mu, sd = _fit(T_, y)
         pall = _pred(T_[T_.start], w, mu, sd)
         for name, qt in TIERS:
             res["tiers"][name]["threshold"] = float(np.quantile(pall, qt))
+        wo, muo, sdo = _fit(T_, yo)
+        pall_o = _pred(T_[T_.start], wo, muo, sdo)
+        sh_all = pall / (pall + pall_o)
+        res["direction"] = dict(coef=[float(x) for x in wo], mean=[float(x) for x in muo], std=[float(x) for x in sdo], quantile=DIR_Q,
+                                cut=float(np.quantile(sh_all[pall >= res["tiers"]["strong"]["threshold"]], DIR_Q)),
+                                outcome=("a fall" if side == "rise" else "a rise"), **(dirc or dict(use=False, why="no walk-forward check")))
         res.update(coef=[float(x) for x in w], mean=[float(x) for x in mu], std=[float(x) for x in sd], lam=LAM_SETUP, n_fit=int(len(T_)),
                    fit_to=str(T_.date.max().date()), all_starts=dict(n=int(T_.start.sum()), hit=float(T_[T_.start][y].mean())))
         imp = sorted(zip(columns(), w[1:]), key=lambda t: -abs(t[1]))[:12]

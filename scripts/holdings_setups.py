@@ -330,7 +330,15 @@ def main():
             p, tag = EM.score_setup(EDGE, df_.iloc[[i]], side)
             if suspended.get(side):
                 tag = None
-            return dict(p=round(p, 3), tag=tag, strong=bool(tag))
+            out_ = dict(p=round(p, 3), tag=tag, strong=bool(tag))
+            # the direction check (edge_model.direction): where it is in use, a tier counts only if the goal's chance is clearly larger than
+            # the chance of the opposite move on the same setup day; a row in a tier that fails it shows Normal, "direction unclear"
+            dr = EM.direction(EDGE, df_.iloc[[i]], side)
+            if dr:
+                out_.update(opp=dr["opp"], share=dr["share"], dir_cut=dr["cut"], dir_use=dr["use"])
+                if dr["use"] and tag and not dr["ok"]:
+                    out_.update(tag=None, strong=False, unclear=tag)
+            return out_
         pr, pf = EM.score(EDGE, df_.iloc[[i]])
         return dict(p=round(float(pr[0] if side == "rise" else pf[0]), 3))
 
@@ -370,6 +378,9 @@ def main():
         if live_susp.get(side):
             tag_ = None
         t0 = EM.score_setup(EDGE, df_.iloc[[sd]], side)[1]
+        dr = EM.direction(EDGE, df_.iloc[[sd]], side)
+        if dr and dr["use"] and not dr["ok"]:      # the direction check fails on the setup day: no tag, now or later
+            return dict(p=round(p_, 3), tag=None, why=("direction" if t0 else None), k=int(k_))
         return dict(p=round(p_, 3), tag=tag_, why=("below" if t0 and not tag_ else None), k=int(k_))
 
     last_bar = {}
@@ -673,7 +684,8 @@ def main():
             e_ = r.get("edge") or {}
             if e_.get("tag") and ("tag_" + side_, r["sym"], r["setup_day"]) not in have:
                 LOGD.append(dict(kind="tag_" + side_, sym=r["sym"], name=r["name"], market=r["market"], setup_day=r["setup_day"], tag=e_["tag"], p=e_["p"],
-                                 entry_close=r["setup_close"], first_seen=local.date().isoformat(), status="open"))
+                                 entry_close=r["setup_close"], first_seen=local.date().isoformat(), status="open",
+                                 dir_share=e_.get("share"), dir_check=e_.get("dir_use")))
     have_live = {(e["kind"], e["sym"], e["setup_day"], e["date"]) for e in LOGD if e["kind"].startswith("live_")}
     for side_, rows_ in (("rise", rows_up), ("fall", rows_fall_all)):
         for r in rows_:
@@ -681,17 +693,20 @@ def main():
             if el_.get("tag") and ("live_" + side_, r["sym"], r["setup_day"], r["last_date"]) not in have_live:
                 LOGD.append(dict(kind="live_" + side_, sym=r["sym"], name=r["name"], market=r["market"], setup_day=r["setup_day"], date=r["last_date"],
                                  tag=el_["tag"], p=el_["p"], close=r["last_close"], target=fmt(r["setup_close"] * (1 + SL.RISE if side_ == "rise" else 1 - HF.FALL)),
-                                 deadline=r["deadline"], first_seen=local.date().isoformat(), status="open"))
+                                 deadline=r["deadline"], first_seen=local.date().isoformat(), status="open",
+                                 dir_share=(r.get("edge") or {}).get("share"), dir_check=(r.get("edge") or {}).get("dir_use")))
     for r in rows_up:
         if ("up", r["sym"], r["setup_day"]) not in have:
             LOGD.append(dict(kind="up", sym=r["sym"], name=r["name"], market=r["market"], setup_day=r["setup_day"], setups=[x["setup"] for x in r["setups"]], best=r["best"],
                              entry_close=r["setup_close"], est=(r["est"]["est"] if r["est"] else None), est_kind=(r["est"]["kind"] if r["est"] else None),
-                             hist=srate(r["best"]), first_seen=local.date().isoformat(), status="open"))
+                             hist=srate(r["best"]), first_seen=local.date().isoformat(), status="open",
+                             dir_share=(r.get("edge") or {}).get("share"), dir_check=(r.get("edge") or {}).get("dir_use")))
     for r in rows_fall:
         if ("fall", r["sym"], r["setup_day"]) not in have:
             LOGD.append(dict(kind="fall", sym=r["sym"], name=r["name"], market=r["market"], setup_day=r["setup_day"], rules=[x["rule"] for x in r["rules"]], best=r["best"],
                              entry_close=r["setup_close"], est=(r["est"]["est"] if r["est"] else None), est_kind=(r["est"]["kind"] if r["est"] else None),
-                             hist=r["rules"][0]["rate"], first_seen=local.date().isoformat(), status="open"))
+                             hist=r["rules"][0]["rate"], first_seen=local.date().isoformat(), status="open",
+                             dir_share=(r.get("edge") or {}).get("share"), dir_check=(r.get("edge") or {}).get("dir_use")))
     for e in LOGD:
         if e["sym"] in frames and "lag" not in e:   # trading days between the setup day and the rebuild that first logged it
             df = frames[e["sym"]]

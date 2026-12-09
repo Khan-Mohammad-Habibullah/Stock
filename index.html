@@ -926,12 +926,15 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const tagName = (t) => (TAGS[t] ? TAGS[t][0] : 'Normal');
     const LIVE_WHY = { reached: 'Goal reached', deadline: 'Deadline passed' };
     const tagTip = (t, side) => (t === 'very_strong' ? 'Top 10% of past setup days by the chance of ' + goal(side) + ', and the chance now is still at that level.' : 'Top 25% of past setup days by the chance of ' + goal(side) + ', and the chance now is still at that level.');
-    const edgeCol = (side) => ({ k: 'edge', label: 'Signal strength (chance of ' + goal(side) + ')', cls: 'sm', dir: -1, val: edgeVal, tip: edgeTip(side),
+    const edgeCol = (side) => ({ k: 'edge', label: 'Signal strength (chance of ' + goal(side) + ')', cls: 'sm', dir: -1, val: edgeVal, get tip() { return edgeTip(side) + (window.DIRX ? DIRX.tip(edgeM(side), side, goal(side), (HX.d && HX.d.window) || '') : ''); },
       cell: (r) => {
         const e = r.edge, L = r.edge_live; if (!e || e.p == null) return tdL(['—'], 'sm');
         const lk = e.linked && e.linked.length ? 'moves with ' + e.linked.slice(0, 3).join(', ') + (e.linked.length > 3 ? ' and ' + (e.linked.length - 3) + ' more tagged' : '') + ' (one bet)' : '';
-        const x = tdL(L ? [L.p != null ? 'Chance now: ' + pct(L.p) : (LIVE_WHY[L.why] || '—'), 'Setup day: ' + tagName(e.tag) + ', chance ' + pct(e.p), L.why === 'below' ? 'Tag dropped: the chance now is below its level' : '', lk]
-                           : ['Chance of ' + goal(side) + ': ' + pct(e.p) + ' (setup day)', r.edge_now && r.edge_now.p != null ? 'now: ' + pct(r.edge_now.p) : '', lk], 'sm');
+        // the direction check: a row in a tier whose goal chance is not clearly above the chance of the opposite move shows Normal
+        const dirU = e.unclear || (L && L.why === 'direction') ? 'Big move likely, direction unclear' : '';
+        const opp = side === 'rise' && e.opp != null ? 'Chance of the opposite move: ' + pct(e.opp) : '';
+        const x = tdL(L ? [L.p != null ? 'Chance now: ' + pct(L.p) : (LIVE_WHY[L.why] || '—'), 'Setup day: ' + tagName(e.tag) + ', chance ' + pct(e.p), L.why === 'below' ? 'Tag dropped: the chance now is below its level' : '', dirU, opp, lk]
+                           : ['Chance of ' + goal(side) + ': ' + pct(e.p) + ' (setup day)', r.edge_now && r.edge_now.p != null ? 'now: ' + pct(r.edge_now.p) : '', dirU, opp, lk], 'sm');
         if (edgeOn(side) && !(L && LIVE_WHY[L.why])) {
           const tg = curTag(r), t = TAGS[tg], s0 = el('span', 'hsx-ml', '');
           s0.appendChild(t ? chip(t[0], side === 'rise' ? t[1] : 'e2', L ? tagTip(tg, side) : (tg === 'very_strong' ? 'In the top 10% of past setup days by the chance of ' + goal(side) + '.' : 'In the top 25% of past setup days by the chance of ' + goal(side) + '.')) : el('span', 'hsx-sub', 'Normal'));
@@ -1209,6 +1212,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         t += 'Daily re-check: a listed row keeps its tag only while its chance now (same target, same deadline) is still at or above the tag’s level; otherwise the tag is dropped. Checked on the rows of setups since ' + dT(LV.check_from) + ', with the re-check fitted only on earlier rows: on the days a row showed “Very strong”, the stock went on to reach the target by the deadline in ' + g(a.live) + ' of cases, against ' + g(a.fixed) + ' with the tag fixed on the setup day; “Strong or very strong”: ' + g(b.live) + ' against ' + g(b.fixed) + '. Rows that lost their tag reached it in only ' + g(b.dropped) + '. Part of this comes from rows that had already moved toward the target, so read a tag as “still on track”, not as an early call. ';
         if (R) t += R.judged ? 'Live record of the re-checked tags (each tagged row and day, judged at the deadline): ' + R.hits + ' of ' + R.judged + ' reached the goal (' + f(R.rate) + ', ' + R.setups + ' setups).' + (R.suspended ? ' ⚠ That is below the rate of all listed rows on the check years, so the tags are switched off until the record improves. ' : ' ') : 'Live record of the re-checked tags: logged from ' + (R.since ? dT(R.since) : 'now on') + ' and judged at each deadline; they switch off automatically if, after 20 judged setups, they do worse than all listed rows did on the check years. ';
       }
+      if (window.DIRX) t += DIRX.note(m, side, goal(side), (HX.d && HX.d.window) || '');
       if (L) t += L.judged ? 'Live record of setup-day tags (given at the time, judged at the deadline): ' + L.hits + ' of ' + L.judged + ' reached the goal (' + f(L.rate) + '; they were given ' + f(L.avg_p) + ' on average).' + (L.suspended ? ' ⚠ That is below the rate of all setup days, so the tags are switched off until the record improves.' : ' Tags switch off automatically if, after 20 judged cases, they do worse than all setup days.') : 'Live record of setup-day tags: logged from now on and judged at their deadline; they switch off automatically if, after 20 judged cases, they do worse than all setup days.';
       return t;
     }
@@ -1636,12 +1640,15 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const tagName = (t) => (TAGS[t] ? TAGS[t][0] : 'Normal');
     const LIVE_WHY = { reached: 'Goal reached', deadline: 'Deadline passed' };
     const tagTip = (t, side) => (t === 'very_strong' ? 'Top 10% of past setup days by the chance of ' + goal(side) + ', and the chance now is still at that level.' : 'Top 25% of past setup days by the chance of ' + goal(side) + ', and the chance now is still at that level.');
-    const edgeCol = (side) => ({ k: 'edge', label: 'Signal strength (chance of ' + goal(side) + ')', cls: 'sm', dir: -1, val: edgeVal, tip: edgeTip(side),
+    const edgeCol = (side) => ({ k: 'edge', label: 'Signal strength (chance of ' + goal(side) + ')', cls: 'sm', dir: -1, val: edgeVal, get tip() { return edgeTip(side) + (window.DIRX ? DIRX.tip(edgeM(side), side, goal(side), (HX.d && HX.d.window) || '') : ''); },
       cell: (r) => {
         const e = r.edge, L = r.edge_live; if (!e || e.p == null) return tdL(['—'], 'sm');
         const lk = e.linked && e.linked.length ? 'moves with ' + e.linked.slice(0, 3).join(', ') + (e.linked.length > 3 ? ' and ' + (e.linked.length - 3) + ' more tagged' : '') + ' (one bet)' : '';
-        const x = tdL(L ? [L.p != null ? 'Chance now: ' + pct(L.p) : (LIVE_WHY[L.why] || '—'), 'Setup day: ' + tagName(e.tag) + ', chance ' + pct(e.p), L.why === 'below' ? 'Tag dropped: the chance now is below its level' : '', lk]
-                           : ['Chance of ' + goal(side) + ': ' + pct(e.p) + ' (setup day)', r.edge_now && r.edge_now.p != null ? 'now: ' + pct(r.edge_now.p) : '', lk], 'sm');
+        // the direction check: a row in a tier whose goal chance is not clearly above the chance of the opposite move shows Normal
+        const dirU = e.unclear || (L && L.why === 'direction') ? 'Big move likely, direction unclear' : '';
+        const opp = side === 'rise' && e.opp != null ? 'Chance of the opposite move: ' + pct(e.opp) : '';
+        const x = tdL(L ? [L.p != null ? 'Chance now: ' + pct(L.p) : (LIVE_WHY[L.why] || '—'), 'Setup day: ' + tagName(e.tag) + ', chance ' + pct(e.p), L.why === 'below' ? 'Tag dropped: the chance now is below its level' : '', dirU, opp, lk]
+                           : ['Chance of ' + goal(side) + ': ' + pct(e.p) + ' (setup day)', r.edge_now && r.edge_now.p != null ? 'now: ' + pct(r.edge_now.p) : '', dirU, opp, lk], 'sm');
         if (edgeOn(side) && !(L && LIVE_WHY[L.why])) {
           const tg = curTag(r), t = TAGS[tg], s0 = el('span', 'hsm-ml', '');
           s0.appendChild(t ? chip(t[0], side === 'rise' ? t[1] : 'e2', L ? tagTip(tg, side) : (tg === 'very_strong' ? 'In the top 10% of past setup days by the chance of ' + goal(side) + '.' : 'In the top 25% of past setup days by the chance of ' + goal(side) + '.')) : el('span', 'hsm-sub', 'Normal'));
@@ -1919,6 +1926,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         t += 'Daily re-check: a listed row keeps its tag only while its chance now (same target, same deadline) is still at or above the tag’s level; otherwise the tag is dropped. Checked on the rows of setups since ' + dT(LV.check_from) + ', with the re-check fitted only on earlier rows: on the days a row showed “Very strong”, the stock went on to reach the target by the deadline in ' + g(a.live) + ' of cases, against ' + g(a.fixed) + ' with the tag fixed on the setup day; “Strong or very strong”: ' + g(b.live) + ' against ' + g(b.fixed) + '. Rows that lost their tag reached it in only ' + g(b.dropped) + '. Part of this comes from rows that had already moved toward the target, so read a tag as “still on track”, not as an early call. ';
         if (R) t += R.judged ? 'Live record of the re-checked tags (each tagged row and day, judged at the deadline): ' + R.hits + ' of ' + R.judged + ' reached the goal (' + f(R.rate) + ', ' + R.setups + ' setups).' + (R.suspended ? ' ⚠ That is below the rate of all listed rows on the check years, so the tags are switched off until the record improves. ' : ' ') : 'Live record of the re-checked tags: logged from ' + (R.since ? dT(R.since) : 'now on') + ' and judged at each deadline; they switch off automatically if, after 20 judged setups, they do worse than all listed rows did on the check years. ';
       }
+      if (window.DIRX) t += DIRX.note(m, side, goal(side), (HX.d && HX.d.window) || '');
       if (L) t += L.judged ? 'Live record of setup-day tags (given at the time, judged at the deadline): ' + L.hits + ' of ' + L.judged + ' reached the goal (' + f(L.rate) + '; they were given ' + f(L.avg_p) + ' on average).' + (L.suspended ? ' ⚠ That is below the rate of all setup days, so the tags are switched off until the record improves.' : ' Tags switch off automatically if, after 20 judged cases, they do worse than all setup days.') : 'Live record of setup-day tags: logged from now on and judged at their deadline; they switch off automatically if, after 20 judged cases, they do worse than all setup days.';
       return t;
     }
@@ -5333,7 +5341,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       const e = sigC(c); if (!e) return td('—', 'sm');
       const L = e.live, done = L && (L.why === 'reached' || L.why === 'deadline'), nm = (t) => (TAGS_C[t] ? TAGS_C[t][0] : 'Normal');
       const x = lines([L ? (L.p != null ? 'Chance now: ' + fmtPct(L.p, 0) : L.why === 'reached' ? 'Goal reached' : 'Deadline passed') : 'Chance of +20%: ' + fmtPct(e.p, 0) + ' (setup day)',
-        L ? 'Setup day' + (e.setup_day !== c.stock_entry_bar ? ' ' + dTxt(e.setup_day) : '') + ': ' + nm(e.tag) + ', chance ' + fmtPct(e.p, 0) : '', L && L.why === 'below' ? 'Tag dropped: the chance now is below its level' : ''].filter((t) => t), 'sm');
+        L ? 'Setup day' + (e.setup_day !== c.stock_entry_bar ? ' ' + dTxt(e.setup_day) : '') + ': ' + nm(e.tag) + ', chance ' + fmtPct(e.p, 0) : '', L && L.why === 'below' ? 'Tag dropped: the chance now is below its level' : '', (e.unclear || (L && L.why === 'direction')) ? 'Big move likely, direction unclear' : '', e.opp != null ? 'Chance of the opposite move: ' + fmtPct(e.opp, 0) : ''].filter((t) => t), 'sm');
       if (sigOnC() && !done) {
         const tg = sigTagC(c), t = TAGS_C[tg], d = document.createElement('div'); d.style.margin = '0';
         const sp = document.createElement('span'); sp.className = t ? 'chip ' + t[1] : 'hs-note'; sp.textContent = t ? t[0] : 'Normal'; if (t) sp.title = t[2];
@@ -5352,6 +5360,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         t += 'Daily re-check: a candidate keeps its tag only while its chance now of reaching the same target (setup-day close plus 20%) by the same deadline is still at or above the tag’s level. On the check years, on the days a row showed “Very strong” it went on to reach the target in ' + g(a.live) + ' of cases (' + g(a.fixed) + ' with the tag fixed on the setup day); “Strong or very strong”: ' + g(b.live) + ' (' + g(b.fixed) + '); rows that lost their tag: ' + g(b.dropped) + '. Part of this comes from rows that had already moved toward the target, so read a tag as “still on track”, not as an early call. ';
       }
       if (R && R.judged) t += 'Live record of the re-checked tags (holdings and candidates are logged from the holdings rebuild): ' + R.hits + ' of ' + R.judged + ' reached the goal (' + f(R.rate) + ').';
+      if (window.DIRX) t += DIRX.note(m, 'rise', '+20%', 42);
       t += ' Higher chances come mostly from more volatile stocks, which also fall 20% more often. Candidates one condition short have no setup day, so no signal strength.';
       el.textContent = t;
     }
@@ -5742,7 +5751,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       const e = sigC(c); if (!e) return td('—', 'sm');
       const L = e.live, done = L && (L.why === 'reached' || L.why === 'deadline'), nm = (t) => (TAGS_C[t] ? TAGS_C[t][0] : 'Normal');
       const x = lines([L ? (L.p != null ? 'Chance now: ' + fmtPct(L.p, 0) : L.why === 'reached' ? 'Goal reached' : 'Deadline passed') : 'Chance of +10%: ' + fmtPct(e.p, 0) + ' (setup day)',
-        L ? 'Setup day' + (e.setup_day !== c.stock_entry_bar ? ' ' + dTxt(e.setup_day) : '') + ': ' + nm(e.tag) + ', chance ' + fmtPct(e.p, 0) : '', L && L.why === 'below' ? 'Tag dropped: the chance now is below its level' : ''].filter((t) => t), 'sm');
+        L ? 'Setup day' + (e.setup_day !== c.stock_entry_bar ? ' ' + dTxt(e.setup_day) : '') + ': ' + nm(e.tag) + ', chance ' + fmtPct(e.p, 0) : '', L && L.why === 'below' ? 'Tag dropped: the chance now is below its level' : '', (e.unclear || (L && L.why === 'direction')) ? 'Big move likely, direction unclear' : '', e.opp != null ? 'Chance of the opposite move: ' + fmtPct(e.opp, 0) : ''].filter((t) => t), 'sm');
       if (sigOnC() && !done) {
         const tg = sigTagC(c), t = TAGS_C[tg], d = document.createElement('div'); d.style.margin = '0';
         const sp = document.createElement('span'); sp.className = t ? 'chip ' + t[1] : 'hs-note'; sp.textContent = t ? t[0] : 'Normal'; if (t) sp.title = t[2];
@@ -5761,6 +5770,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         t += 'Daily re-check: a candidate keeps its tag only while its chance now of reaching the same target (setup-day close plus 10%) by the same deadline is still at or above the tag’s level. On the check years, on the days a row showed “Very strong” it went on to reach the target in ' + g(a.live) + ' of cases (' + g(a.fixed) + ' with the tag fixed on the setup day); “Strong or very strong”: ' + g(b.live) + ' (' + g(b.fixed) + '); rows that lost their tag: ' + g(b.dropped) + '. Part of this comes from rows that had already moved toward the target, so read a tag as “still on track”, not as an early call. ';
       }
       if (R && R.judged) t += 'Live record of the re-checked tags (holdings and candidates are logged from the holdings rebuild): ' + R.hits + ' of ' + R.judged + ' reached the goal (' + f(R.rate) + ').';
+      if (window.DIRX) t += DIRX.note(m, 'rise', '+10%', 21);
       t += ' Higher chances come mostly from more volatile stocks, which also fall 10% more often. Candidates one condition short have no setup day, so no signal strength.';
       el.textContent = t;
     }
@@ -7895,6 +7905,36 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
 })();
 </script>
 <!-- END estimate column helpers -->
+<!-- BEGIN direction check helpers (patch_direction_check.py) -->
+<script>
+(() => {
+  // shared by both holdings tabs and Tables C and D: the direction check's description and its walk-forward comparison
+  const f = (v) => (v == null ? '—' : (v * 100).toFixed(1) + '%');
+  const n = (v) => (v || 0).toLocaleString('en-GB');
+  const day = (s) => { try { return new Date(s + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); } catch (e) { return s; } };
+  window.DIRX = {
+    // m: the model block of the table's side (edge.setup_rise / setup_fall); g: '+20%'; days: 42
+    note: (m, side, g, days) => {
+      const D = m && m.direction; if (!D || !D.check || !D.check.tiers) return '';
+      const mv = g.replace(/^[+−-]/, ''), goalTxt = (side === 'rise' ? 'rose ' : 'fell ') + mv, oppTxt = (side === 'rise' ? 'fell ' : 'rose ') + mv;
+      const oppMove = 'a ' + mv + (side === 'rise' ? ' fall' : ' rise') + ' within ' + days + ' trading days';
+      const T = D.check.tiers, a = T.very_strong || {}, b = T.strong || {};
+      const cmp = (t, lab) => lab + ' ' + goalTxt + ' in ' + f(t.with_.hit) + ' of ' + n(t.with_.n) + ' setup days, against ' + f(t.without.hit) + ' of ' + n(t.without.n) + ' without the check, and ' + oppTxt + ' instead in ' + f(t.with_.other) + ', against ' + f(t.without.other);
+      const res = 'On the walk-forward check (setup days from ' + day(D.check.check_from) + ', each quarter fitted only on earlier data): ' + cmp(a, 'Very strong') + '; ' + cmp(b, 'Strong or better') + '.';
+      if (side === 'rise' || D.use) {
+        return ' Direction check: a Strong or Very strong tag also needs the chance of ' + g + ' to be clearly larger than the chance of the opposite move (' + oppMove + ') on the setup day, from a second model on the same setup days and factors: its share of the two chances must be at least ' + Math.round(D.cut * 100) + '% (the 60th percentile among Strong-or-better setup days of the data it was fitted on, refitted every month; about ' + (D.cut / (1 - D.cut)).toFixed(1) + ' times the opposite chance), because the chance of a big move up and of a big move down tend to rise together. A row in a tier that fails it shows Normal with “Big move likely, direction unclear”. ' + res + (D.use ? ' In use, because Very strong reached the goal more often and moved the other way less often (at least 30 cases).' : ' Not in use for this table, because it did not do that (the tags are as before).');
+      }
+      return ' Direction check (reported, not in use): the same check for this table (the chance of ' + g + ' clearly larger than the chance of ' + oppMove + '). ' + res + ' It is used only if it raises the hit rate of Very strong, so the tags here are unchanged.';
+    },
+    tip: (m, side, g, days) => {
+      const D = m && m.direction; if (!D) return '';
+      if (side !== 'rise' && !D.use) return '';
+      return ' Direction check' + (D.use ? '' : ' (not in use for this table)') + ': a tag also needs the chance of ' + g + ' to be at least ' + Math.round(D.cut * 100) + '% of that chance and the chance of the opposite move together; otherwise the row shows Normal, “Big move likely, direction unclear” (see the note under the table). The line “Chance of the opposite move” is the chance of a ' + g.replace(/^[+−-]/, '') + (side === 'rise' ? ' fall' : ' rise') + ' within ' + days + ' trading days from a second model on the same setup days.';
+    },
+  };
+})();
+</script>
+<!-- END direction check helpers -->
 <!-- BEGIN setup table tabs (scripts/patch_setup_subtabs.py) -->
   <style>
     .hs-inner-tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: thin; border-bottom: 1px solid var(--color-border-line); margin: 2px 0 0; }

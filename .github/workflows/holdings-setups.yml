@@ -81,10 +81,10 @@ jobs:
           [ -f data/holdings_study.json ] || study=yes
           if [ "${{ github.event_name }}" = "push" ]; then force=yes; fi
           # a model file written before the daily re-check of listed rows existed: rerun the study once so the re-check is fitted and tested
-          # ... and once more when it lacks the estimate column's block (edge_model.estimate_block: tenths, ceiling, comparison with the earlier estimate)
-          python3 -c "import json,sys; m=json.load(open('data/edge_model.json')); sys.exit(0 if all({'live', 'estimate'} <= set(m.get('setup_' + s) or {}) for s in ('rise', 'fall')) else 1)" 2>/dev/null || study=yes
+          # ... and once more when it lacks the estimate column's block (edge_model.estimate_block) or the direction check (edge_model.direction_compare)
+          python3 -c "import json,sys; m=json.load(open('data/edge_model.json')); sys.exit(0 if all({'live', 'estimate', 'direction'} <= set(m.get('setup_' + s) or {}) for s in ('rise', 'fall')) else 1)" 2>/dev/null || study=yes
           if [ "$study" = yes ] || [ ! -f data/holdings_study_m1.json ] || [ ! -f data/edge_model_m1.json ]; then study_m1=yes; fi
-          python3 -c "import json,sys; m=json.load(open('data/edge_model_m1.json')); sys.exit(0 if all('estimate' in (m.get('setup_' + s) or {}) for s in ('rise', 'fall')) else 1)" 2>/dev/null || study_m1=yes
+          python3 -c "import json,sys; m=json.load(open('data/edge_model_m1.json')); sys.exit(0 if all({'estimate', 'direction'} <= set(m.get('setup_' + s) or {}) for s in ('rise', 'fall')) else 1)" 2>/dev/null || study_m1=yes
           goals="${{ inputs.goals }}"; [ -n "$goals" ] || goals="m2 m1"
           case " $goals " in *" m2 "*) ;; *) study=no ;; esac
           case " $goals " in *" m1 "*) ;; *) study_m1=no ;; esac
