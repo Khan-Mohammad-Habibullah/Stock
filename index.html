@@ -7943,8 +7943,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
 <style>
   /* the most conditions met, on the setup day and now, under a stock's name (scripts/patch_conds_count.py) */
   .cn-row { display: block; margin: 0.15em 0 0.1em; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); line-height: 1.6; white-space: normal; }
-  .cn-row .cn-p { white-space: nowrap; margin-right: 0.7em; }
-  .cn-row .cn-p:last-child { margin-right: 0; }
+  .cn-row .cn-p { display: block; }
+  .cn-row .cn-g { white-space: nowrap; }
+  .cn-row .cn-and { margin-left: 0.1em; }
   .cn-n { display: inline-block; margin-left: 0.15em; padding: 0 0.45em; border: 1px solid var(--color-border-line); border-radius: 999px;
           color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); line-height: 1.45; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .cn-n.full { color: var(--color-fg); border-color: var(--color-fg-muted); font-weight: 600; }
@@ -7961,37 +7962,57 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     if (fx) return x[2] > b[2] ? x : b;
     return x[1] > b[1] || (x[1] === b[1] && x[2] < b[2]) ? x : b;
   }, null);
+  // every full match (most conditions first), then the partial match with the most conditions met; a single 0 when none is met
+  const isFull = (x) => x[2] > 0 && x[1] === x[2];
+  const pickAll = (list) => {
+    const full = list.filter(isFull).sort((a, b) => b[2] - a[2]);
+    const rest = list.filter((x) => !isFull(x) && x[1] > 0);
+    const out = full.concat(rest.length ? [pick(rest)] : []);
+    return out.length ? out : [pick(list)];
+  };
   const isFall = (k) => k.indexOf('f_') === 0;
   const fromMap = (m) => Object.keys(m).map((k) => [k, m[k][0], m[k][1]]);
-  const pill = (b, what, when, name) => {
-    const k = b[0], met = b[1], tot = b[2], full = tot > 0 && met === tot;
+  const pill = (b, what, when, name, others) => {
+    const k = b[0], met = b[1], tot = b[2], full = isFull(b), nm = name ? name(k) : k;
     const s = document.createElement('span');
     s.className = 'cn-n' + (full ? ' full' : '');
     s.textContent = met ? met + '/' + tot : '0';
-    s.title = met ? 'Most conditions met of any one ' + what + ' on ' + when + ': ' + met + ' of ' + tot + (full ? ' (every condition)' : '') + ', ' + (name ? name(k) : k) + '.'
-      : 'No condition of any ' + what + ' is met on ' + when + '.';
+    s.title = !met ? 'No condition of any ' + what + ' is met on ' + when + '.'
+      : full ? 'Every condition of the ' + what + ' ' + nm + ' is met on ' + when + ': ' + met + ' of ' + tot + '.'
+      : 'Most conditions met of any ' + (others ? 'other ' : 'one ') + what + ' on ' + when + ': ' + met + ' of ' + tot + ', ' + nm + '.';
     return s;
   };
-  const part = (label, p) => { const x = document.createElement('span'); x.className = 'cn-p'; x.append(label + ' ', p); return x; };
+  const pills = (bs, what, when, name) => {
+    const out = [], anyFull = bs.some(isFull);
+    bs.forEach((b, i) => {
+      const p = pill(b, what, when, name, anyFull && !isFull(b));
+      if (!i) { out.push(p); return; }
+      const g = document.createElement('span'), a = document.createElement('span');   // "and" stays on the line of its number
+      g.className = 'cn-g'; a.className = 'cn-and'; a.textContent = 'and';
+      g.append(a, ' ', p); out.push(g);
+    });
+    return out;
+  };
+  const part = (label, ps) => { const x = document.createElement('span'); x.className = 'cn-p'; x.append(label + ' '); ps.forEach((p, i) => { if (i) x.append(' '); x.append(p); }); return x; };
   window.CONDN = {
     // now: the latest close, or TradingView's newer daily bar; st: the stock's entry in "stocks" of holdings_setups(_m1).json (or null)
     best: (sym, side, st) => {
       const L = window.__liveSetups ? window.__liveSetups.now(sym) : null;
       if (L && L.n && L.conds) {        // TradingView has a daily bar newer than the rebuild's
         const list = Object.keys(L.conds).filter((k) => isFall(k) === (side === 'fall')).map((k) => [k, L.met[k] || 0, Object.keys(L.conds[k]).length]);
-        if (list.length) return { b: pick(list), live: true, final: !!L.final, date: L.date };
+        if (list.length) return { b: pickAll(list), live: true, final: !!L.final, date: L.date };
       }
       if (!st) return null;
       const m = side === 'rise' ? st.met_up : st.met_fall;
       const list = m ? fromMap(m) : ((side === 'rise' ? st.near_up : st.near_fall) || []).map((x) => [x[0], x[1], x[2]]);
-      return list.length ? { b: pick(list), live: false, final: true, date: st.last_date } : null;
+      return list.length ? { b: pickAll(list), live: false, final: true, date: st.last_date } : null;
     },
     // the setup day of a table row: its stored counts, otherwise its own setups (rules) that matched on that day
     sd: (row, side) => {
       if (!row || !row.setup_day) return null;
       let list = row.met_sd ? fromMap(row.met_sd) : null;
       if (!list) list = ((side === 'rise' ? row.setups : row.rules) || []).filter((x) => (x.days || []).indexOf(row.setup_day) >= 0).map((x) => { const n = (x.conds || []).length; return [x.setup || x.rule, n, n]; });
-      return list.length ? pick(list) : null;
+      return list.length ? pickAll(list) : null;
     },
     // the line under the name; name(k): the setup's or rule's name (tooltips); row: the table row (for its setup day) or null
     el: (sym, side, st, name, row) => {
@@ -7999,16 +8020,16 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       const S = window.CONDN.sd(row, side), R = window.CONDN.best(sym, side, st);
       if (!S && !R) return null;
       const x = document.createElement('span'); x.className = 'cn-row';
-      if (S) x.appendChild(part('Setup day', pill(S, what, 'the setup day (' + day(row.setup_day) + ')', name)));
+      if (S) x.appendChild(part('Setup day', pills(S, what, 'the setup day (' + day(row.setup_day) + ')', name)));
       if (R) {
         const when = R.live ? (R.final ? 'the close of ' + day(R.date) + ' (TradingView)' : 'today’s price so far (' + day(R.date) + ', TradingView; the close decides)') : 'the latest close (' + day(R.date) + ')';
-        x.appendChild(part('Now', pill(R.b, what, when, name)));
+        x.appendChild(part('Now', pills(R.b, what, when, name)));
       }
       return x;
     },
     // the Stock heading's tooltip; side: 'rise', 'fall' or '' (both); near: a table without a setup day
-    tip: (side, near) => 'The numbers under a stock: the most conditions it meets of any one ' + (side === 'rise' ? 'rise setup' : side === 'fall' ? 'fall rule' : 'rise setup (rise rows) or fall rule (fall rows)') +
-      (near ? ', now' : ', on the setup day and now') + ' (the latest close, or today’s price so far once TradingView has a newer daily bar), such as 4/5 (4 of that setup’s 5 conditions); a full match counts first. 0: none met. Hover a number for the setup and the day.',
+    tip: (side, near) => { const w = side === 'rise' ? 'rise setup' : side === 'fall' ? 'fall rule' : 'rise setup (rise rows) or fall rule (fall rows)';
+      return 'The numbers under a stock' + (near ? ', now' : ', on the setup day and now') + ' (the latest close, or today’s price so far once TradingView has a newer daily bar): every ' + w + ' it meets in full, such as 2/2, and the one with the most conditions met among the rest, such as 3/5 (3 of that setup’s 5 conditions), joined with “and”. 0: no condition met. Hover a number for the setup and the day.'; },
   };
 })();
 </script>
