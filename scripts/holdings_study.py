@@ -30,6 +30,7 @@ import holdings_forecast as FC
 import edge_model as EM
 import setups_data as SD
 import setups_lib as SL
+import setups_model as SM
 import setups_study as SS
 
 OUT = "data/holdings_study.json"
@@ -88,6 +89,55 @@ def rate_part(X, col, bcol):
                 matched=(float(R[bcol].mean()) if n else None), edge=(float(R[col].mean() - R[bcol].mean()) if n else None))
 
 
+def fifths_actual(score, y, seed=0):
+    """Actual rate of the bottom and the top fifth by score (ties broken at random with a fixed seed, so rule averages split fairly)."""
+    sc = np.asarray(score, float) + np.random.default_rng(seed).uniform(0, 1e-9, len(score))
+    g = pd.qcut(pd.Series(sc).rank(method="first"), 5, labels=False).values
+    y = np.asarray(y, float)
+    return float(y[g == 0].mean()), float(y[g == 4].mean())
+
+
+def old_raw(model, R, size_of, side):
+    """The earlier estimate's chance before its cap and rounding: its logistic model, or the highest build-year rate of the setups (rules)
+    matched that day when it fell back to the plain rate."""
+    order = SL.ORDER if side == "rise" else HF.FALL_ORDER
+    flags = R[order].fillna(False).astype(int).values
+    if model["kind"] == "model":
+        large = (R.sym.map(size_of) == "Large").astype(int).values
+        X, _, _ = (SM.design if side == "rise" else HF.design)(flags, SM.numeric(R), list(R.market.values), large, np.array(model["mean"]), np.array(model["std"]))
+        return SM.predict(X, np.array(model["coef"]))
+    rt = np.array([(model.get("build_rates") or {}).get(k) or 0.0 for k in order])
+    return np.max(np.where(flags == 1, rt[None, :], 0.0), axis=1)
+
+
+def compare_estimates(E, O, SALL, side, old_model, size_of):
+    """New (calibrated chance, capped at the best tenth) against the earlier estimate (capped and rounded as the column showed it) on the
+    walk-forward check's setup days. Beats = lower Brier score on the values shown AND a top fifth that reached the goal at least as often
+    AND a bottom fifth that reached it no more often (fifths by the chance before capping and rounding). Sets E["use"] and E["compare"]."""
+    y = O.y.values.astype(float)
+    new_raw = O.pc.values
+    new_shown = EM.shown(new_raw, E["ceiling"], E["round_to"])
+    b_n, t_n = fifths_actual(new_raw, y)
+    new = dict(brier=SM.brier(new_shown, y), brier_raw=SM.brier(new_raw, y), top5=t_n, bottom5=b_n, mean_shown=float(new_shown.mean()), max_shown=float(new_shown.max()))
+    if not old_model:
+        E.update(use=True, compare=dict(n=int(len(y)), new=new, old=None, beats=True, why="no earlier estimate for this goal and side"))
+        return E["compare"]
+    R = SALL.loc[O.row.values]
+    o_raw = old_raw(old_model, R, size_of, side)
+    o_shown = EM.shown(o_raw, old_model["cap"], old_model["round_to"], floor_cap=True)
+    b_o, t_o = fifths_actual(o_raw, y)
+    old = dict(kind=old_model["kind"], brier=SM.brier(o_shown, y), brier_raw=SM.brier(o_raw, y), top5=t_o, bottom5=b_o, mean_shown=float(o_shown.mean()),
+               max_shown=float(o_shown.max()), cap=float(old_model["cap"]))
+    beats = bool(new["brier"] < old["brier"] and t_n >= t_o and b_n <= b_o)
+    E.update(use=beats, compare=dict(n=int(len(y)), base=float(y.mean()), new=new, old=old, beats=beats,
+                                    rule="lower Brier score on the values shown, top fifth at least as high and bottom fifth at most as high"))
+    print("estimate %s: ceiling %.3f (%s), gap %.3f; new Brier %.4f (raw %.4f) top5 %.3f bottom5 %.3f | old %s Brier %.4f (raw %.4f) top5 %.3f bottom5 %.3f -> %s" % (
+        side, E["ceiling"], E["ceiling_from"], E["gap"], new["brier"], new["brier_raw"], t_n, b_n, old["kind"], old["brier"], old["brier_raw"], t_o, b_o,
+        "new" if beats else "earlier kept"))
+    print("  tenths %s: %s" % (side, ", ".join("%.3f/%.3f (%d)" % (g["est"], g["actual"], g["n"]) for g in E["tenths"])))
+    return E["compare"]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dump")
@@ -136,8 +186,10 @@ def main():
     ED = EM.add_market(pd.concat(e_parts, ignore_index=True), M)
     del e_parts, e_cs
     edge = EM.study(ED, SL.SPLIT)
-    edge = EM.study_setups(EM.add_market(pd.concat(e_setup, ignore_index=True), M), SL.SPLIT, edge, paths=paths)
-    del e_setup, paths
+    SALL = EM.add_market(pd.concat(e_setup, ignore_index=True), M)       # every setup day (rise setups and fall rules) with the model inputs
+    del e_setup
+    edge = EM.study_setups(SALL, SL.SPLIT, edge, paths=paths)
+    del paths
     for sd_ in ("rise", "fall"):
         m_ = edge["setup_" + sd_]
         print("setup-day model %s (walk-forward): AUC %.3f; all setup days check %.3f (opposite %.3f, n %d); %s; calibration %s" % (sd_, m_["auc"] or 0, m_["check"]["all"]["hit"] or 0, m_["check"]["all"]["other"] or 0, m_["check"]["all"]["n"],
@@ -227,6 +279,18 @@ def main():
         models[col] = HF.fit_and_check(R, col, cut, br)
         models[col]["build_rates"] = br
 
+    # ---- the "Estimated success rate" column: the signal-strength model's calibrated chance (edge_model.estimate) against the earlier estimate
+    # (setups_model for a rise, the fall-rule model for a fall) on the same check-year setup days; the new one is used only where it beats it
+    est_cmp = {}
+    old_models = {"rise": (json.load(open(G.path("data/setups_study.json"))).get("model") if os.path.exists(G.path("data/setups_study.json")) else None),
+                  "fall": models.get("fall")}
+    for sd_ in ("rise", "fall"):
+        m_ = edge.get("setup_" + sd_) or {}
+        if m_.get("estimate") and sd_ in EM.LAST_OOS:
+            est_cmp[sd_] = compare_estimates(m_["estimate"], EM.LAST_OOS[sd_], SALL, sd_, old_models[sd_], size_of)
+    del SALL
+    json.dump(rnd(edge, 6), open(a.edge, "w"), separators=(",", ":"))
+
     last = A.date.max()
     out = dict(
         built=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="minutes"),
@@ -235,7 +299,8 @@ def main():
         up_paths=up, base_paths=base_paths,
         fall=dict(rules=rules, order=HF.FALL_ORDER, passed=[k for k in HF.FALL_ORDER if rules[k]["passed"]], base=base_fall, paths=fall_paths, models=models,
                   bar=dict(edge_min=HF.EDGE_MIN, max_share=HF.MAX_SHARE, min_cases=SL.MIN_CASES, horizon=HF.M2, fall=HF.FALL, gap=HF.FALL_GAP)),
-        stock_days=int(len(P)), stocks=int(P.sym.nunique()), forecast=fcast, goal=a.goal, horizon=HF.M2, move=HF.FALL)
+        stock_days=int(len(P)), stocks=int(P.sym.nunique()), forecast=fcast, goal=a.goal, horizon=HF.M2, move=HF.FALL,
+        estimate={sd_: (edge.get("setup_" + sd_) or {}).get("estimate") for sd_ in ("rise", "fall")})
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     json.dump(rnd(out), open(a.out, "w"), separators=(",", ":"))
     for k in HF.FALL_ORDER:

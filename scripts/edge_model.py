@@ -9,6 +9,8 @@ volatile stock that moves a lot both ways). The tag threshold is the top quarter
 only if, on the check years, the tagged setups hit the target at least 1.25 times as often as all setups AND more often than they moved 20%
 the other way.
 """
+import math
+
 import numpy as np
 import pandas as pd
 
@@ -157,7 +159,8 @@ def study_setups(S, cut, out, paths=None):
             p = _pred(te, w, mu, sd)
             t10, t25 = np.quantile(ptr, 0.90), np.quantile(ptr, 0.75)
             oos.append(pd.DataFrame({"q": str(q), "p": p, "y": te[y].values, "yo": te[yo].values, "very_strong": p >= t10, "strong": p >= t25,
-                                     "thr_very_strong": t10, "thr_strong": t25, "sym": te.sym.values, "date": te.date.values, "rv20": te.rv20.values}))
+                                     "thr_very_strong": t10, "thr_strong": t25, "sym": te.sym.values, "date": te.date.values, "rv20": te.rv20.values,
+                                     "row": te.index.values}))
         OA = pd.concat(oos, ignore_index=True) if oos else pd.DataFrame(columns=["q", "p", "y", "yo", "very_strong", "strong", "date"])
         O = OA[pd.to_datetime(OA.date) >= cut] if len(OA) else OA
         res = dict(check=dict(all=dict(n=int(len(O)), hit=float(O.y.mean()) if len(O) else None, other=float(O.yo.mean()) if len(O) else None)),
@@ -182,6 +185,9 @@ def study_setups(S, cut, out, paths=None):
             pc = SM.predict(np.column_stack([np.ones(len(lp)), lp]), ab)
             res["calibration_raw"] = SM.groups(O.p.values, O.y.values.astype(float))
             res["calibration"] = SM.groups(pc, O.y.values.astype(float))
+            # the "Estimated success rate" column: the calibrated chance by tenths, its ceiling and range (estimate_block)
+            res["estimate"] = estimate_block(pc, O.y.values.astype(float), cut)
+            LAST_OOS[side] = O.assign(pc=pc)
         # the model from now on: every setup day with a known outcome; tier thresholds from its chances on all run starts
         w, mu, sd = _fit(T_, y)
         pall = _pred(T_[T_.start], w, mu, sd)
@@ -195,6 +201,48 @@ def study_setups(S, cut, out, paths=None):
             res["live"] = study_live(OA, paths, side, cut, res)
         out["setup_" + side] = res
     return out
+
+
+# ---- the "Estimated success rate" column of the holdings tables and of Tables C and D: the calibrated chance on the setup day, capped at the
+# actual rate of the best tenth of the walk-forward check (setup days from SPLIT, each quarter fitted only on earlier data; the best fifth when
+# that tenth has fewer than EST_MIN_TENTH cases) and then rounded to the nearest EST_ROUND (so a ceiling of 19.2% shows as 20%); the range is
+# the average gap between estimated and actual rates across the tenths. holdings_study.py compares it with the earlier estimate on the same check-year setup days and sets "use".
+EST_ROUND = 0.05
+EST_MIN_TENTH = 100
+LAST_OOS = {}         # side -> the walk-forward check rows of the last study_setups call (with the calibrated chance "pc"), for the comparison
+
+
+def estimate_block(pc, y, cut):
+    tenths, fifths = SM.groups(pc, y, k=10), SM.groups(pc, y, k=5)
+    best = max(tenths, key=lambda g: g["actual"])
+    if best["n"] >= EST_MIN_TENTH:
+        ceiling, src = best["actual"], "tenth"
+    else:
+        ceiling, src = max(g["actual"] for g in fifths), "fifth"
+    return dict(tenths=tenths, fifths=fifths, ceiling=float(ceiling), ceiling_from=src, gap=float(np.mean([abs(g["est"] - g["actual"]) for g in tenths])),
+                round_to=EST_ROUND, n=int(len(y)), base=float(np.mean(y)), check_from=str(pd.Timestamp(cut).date()), use=False)
+
+
+def shown(p, cap, step, floor_cap=False):
+    """The value the column shows: the chance capped at the ceiling, then rounded to the nearest step (vectorised). floor_cap: the earlier
+    estimate's rule, which never rounded above its cap (used only to compare with what that column showed)."""
+    p = np.minimum(np.asarray(p, float), cap)
+    est = np.round(p / step) * step
+    return np.where(est > cap + 1e-9, np.floor(cap / step + 1e-9) * step, est) if floor_cap else est
+
+
+def estimate(model, side, df):
+    """The column's estimate for one setup day (df: that day's row with the model inputs), or None when the study kept the earlier estimate
+    for this goal and side (no "estimate" block, or it did not beat the earlier one on the check years)."""
+    m = (model or {}).get("setup_" + side) or {}
+    E = m.get("estimate")
+    if not E or not E.get("use"):
+        return None
+    p, _ = score_setup(model, df, side)
+    if p is None or not np.isfinite(p):
+        return None
+    est = float(shown([p], E["ceiling"], E["round_to"])[0])
+    return dict(est=round(est, 2), lo=round(max(0.0, est - E["gap"]), 3), hi=round(min(1.0, est + E["gap"]), 3), kind="edge", p=round(float(p), 4))
 
 
 # ---- daily re-check of listed rows. A row stays listed for 42 trading days after its setup day, but its setup-day chance is fixed while the

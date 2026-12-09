@@ -25,6 +25,10 @@ import exchange_calendar as XC
 import setups_lib as SL
 import setups_model as SM
 import setups_study as SS
+import edge_features as EF
+import edge_model as EM
+import holdings_falls as HF
+import holdings_forecast as FC
 
 STO = zoneinfo.ZoneInfo("Europe/Stockholm")
 KEEP_REMOVED = 5          # rebuilds a removed name stays listed
@@ -99,6 +103,7 @@ def main():
     ap.add_argument("--out")
     ap.add_argument("--study")
     ap.add_argument("--log")
+    ap.add_argument("--edge", help="the signal-strength model (default data/edge_model.json, _m1 for the one-month goal)")
     ap.add_argument("--goal", default="m2", help="m2: +20%% within 42 trading days (Table C); m1: +10%% within 21 (Table D)")
     a = ap.parse_args()
     GL = G.use(a.goal)
@@ -239,13 +244,43 @@ def main():
         kk = (c["sym"], c["setup"], c["complete"])
         if kk not in seen:
             seen.add(kk); fin.append(c)
+    # ---- the estimate: the signal-strength model's calibrated chance on the setup day (edge_model.estimate, the same as the holdings tables),
+    # where the monthly study found it better than the earlier estimate for this goal; otherwise the earlier estimate (setups_model)
+    edge_file = a.edge or G.path("data/edge_model.json")
+    EDGE = json.load(open(edge_file)) if os.path.exists(edge_file) else None
+    use_edge = bool((((EDGE or {}).get("setup_rise") or {}).get("estimate") or {}).get("use"))
+    M_edge = None
+    if use_edge:
+        mk_of = {d["sym"]: mk for mk, rows in U.items() for d in rows}
+        xs = []
+        for s_, f_ in F.items():
+            lc_ = np.log(f_.c.astype(float))
+            xs.append(pd.DataFrame({"market": mk_of.get(s_), "date": f_.date.values, "r21": (lc_ - lc_.shift(21)).values, "r63": (lc_ - lc_.shift(63)).values}))
+        M_edge = pd.concat(xs, ignore_index=True).groupby(["market", "date"])[["r21", "r63"]].median()
+
+    def edge_est(sym, mk, day):
+        """The same inputs as the holdings tables (holdings_setups.py): fall rules, forecast inputs, the model's factors, market medians."""
+        try:
+            dfe = FC.add_inputs(HF.apply_fall_rules(F[sym].copy()))
+            dfe = EF.stock_features(dfe)
+            dfe["market"] = mk
+            dfe = EM.add_market(dfe, M_edge)
+            row = dfe[dfe.date == pd.Timestamp(day)]
+            return EM.estimate(EDGE, "rise", row) if len(row) else None
+        except Exception as e:
+            print("estimate for %s failed: %s" % (sym, e))
+            return None
+
     # ---- one setup day, target, estimate, typical dates and deadline per stock (all its complete matches share them)
     model = (study or {}).get("model")
     srate = lambda k: ((rate.get((k, "All")) or {}).get("hits", 0) / (rate.get((k, "All")) or {}).get("n", 1)) if (rate.get((k, "All")) or {}).get("rate") is not None else None
     d2 = lambda x: datetime.date.fromisoformat(x)
     by_sym = {}
     for c in fin:
-        if c["complete"] and c["market"] not in carried:
+        # a market kept from the last rebuild (no new candle) keeps its rows as they were, except when the estimate's method has changed
+        # since (the monthly study switched it): then its estimate is worked out again from the same setup day
+        redo = use_edge and c["sym"] in F and (c.get("est") or {}).get("kind") not in (None, "edge")
+        if c["complete"] and (c["market"] not in carried or redo):
             by_sym.setdefault(c["sym"], []).append(c)
     for sym, ms in by_sym.items():
         ent = min(ms, key=lambda c: c["entry_bar"])
@@ -254,8 +289,8 @@ def main():
         dq = (rate.get((best["setup"], "All")) or {}).get("days_q")
         typ = [XC.trading_days_after(mk, eb, max(1, int(round(q)))).isoformat() for q in dq] if dq else None
         row = F[sym][F[sym].date == pd.Timestamp(ent["entry_bar"])]
-        est = None
-        if len(row) and model:
+        est = edge_est(sym, mk, ent["entry_bar"]) if (use_edge and len(row)) else None
+        if est is None and len(row) and model:
             est = SM.estimate(model, {c["setup"] for c in ms}, row.iloc[0], mk, ent["size"], srate(best["setup"]))
         info = (rate.get((best["setup"], "All")) or {})
         for c in ms:
@@ -301,7 +336,8 @@ def main():
             if n_since < SL.HORIZON:
                 continue   # the earlier entry is still within its 42 sessions
         entry = dict(sym=c["sym"], name=c["name"], market=c["market"], setup=c["setup"], first_seen=c["first_seen"], entry_close=c["entry_close"],
-                     invalid=c["invalid"], cur=c["cur"], status="open", entry_bar=c["entry_bar"], est=(c["est"]["est"] if c.get("est") else None))
+                     invalid=c["invalid"], cur=c["cur"], status="open", entry_bar=c["entry_bar"], est=(c["est"]["est"] if c.get("est") else None),
+                     est_kind=(c["est"].get("kind") if c.get("est") else None))
         LOG.append(entry); logged[(c["sym"], c["setup"])] = entry
     for e in LOG:
         if e["status"] != "open" or e["sym"] not in F:
@@ -333,7 +369,8 @@ def main():
         bar_date=max(last_bar.values()) if last_bar else None, last_bar=last_bar, carried=carried, errors=notes_err,
         skipped=[dict(sym=s, reason=r) for s, r in sorted(err.items())],
         universe={k: len(v) for k, v in U.items()}, first_run=prev is None,
-        candidates=fin, removed=removed, live=live, live_est=live_est, calendar=cal)
+        candidates=fin, removed=removed, live=live, live_est=live_est, calendar=cal,
+        estimate=(dict((EDGE.get("setup_rise") or {}).get("estimate") or {}, model_built=EDGE.get("built")) if EDGE and (EDGE.get("setup_rise") or {}).get("estimate") else None))
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     json.dump(out, open(a.out, "w"), separators=(",", ":"))
     json.dump(LOG, open(a.log, "w"), separators=(",", ":"))

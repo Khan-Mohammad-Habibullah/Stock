@@ -444,7 +444,11 @@ def main():
             ks = sorted(W, key=lambda k: (-(srate(k) if srate(k) is not None else -1), SL.ORDER.index(k)))
             best = ks[0]
             sd_date = datetime.date.fromisoformat(dates[sd])
-            est = SM.estimate(model, set(ks), rsd, mk, size, srate(best)) if model else None
+            # the estimate column: the signal-strength model's calibrated chance (capped, rounded) where the monthly study found it better than
+            # the earlier estimate for this goal; otherwise the earlier estimate (setups_model) as before
+            est = EM.estimate(EDGE, "rise", df.iloc[[sd]]) if EDGE else None
+            if est is None:
+                est = SM.estimate(model, set(ks), rsd, mk, size, srate(best)) if model else None
             dq = (stats.get((best, "All")) or {}).get("days_q")
             lv = SL.levels(best, df.iloc[W[best]["first"]])
             target = float(rsd.c) * (1 + SL.RISE)
@@ -478,7 +482,9 @@ def main():
             best = ks[0]
             sd_date = datetime.date.fromisoformat(dates[sd])
             lvl = float(HF.fall_level(df).iloc[sd])
-            ef = HF.estimate(fmodels.get("fall"), set(ks), rsd, mk, size, rf(best))
+            ef = EM.estimate(EDGE, "fall", df.iloc[[sd]]) if EDGE else None
+            if ef is None:
+                ef = HF.estimate(fmodels.get("fall"), set(ks), rsd, mk, size, rf(best))
             after = df.c.values[sd + 1:]
             mn1 = float(after[:HF.M2].min()) if len(after) else None
             status = ("fell" if mn1 and mn1 <= rsd.c * (1 - HF.FALL) else "above" if r_now.c > lvl else "still" if any(Wf[k]["today"] for k in ks) else "gone")
@@ -679,11 +685,12 @@ def main():
     for r in rows_up:
         if ("up", r["sym"], r["setup_day"]) not in have:
             LOGD.append(dict(kind="up", sym=r["sym"], name=r["name"], market=r["market"], setup_day=r["setup_day"], setups=[x["setup"] for x in r["setups"]], best=r["best"],
-                             entry_close=r["setup_close"], est=(r["est"]["est"] if r["est"] else None), hist=srate(r["best"]), first_seen=local.date().isoformat(), status="open"))
+                             entry_close=r["setup_close"], est=(r["est"]["est"] if r["est"] else None), est_kind=(r["est"]["kind"] if r["est"] else None),
+                             hist=srate(r["best"]), first_seen=local.date().isoformat(), status="open"))
     for r in rows_fall:
         if ("fall", r["sym"], r["setup_day"]) not in have:
             LOGD.append(dict(kind="fall", sym=r["sym"], name=r["name"], market=r["market"], setup_day=r["setup_day"], rules=[x["rule"] for x in r["rules"]], best=r["best"],
-                             entry_close=r["setup_close"], est=(r["est"]["est"] if r["est"] else None),
+                             entry_close=r["setup_close"], est=(r["est"]["est"] if r["est"] else None), est_kind=(r["est"]["kind"] if r["est"] else None),
                              hist=r["rules"][0]["rate"], first_seen=local.date().isoformat(), status="open"))
     for e in LOGD:
         if e["sym"] in frames and "lag" not in e:   # trading days between the setup day and the rebuild that first logged it
