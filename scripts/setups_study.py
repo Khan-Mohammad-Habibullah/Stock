@@ -8,6 +8,7 @@ Runs on the first weekend of each month from GitHub Actions (see .github/workflo
 """
 import argparse
 import datetime
+import itertools
 import json
 import os
 import statistics
@@ -18,6 +19,7 @@ import pandas as pd
 
 sys.path.insert(0, os.path.dirname(__file__))
 import goals as G
+import holdings_falls as HF
 import setups_data as SD
 import setups_lib as SL
 import setups_model as SM
@@ -25,6 +27,8 @@ import setups_model as SM
 OUT = "data/setups_study.json"
 MARKETS = [m["k"] for m in SD.MARKETS]
 EX_PER = 6   # most recent hits and misses kept per setup and market for Table B
+COMBO_MIN = 25   # combinations of setups (fall rules) on the same day: a rate is kept from this many cases
+COMBO_MAX = 3    # singles, pairs and trios
 
 
 def build_frames(bars, market_of):
@@ -106,6 +110,62 @@ def study(A, U, bars):
     return stats, examples, base, cases
 
 
+def combos(A):
+    """The goal-hit rate of every setup, pair and trio of setups present on the same day, and the same for the six fall rules against the
+    fall goal (the holdings tabs color a row's stock name by the best combination it had on its setup day).
+
+    Cases are counted as the study above counts them: days from the start of the study on which every setup of the combination is met
+    (others may be met too), one per stock and combination, the next ignored for the goal's window (SL.decluster), resolved outcomes only.
+    Rise: the goal is a close at least SL.RISE above the setup-day close within SL.HORIZON trading days ("hit"); the opposite move a close
+    at least as far below it in the same window. Fall rules: the goal is that fall (holdings_falls.outcomes), the opposite move that rise.
+    Kept from COMBO_MIN cases, with the cases, hits, number of stocks, opposite-move rate and the months the cases came from."""
+    cols = ["sym", "date", "c", "hit", "sma50", "sma200", "macdh", "ll40", "hh40", "vr", "rsi", "slope50", "atr", "vs50", "breadth"]
+    parts = []
+    for _, g in A[cols + SL.ORDER].groupby("sym", sort=False):
+        g = HF.apply_fall_rules(g.copy())
+        g = HF.outcomes(g)
+        parts.append(g[["fall"] + HF.FALL_ORDER])
+    Fx = pd.concat(parts).reindex(A.index)
+    sym, date = A.sym.values, A.date
+    ym = date.dt.strftime("%Y-%m").values
+    inP = (date >= SL.STUDY_FROM).values
+    hit, fall = A.hit.values, Fx["fall"].values
+
+    def run(keys, flags, y, opp):
+        out = []
+        for r in range(1, COMBO_MAX + 1):
+            for ks in itertools.combinations(keys, r):
+                m = inP.copy()
+                for k in ks:
+                    m &= flags[k]
+                if m.sum() < COMBO_MIN:
+                    continue
+                by = {}
+                for i in np.flatnonzero(m):
+                    by.setdefault(sym[i], []).append(int(i))
+                keep = np.array(sorted(SL.decluster(by)), dtype=int)
+                keep = keep[~np.isnan(y[keep])]
+                n = len(keep)
+                if n < COMBO_MIN:
+                    continue
+                hits = int(np.nansum(y[keep]))
+                months = {}
+                for i in keep:
+                    e = months.setdefault(ym[i], [0, 0])
+                    e[0] += 1
+                    e[1] += int(y[i] == 1)
+                out.append(dict(k=list(ks), n=n, hits=hits, rate=round(hits / n, 4), stocks=len({sym[i] for i in keep}),
+                                opp=round(float(np.mean(opp[keep] == 1)), 4), months=dict(sorted(months.items()))))
+        out.sort(key=lambda x: (-x["rate"], -x["n"]))
+        return out
+
+    rise = run(SL.ORDER, {k: A[k].fillna(False).astype(bool).values for k in SL.ORDER}, hit, fall)
+    fallc = run(HF.FALL_ORDER, {k: Fx[k].fillna(False).astype(bool).values for k in HF.FALL_ORDER}, fall, hit)
+    names = {k: SL.SETUPS[k]["name"] for k in SL.ORDER}
+    names.update({k: HF.FALL_RULES[k]["name"] for k in HF.FALL_ORDER})
+    return dict(min_cases=COMBO_MIN, max_size=COMBO_MAX, gap=SL.HORIZON, move=SL.RISE, names=names, rise=rise, fall=fallc)
+
+
 def notes(U, bars, err):
     out = []
     for mk, rows in U.items():
@@ -145,6 +205,7 @@ def main():
     stats, examples, base, cases = study(A, U, bars)
     uni_size = {d["sym"]: d["size"] for rows in U.values() for d in rows}
     model = SM.fit_and_check(A, cases, uni_size, pd.Timestamp(SL.SPLIT))
+    cmb = combos(A)
     last = A.date.max()
     out = dict(
         built=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="minutes"),
@@ -153,7 +214,7 @@ def main():
         stocks=dict(total=sum(len(v) for v in U.values()), with_data=len(bars), per_market={k: len(v) for k, v in U.items()}),
         stock_days=int(A[(A.date >= SL.STUDY_FROM) & A.hit.notna()].shape[0]),
         setups={k: dict(name=SL.SETUPS[k]["name"], short=SL.SETUPS[k]["short"], conditions=[c[1] for c in SL.SETUPS[k]["conds"]], group=SL.SETUPS[k].get("group", "core"), added=SL.SETUPS[k].get("added")) for k in SL.ORDER},
-        order=SL.ORDER, base=base, model=model, stats=stats, examples=examples, left_out=notes(U, bar_notes, err))
+        order=SL.ORDER, base=base, model=model, stats=stats, examples=examples, left_out=notes(U, bar_notes, err), combos=cmb)
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     json.dump(out, open(a.out, "w"), separators=(",", ":"))
     # Table C always uses the latest study's success rates: update them in the current candidate file without touching its names

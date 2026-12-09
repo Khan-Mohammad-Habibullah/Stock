@@ -675,6 +675,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     <p class="hs-note" id="hsx-up-one" hidden></p>
     <div class="tbl-wrap"><table class="hold scr" id="hsx-up-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="hsx-up-empty" hidden></p>
+    <p class="hs-note cmb-note" id="hsx-up-cmb"></p>
     <p class="hs-note" id="hsx-up-live"></p>
     <p class="hs-note" id="hsx-up-edge"></p>
     <p class="hs-note" id="hsx-up-how"></p>
@@ -691,6 +692,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     <p class="hs-note" id="hsx-fall-one" hidden></p>
     <div class="tbl-wrap" id="hsx-fall-wrap"><table class="hold scr" id="hsx-fall-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="hsx-fall-empty" hidden></p>
+    <p class="hs-note cmb-note" id="hsx-fall-cmb"></p>
     <p class="hs-note" id="hsx-fall-live"></p>
     <p class="hs-note" id="hsx-fall-edge"></p>
     <p class="hs-note" id="hsx-fall-how"></p>
@@ -707,6 +709,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     <div class="ctl"><select id="hsx-dn-from" aria-label="Which table the rows came from"></select><select id="hsx-dn-res" aria-label="Whether the goal was reached by the deadline"></select><span class="count" id="hsx-dn-shown"></span></div>
     <div class="tbl-wrap" id="hsx-dn-wrap"><table class="hold scr" id="hsx-dn-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="hsx-dn-empty" hidden></p>
+    <p class="hs-note cmb-note" id="hsx-dn-cmb"></p>
   </div>
   <script>
   document.addEventListener('DOMContentLoaded', function () {
@@ -728,6 +731,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const nameTd = (r, side) => {
       const c = el('td', 'nm');
       if (typeof openChart === 'function') { const b = el('button', 'chart-link', r.name); b.type = 'button'; b.addEventListener('click', (e) => { e.stopPropagation(); openChart(r.sym, r.name); }); c.appendChild(b); } else c.appendChild(el('span', null, r.name));
+      if (side && r.setup_day && window.COMBX) COMBX.paint(c.firstChild, r, side, HX.su);   // colored by the setup combination of the setup day (scripts/patch_combo_colors.py)
       c.append(document.createTextNode(' '), el('span', 'tk', r.sym.split(':')[1]));
       // the most conditions met of any one rise setup or fall rule, on the setup day (table rows) and now (scripts/patch_conds_count.py)
       if (side && window.CONDN) { const n = CONDN.el(r.sym, side, (HX.d && (HX.d.stocks || []).find((x) => x.sym === r.sym)) || null, side === 'rise' ? sname : fname, r); if (n) c.appendChild(n); }
@@ -1266,6 +1270,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       $('hsx-up-live').textContent = lu.n_est >= 30 ? (lu.warn ? '⚠ The estimates are running too high: ' : 'Live check: ') + 'of ' + lu.n_est + ' holdings’ setups judged so far, the average estimated success rate was ' + pct(lu.avg_est) + ' and ' + pct(lu.actual) + ' reached +20% within 42 trading days.' : 'Live check of this table: ' + lu.resolved + ' of ' + lu.logged + ' logged setups judged so far; the comparison with the estimates is shown from 30. It counts only this table’s own cases, logged within two trading days of their setup day (the ones already in the window when the table started are left out, because their outcome was partly known).';
       $('hsx-up-how').textContent = 'How it is worked out: a holding is listed when a setup started on one of its last ' + d.window + ' completed trading days on its own exchange, so it stays until the deadline, and the target (setup-day close plus 20%), the deadline (42 trading days), the typical date and the estimated success rate (the same model as Table C on the Strategy tab) count from that setup day. The six forecast columns count from the latest close instead: a statistical model scales each stock’s range by its own volatility and shifts it by how stocks with the same setups, chart readings and market did against the other stocks on the same day in the past, so it does not forecast the market’s own swings. Readings come from TradingView and the history from the study’s adjusted daily bars (a holding whose latest close differs between the two by more than 1% is skipped and listed below); the stock list behind the past data leaves out companies that fell and dropped out, so the history looks better than it was, and none of this is advice.';
       $('hsx-up-check').textContent = fcCheck(st);
+      if (window.COMBX) COMBX.notes('hsx', HX);   // name colors: legend and caveats (scripts/patch_combo_colors.py)
       $('hsx-fall-check').textContent = fcCheck(st);
       coverage($('hsx-up-cov')); stamp('hsx-up-stamp');
 
@@ -1391,6 +1396,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     <p class="hs-note" id="hsm-up-one" hidden></p>
     <div class="tbl-wrap"><table class="hold scr" id="hsm-up-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="hsm-up-empty" hidden></p>
+    <p class="hs-note cmb-note" id="hsm-up-cmb"></p>
     <p class="hs-note" id="hsm-up-live"></p>
     <p class="hs-note" id="hsm-up-edge"></p>
     <p class="hs-note" id="hsm-up-how"></p>
@@ -1407,6 +1413,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     <p class="hs-note" id="hsm-fall-one" hidden></p>
     <div class="tbl-wrap" id="hsm-fall-wrap"><table class="hold scr" id="hsm-fall-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="hsm-fall-empty" hidden></p>
+    <p class="hs-note cmb-note" id="hsm-fall-cmb"></p>
     <p class="hs-note" id="hsm-fall-live"></p>
     <p class="hs-note" id="hsm-fall-edge"></p>
     <p class="hs-note" id="hsm-fall-how"></p>
@@ -1423,6 +1430,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     <div class="ctl"><select id="hsm-dn-from" aria-label="Which table the rows came from"></select><select id="hsm-dn-res" aria-label="Whether the goal was reached by the deadline"></select><span class="count" id="hsm-dn-shown"></span></div>
     <div class="tbl-wrap" id="hsm-dn-wrap"><table class="hold scr" id="hsm-dn-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="hsm-dn-empty" hidden></p>
+    <p class="hs-note cmb-note" id="hsm-dn-cmb"></p>
   </div>
   <script>
   document.addEventListener('DOMContentLoaded', function () {
@@ -1444,6 +1452,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const nameTd = (r, side) => {
       const c = el('td', 'nm');
       if (typeof openChart === 'function') { const b = el('button', 'chart-link', r.name); b.type = 'button'; b.addEventListener('click', (e) => { e.stopPropagation(); openChart(r.sym, r.name); }); c.appendChild(b); } else c.appendChild(el('span', null, r.name));
+      if (side && r.setup_day && window.COMBX) COMBX.paint(c.firstChild, r, side, HX.su);   // colored by the setup combination of the setup day (scripts/patch_combo_colors.py)
       c.append(document.createTextNode(' '), el('span', 'tk', r.sym.split(':')[1]));
       // the most conditions met of any one rise setup or fall rule, on the setup day (table rows) and now (scripts/patch_conds_count.py)
       if (side && window.CONDN) { const n = CONDN.el(r.sym, side, (HX.d && (HX.d.stocks || []).find((x) => x.sym === r.sym)) || null, side === 'rise' ? sname : fname, r); if (n) c.appendChild(n); }
@@ -1982,6 +1991,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       $('hsm-up-live').textContent = lu.n_est >= 30 ? (lu.warn ? '⚠ The estimates are running too high: ' : 'Live check: ') + 'of ' + lu.n_est + ' holdings’ setups judged so far, the average estimated success rate was ' + pct(lu.avg_est) + ' and ' + pct(lu.actual) + ' reached +10% within 21 trading days.' : 'Live check of this table: ' + lu.resolved + ' of ' + lu.logged + ' logged setups judged so far; the comparison with the estimates is shown from 30. It counts only this table’s own cases, logged within two trading days of their setup day (the ones already in the window when the table started are left out, because their outcome was partly known).';
       $('hsm-up-how').textContent = 'How it is worked out: a holding is listed when a setup started on one of its last ' + d.window + ' completed trading days on its own exchange, so it stays until the deadline, and the target (setup-day close plus 10%), the deadline (21 trading days), the typical date and the estimated success rate (the same model as Table D on the Strategy tab) count from that setup day. The six forecast columns count from the latest close instead: a statistical model scales each stock’s range by its own volatility and shifts it by how stocks with the same setups, chart readings and market did against the other stocks on the same day in the past, so it does not forecast the market’s own swings. Readings come from TradingView and the history from the study’s adjusted daily bars (a holding whose latest close differs between the two by more than 1% is skipped and listed below); the stock list behind the past data leaves out companies that fell and dropped out, so the history looks better than it was, and none of this is advice.';
       $('hsm-up-check').textContent = fcCheck(st);
+      if (window.COMBX) COMBX.notes('hsm', HX);   // name colors: legend and caveats (scripts/patch_combo_colors.py)
       $('hsm-fall-check').textContent = fcCheck(st);
       coverage($('hsm-up-cov')); stamp('hsm-up-stamp');
 
@@ -8034,6 +8044,119 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
 })();
 </script>
 <!-- END conditions-met helpers -->
+<!-- BEGIN setup-combination colors (patch_combo_colors.py) -->
+<style>
+  /* stock names colored by the setup combination of the setup day (scripts/patch_combo_colors.py) */
+  :root { --cmb-g: #286f45; --cmb-b: #2f63a8; --cmb-r: #b6382c; --cmb-o: #a24f0c; }
+  @media (prefers-color-scheme: dark) { :root { --cmb-g: #5cc189; --cmb-b: #7aa9e6; --cmb-r: #ee7d6f; --cmb-o: #e6a15e; } }
+  td.nm .cmb-rise3, td.nm .cmb-rise2 { color: var(--cmb-g); }
+  td.nm .cmb-rise1 { color: var(--cmb-b); }
+  td.nm .cmb-fall3, td.nm .cmb-fall2 { color: var(--cmb-r); }
+  td.nm .cmb-fall1 { color: var(--cmb-o); }
+  td.nm .cmb-rise3, td.nm .cmb-fall3 { font-weight: 700; }
+  .cmb-note .cmb-k { font-weight: 600; }
+  .cmb-note .cmb-k.r3, .cmb-note .cmb-k.r2 { color: var(--cmb-g); } .cmb-note .cmb-k.r1 { color: var(--cmb-b); }
+  .cmb-note .cmb-k.f3, .cmb-note .cmb-k.f2 { color: var(--cmb-r); } .cmb-note .cmb-k.f1 { color: var(--cmb-o); }
+  .cmb-note .cmb-k.r3, .cmb-note .cmb-k.f3 { font-weight: 700; }
+  .cmb-note .cmb-k.r2, .cmb-note .cmb-k.r1, .cmb-note .cmb-k.f2, .cmb-note .cmb-k.f1 { font-weight: 400; }
+</style>
+<script>
+(() => {
+  // shared by both holdings setup tabs: the color of a row's stock name from the best setup combination of its setup day
+  const LV = [[0.70, 3], [0.65, 2], [0.60, 1]];
+  const level = (p) => { for (const [t, l] of LV) if (p >= t) return l; return 0; };
+  const rate = (x) => x.hits / x.n;                       // unrounded: 17 of 26 = 65.4% counts as 65% or more
+  const pc = (v) => Math.round(v * 100) + '%';
+  const DEEP = ['oversold', 'wash_turn', 'deep_dry', 'deep_vol', 'wash_bounce', 'os60', 'os_hv', 'f_wash'];
+  // the setups (fall rules) met in full on the row's setup day
+  const fullSet = (row, side) => {
+    if (row.met_sd) return Object.keys(row.met_sd).filter((k) => row.met_sd[k][1] > 0 && row.met_sd[k][0] === row.met_sd[k][1]);
+    return ((side === 'rise' ? row.setups : row.rules) || []).filter((x) => (x.days || []).indexOf(row.setup_day) >= 0).map((x) => x.setup || x.rule);
+  };
+  const best = (row, side, su) => {
+    const C = su && su.combos; if (!C || !row || !row.setup_day) return null;
+    const have = new Set(fullSet(row, side));
+    let b = null;
+    (C[side === 'rise' ? 'rise' : 'fall'] || []).forEach((x) => {
+      if (x.k.every((k) => have.has(k)) && (!b || rate(x) > rate(b) || (rate(x) === rate(b) && x.n > b.n))) b = x;
+    });
+    return b;
+  };
+  const mv = (su) => Math.round(((su.combos && su.combos.move) || su.rise || 0.2) * 100) + '%';
+  const days = (su) => (su.combos && su.combos.gap) || su.horizon || 42;
+  const cname = (x, su) => x.k.map((k) => (su.combos.names || {})[k] || k).join(' + ');
+  const tip = (x, side, su) => cname(x, su) + ': ' + (side === 'rise' ? 'reached +' + mv(su) : 'fell ' + mv(su)) + ' in ' + pc(rate(x)) + ' of ' + x.n + ' past cases (' + x.stocks + ' stocks); ' +
+    (side === 'rise' ? 'fell ' : 'rose ') + mv(su) + ' instead in ' + pc(x.opp) + '.';
+  // 95% range of a rate from n cases (Wilson)
+  const wilson = (h, n) => { const z = 1.96, p = h / n, d = 1 + z * z / n, c = (p + z * z / (2 * n)) / d, w = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d; return [c - w, c + w]; };
+  const el = (tag, cls, txt) => { const x = document.createElement(tag); if (cls) x.className = cls; if (txt != null) x.textContent = txt; return x; };
+  const key = (cls, txt) => el('span', 'cmb-k ' + cls, txt);
+  // the legend and the caveats of one side, as nodes
+  const legend = (side, su) => {
+    const C = su.combos, g = side === 'rise' ? '+' + mv(su) : 'a fall of ' + mv(su), list = C[side] || [];
+    const on = list.filter((x) => level(rate(x)) > 0);
+    const out = [];
+    const keys = side === 'rise' ? [['r3', 'bold green'], ['r2', 'green'], ['r1', 'blue']] : [['f3', 'bold red'], ['f2', 'red'], ['f1', 'orange']];
+    out.push('Stock name colors: the historical rate of ' + g + ' within ' + days(su) + ' trading days of the best combination of ' + (side === 'rise' ? 'setups' : 'fall rules') +
+      ' the row met in full on its setup day (one, two or three on the same day; from the monthly study, combinations with at least ' + C.min_cases + ' past cases): ',
+      key(keys[0][0], keys[0][1]), ' 70% or more, ', key(keys[1][0], keys[1][1]), ' 65% to under 70%, ', key(keys[2][0], keys[2][1]), ' 60% to under 65%; no color under 60%. ');
+    if (!on.length) {
+      const b = list[0];
+      out.push('No combination reaches 60% in the latest study' + (b ? ' (best: ' + cname(b, su) + ', ' + pc(rate(b)) + ' of ' + b.n + ' cases)' : '') + ', so no names are colored here; the colors switch on by themselves if a later monthly study finds one.');
+      return out;
+    }
+    out.push('Hover a colored name for its combination and cases. ');
+    const deep = on.filter((x) => x.k.every((k) => DEEP.indexOf(k) >= 0)).length;
+    const cases = on.reduce((a, x) => a + x.n, 0);
+    const inP = on.reduce((a, x) => a + Object.entries(x.months).filter(([m]) => (m >= '2022-06' && m <= '2022-10') || m === '2025-04').reduce((s, [, v]) => s + v[0], 0), 0);
+    const late = on.map((x) => Object.entries(x.months).filter(([m]) => m >= '2024-07').reduce((s, [, v]) => s + v[0], 0));
+    const top = on.slice().sort((a, b) => rate(b) - rate(a) || b.n - a.n)[0], ci = wilson(top.hits, top.n);
+    out.push('Caveats: ' + (deep === on.length ? 'these are ' : (on.length - deep) + ' of the ' + on.length + ' combinations aside, these are ') +
+      'deep-fall or washout setups that fire after market-wide sell-offs and win when the market rebounds; ' +
+      pc(inP / cases) + ' of their cases come from June–October 2022 and April 2025; the samples are small (' + Math.min(...on.map((x) => x.n)) + ' to ' + Math.max(...on.map((x) => x.n)) +
+      ' cases each: ' + pc(rate(top)) + ' of ' + top.n + ' could be anywhere from about ' + pc(ci[0]) + ' to ' + pc(ci[1]) + '); and only ' +
+      (Math.min(...late) === Math.max(...late) ? Math.min(...late) : Math.min(...late) + ' to ' + Math.max(...late)) + ' cases of each are from July 2024 or later. A past rate, not a forecast.');
+    return out;
+  };
+  window.COMBX = {
+    best, level, rate, tip,
+    // color the name element of a table row (rise, fall or finished) by its setup-day combination
+    paint: (nameEl, row, side, su) => {
+      if (!nameEl || !su) return;
+      const x = best(row, side, su); if (!x) return;
+      const l = level(rate(x)); if (!l) return;
+      nameEl.classList.add('cmb-' + side + l);
+      nameEl.title = tip(x, side, su);
+    },
+    // the notes under the three tables of one tab (pre: 'hsx' or 'hsm'); H: that tab's state (study, finished rows)
+    notes: (pre, H) => {
+      const su = H && H.su; if (!su || !su.combos) return;
+      const set = (id, nodes) => { const p = document.getElementById(id); if (p) p.replaceChildren(...nodes); };
+      set(pre + '-up-cmb', legend('rise', su));
+      set(pre + '-fall-cmb', legend('fall', su));
+      // finished rows: how the colored ones did
+      const done = (H.dd && H.dd.done) || [], by = {};
+      done.forEach((r) => {
+        const x = best(r, r.side, su), l = x ? level(rate(x)) : 0; if (!l) return;
+        const k = (r.side === 'rise' ? 'r' : 'f') + l, o = r.outcome || {};
+        by[k] = by[k] || [0, 0]; by[k][0] += 1; if (o.achieved) by[k][1] += 1;
+      });
+      const NM = { r3: 'bold green', r2: 'green', r1: 'blue', f3: 'bold red', f2: 'red', f1: 'orange' };
+      const nodes = ['Stock names are colored as in the Rise setups and Fall patterns tabs, by the best combination of setups (fall rules) the row met in full on its setup day: rise ',
+        key('r3', 'bold green'), ' 70% or more, ', key('r2', 'green'), ' 65% to under 70%, ', key('r1', 'blue'), ' 60% to under 65% of past cases reached +' + mv(su) + '; fall ',
+        key('f3', 'bold red'), ', ', key('f2', 'red'), ', ', key('f1', 'orange'), ' for the same rates of a ' + mv(su) + ' fall (see the notes there for the caveats). '];
+      const ks = Object.keys(NM).filter((k) => by[k]);
+      if (!ks.length) nodes.push('None of the rows here has a colored name.');
+      else {
+        nodes.push('How the colored rows here did: ');
+        ks.forEach((k, i) => { nodes.push(key(k, NM[k]), ' ' + by[k][1] + ' of ' + by[k][0] + ' reached ' + (k[0] === 'r' ? 'the goal' : 'the fall') + (i < ks.length - 1 ? '; ' : '.')); });
+      }
+      set(pre + '-dn-cmb', nodes);
+    },
+  };
+})();
+</script>
+<!-- END setup-combination colors -->
 <!-- BEGIN setup table tabs (scripts/patch_setup_subtabs.py) -->
   <style>
     .hs-inner-tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: thin; border-bottom: 1px solid var(--color-border-line); margin: 2px 0 0; }
