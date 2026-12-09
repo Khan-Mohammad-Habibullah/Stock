@@ -10,7 +10,11 @@ is colored by the historical goal-hit rate of the best combination of setups (fa
   * rise: 70% or more bold green, 65% to under 70% green, 60% to under 65% bold blue, 55% to under 60% blue, under 55% unchanged;
     fall: 70% or more bold red, 65% to under 70% red, 60% to under 65% bold orange, 50% to under 60% orange, under 50% unchanged
     (second version, 9 Dec 2026; the first had three levels from 60% on both sides);
-  * a colored name's tooltip gives the combination, its rate, cases, stocks and opposite-move rate;
+  * live (third version, 9 Dec 2026): a row in the Rise setups / Fall patterns tables, a near-match row and a stock in the "Matching now"
+    boxes is also colored by the best combination it meets in full now: TradingView's newer daily bar from the live setup matching
+    (re-checked every minute, so the color changes within a minute of a match), otherwise the latest close; a table row takes the higher
+    of its setup-day and its current color. Finished rows keep their setup-day color (the record);
+  * a colored name's tooltip gives the combination, its rate, cases, stocks and opposite-move rate (setup day and/or now);
   * a note under each table gives the legend and the caveats, worked out from the same data (and, under Finished setups, how the
     colored rows did).
 Running it again changes nothing.
@@ -26,11 +30,12 @@ HELPERS = MARK + """
   /* stock names colored by the setup combination of the setup day (scripts/patch_combo_colors.py) */
   :root { --cmb-g: #286f45; --cmb-b: #2f63a8; --cmb-r: #b6382c; --cmb-o: #a24f0c; }
   @media (prefers-color-scheme: dark) { :root { --cmb-g: #5cc189; --cmb-b: #7aa9e6; --cmb-r: #ee7d6f; --cmb-o: #e6a15e; } }
-  td.nm .cmb-rise4, td.nm .cmb-rise3, .cmb-note .cmb-k.r4, .cmb-note .cmb-k.r3 { color: var(--cmb-g); }
-  td.nm .cmb-rise2, td.nm .cmb-rise1, .cmb-note .cmb-k.r2, .cmb-note .cmb-k.r1 { color: var(--cmb-b); }
-  td.nm .cmb-fall4, td.nm .cmb-fall3, .cmb-note .cmb-k.f4, .cmb-note .cmb-k.f3 { color: var(--cmb-r); }
-  td.nm .cmb-fall2, td.nm .cmb-fall1, .cmb-note .cmb-k.f2, .cmb-note .cmb-k.f1 { color: var(--cmb-o); }
+  :is(td.nm, td.lv-stock) :is(.cmb-rise4, .cmb-rise3), .cmb-note .cmb-k.r4, .cmb-note .cmb-k.r3 { color: var(--cmb-g); }
+  :is(td.nm, td.lv-stock) :is(.cmb-rise2, .cmb-rise1), .cmb-note .cmb-k.r2, .cmb-note .cmb-k.r1 { color: var(--cmb-b); }
+  :is(td.nm, td.lv-stock) :is(.cmb-fall4, .cmb-fall3), .cmb-note .cmb-k.f4, .cmb-note .cmb-k.f3 { color: var(--cmb-r); }
+  :is(td.nm, td.lv-stock) :is(.cmb-fall2, .cmb-fall1), .cmb-note .cmb-k.f2, .cmb-note .cmb-k.f1 { color: var(--cmb-o); }
   td.nm :is(.cmb-rise4, .cmb-rise2, .cmb-fall4, .cmb-fall2), .cmb-note .cmb-k:is(.r4, .r2, .f4, .f2) { font-weight: 700; }
+  .lv-box td.lv-stock .chart-link:is(.cmb-rise4, .cmb-rise2, .cmb-fall4, .cmb-fall2) { font-weight: 800; }
   .cmb-note .cmb-k:is(.r3, .r1, .f3, .f1) { font-weight: 400; }
 </style>
 <script>
@@ -49,6 +54,24 @@ HELPERS = MARK + """
   const fullSet = (row, side) => {
     if (row.met_sd) return Object.keys(row.met_sd).filter((k) => row.met_sd[k][1] > 0 && row.met_sd[k][0] === row.met_sd[k][1]);
     return ((side === 'rise' ? row.setups : row.rules) || []).filter((x) => (x.days || []).indexOf(row.setup_day) >= 0).map((x) => x.setup || x.rule);
+  };
+  const isFall = (k) => k.indexOf('f_') === 0;
+  const day = (d) => { try { return new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); } catch (e) { return d; } };
+  // the setups (fall rules) met in full now: TradingView's newer daily bar (live setup matching), otherwise the latest close of the rebuild
+  const nowSet = (sym, side, st) => {
+    const L = window.__liveSetups && sym ? window.__liveSetups.now(sym) : null;
+    if (L && L.n && L.match) return { keys: Object.keys(L.match).filter((k) => L.match[k] && isFall(k) === (side === 'fall')), live: true, final: !!L.final, date: L.date };
+    const m = st ? (side === 'rise' ? st.met_up : st.met_fall) : null;
+    if (m) return { keys: Object.keys(m).filter((k) => m[k][1] > 0 && m[k][0] === m[k][1]), live: false, final: true, date: st.last_date };
+    return null;
+  };
+  const bestIn = (have, side, su) => {
+    const C = su && su.combos; if (!C) return null;
+    let b = null;
+    (C[side === 'rise' ? 'rise' : 'fall'] || []).forEach((x) => {
+      if (x.k.every((k) => have.has(k)) && (!b || rate(x) > rate(b) || (rate(x) === rate(b) && x.n > b.n))) b = x;
+    });
+    return b;
   };
   const best = (row, side, su) => {
     const C = su && su.combos; if (!C || !row || !row.setup_day) return null;
@@ -74,7 +97,7 @@ HELPERS = MARK + """
     const C = su.combos, g = side === 'rise' ? '+' + mv(su) : 'a fall of ' + mv(su), list = C[side] || [];
     const on = list.filter((x) => level(rate(x), side) > 0);
     const out = ['Stock name colors: the historical rate of ' + g + ' within ' + days(su) + ' trading days of the best combination of ' + (side === 'rise' ? 'setups' : 'fall rules') +
-      ' the row met in full on its setup day (one, two or three on the same day; from the monthly study, combinations with at least ' + C.min_cases + ' past cases): '].concat(keyList(side), ['; no color under ' + FLOOR[side] + '. ']);
+      ' the stock meets in full (one, two or three on the same day; from the monthly study, combinations with at least ' + C.min_cases + ' past cases), on the row’s setup day or now, whichever is higher; now is TradingView’s newer daily bar, re-checked every minute (otherwise the latest close), so a color can appear during the day: '].concat(keyList(side), ['; no color under ' + FLOOR[side] + '. The “Matching now” box below is colored the same way. ']);
     if (!on.length) {
       const b = list[0];
       out.push('No combination reaches ' + FLOOR[side] + ' in the latest study' + (b ? ' (best: ' + cname(b, su) + ', ' + pc(rate(b)) + ' of ' + b.n + ' cases)' : '') + ', so no names are colored here; the colors switch on by themselves if a later monthly study finds one.');
@@ -106,13 +129,25 @@ HELPERS = MARK + """
   };
   window.COMBX = {
     best, level, rate, tip,
-    // color the name element of a table row (rise, fall or finished) by its setup-day combination
-    paint: (nameEl, row, side, su) => {
-      if (!nameEl || !su) return;
-      const x = best(row, side, su); if (!x) return;
-      const l = level(rate(x), side); if (!l) return;
+    // color a stock's name: a table row by the higher of its setup-day and its current combination, a finished row by its setup day
+    // only, a near-match row or a "Matching now" stock (row null, sym given) by its current one; st: the stock's entry in "stocks"
+    paint: (nameEl, row, side, su, st, sym) => {
+      if (!nameEl || !su || !su.combos) return;
+      sym = sym || (row && row.sym);
+      const A = row && row.setup_day ? best(row, side, su) : null;
+      let N = null;
+      if (!(row && row.moved)) {
+        const ns = nowSet(sym, side, st), x = ns ? bestIn(new Set(ns.keys), side, su) : null;
+        if (x) N = Object.assign({ x }, ns);
+      }
+      const la = A ? level(rate(A), side) : 0, ln = N ? level(rate(N.x), side) : 0, l = Math.max(la, ln);
+      if (!l) return;
       nameEl.classList.add('cmb-' + side + l);
-      nameEl.title = tip(x, side, su);
+      const lines = [];
+      if (la) lines.push('Setup day (' + day(row.setup_day) + '): ' + tip(A, side, su));
+      if (ln) lines.push('Now (' + (N.live ? (N.final ? 'the close of ' + day(N.date) + ', TradingView' : 'today’s price so far, ' + day(N.date) + ', TradingView, re-checked every minute; the close decides') : 'the latest close, ' + day(N.date)) + '): ' + tip(N.x, side, su));
+      if (la && ln) lines.push('The color follows the higher of the two.');
+      nameEl.title = lines.join('\\n');
     },
     // the notes under the three tables of one tab (pre: 'hsx' or 'hsm'); H: that tab's state (study, finished rows)
     notes: (pre, H) => {
@@ -128,7 +163,7 @@ HELPERS = MARK + """
         by[k] = by[k] || [0, 0]; by[k][0] += 1; if (o.achieved) by[k][1] += 1;
       });
       const NM = {}; ['rise', 'fall'].forEach((sd) => KEYS[sd].forEach(([c, nm]) => { NM[c] = nm; }));
-      const nodes = ['Stock names are colored as in the Rise setups and Fall patterns tabs, by the best combination of setups (fall rules) the row met in full on its setup day. Rise, the share of past cases that reached +' + mv(su) + ': ']
+      const nodes = ['Stock names are colored as in the Rise setups and Fall patterns tabs, by the best combination of setups (fall rules) the row met in full on its setup day only (the record, not today’s readings). Rise, the share of past cases that reached +' + mv(su) + ': ']
         .concat(keyList('rise'), ['. Fall, the share that fell ' + mv(su) + ': '], keyList('fall'), ['. See the notes there for the caveats. ']);
       const ks = Object.keys(NM).filter((k) => by[k]);
       if (!ks.length) nodes.push('None of the rows here has a colored name.');
@@ -145,26 +180,36 @@ HELPERS = MARK + """
 
 LINE = """      if (typeof openChart === 'function') { const b = el('button', 'chart-link', r.name); b.type = 'button'; b.addEventListener('click', (e) => { e.stopPropagation(); openChart(r.sym, r.name); }); c.appendChild(b); } else c.appendChild(el('span', null, r.name));
 """
+PAINT_V1 = """      if (side && r.setup_day && window.COMBX) COMBX.paint(c.firstChild, r, side, HX.su);   // colored by the setup combination of the setup day (scripts/patch_combo_colors.py)
+"""
+PAINT_V2 = """      if (side && window.COMBX) COMBX.paint(c.firstChild, r, side, HX.su, (HX.d && (HX.d.stocks || []).find((x) => x.sym === r.sym)) || null);   // colored by the setup combination of the setup day or of now (scripts/patch_combo_colors.py)
+"""
+BOXC = """          if (sc.who === 'holdings' && window.CONDN) { const cn = CONDN.el(s, sc.side, null, (k) => NAMES[sc.side][k] || k, null); if (cn) c0.appendChild(cn); }   // scripts/patch_conds_count.py
+"""
+# ([earlier forms], new, expected count)
 EDITS = [
-    # the name's color (count 2: the 2-month and 1-month copies of nameTd); only table rows have a setup day
-    (LINE, LINE + """      if (side && r.setup_day && window.COMBX) COMBX.paint(c.firstChild, r, side, HX.su);   // colored by the setup combination of the setup day (scripts/patch_combo_colors.py)
-""", 2),
+    # the name's color (count 2: the 2-month and 1-month copies of nameTd)
+    ([LINE, LINE + PAINT_V1], LINE + PAINT_V2, 2),
+    # the "Matching now" boxes of the holdings tabs: colored by the current combination
+    ([BOXC], BOXC + """          if (sc.who === 'holdings' && window.COMBX) COMBX.paint(p.firstChild, null, sc.side, ((sc.id.indexOf('lv-hx') === 0 ? window.__hsx : window.__hsm) || {}).su, null, s);   // scripts/patch_combo_colors.py
+""", 1),
 ]
 for pre in ("hsx", "hsm"):
     for t in ("up", "fall", "dn"):
-        EDITS.append(('<p class="hs-note" id="%s-%s-empty" hidden></p>' % (pre, t),
+        EDITS.append((['<p class="hs-note" id="%s-%s-empty" hidden></p>' % (pre, t)],
                       '<p class="hs-note" id="%s-%s-empty" hidden></p>\n    <p class="hs-note cmb-note" id="%s-%s-cmb"></p>' % (pre, t, pre, t), 1))
-    EDITS.append(("      $('%s-up-check').textContent = fcCheck(st);\n" % pre,
+    EDITS.append((["      $('%s-up-check').textContent = fcCheck(st);\n" % pre],
                   "      $('%s-up-check').textContent = fcCheck(st);\n      if (window.COMBX) COMBX.notes('%s', HX);   // name colors: legend and caveats (scripts/patch_combo_colors.py)\n" % (pre, pre), 1))
 
 
 def main():
     s = open(PATH, encoding="utf-8").read()
-    for old, new, cnt in EDITS:
+    for olds, new, cnt in EDITS:
         if s.count(new) == cnt:
             continue
-        if s.count(old) != cnt:
-            sys.exit("combination colors: expected %d of %r, found %d" % (cnt, old[:100], s.count(old)))
+        old = next((o for o in reversed(olds) if s.count(o) == cnt), None)   # the newest earlier form first
+        if old is None:
+            sys.exit("combination colors: expected %d of %r" % (cnt, olds[0][:100]))
         s = s.replace(old, new)
     if MARK in s:      # replace the helpers in place
         i = s.index(MARK)
