@@ -13,7 +13,8 @@ is colored by the historical goal-hit rate of the best combination of setups (fa
   * live (third version, 9 Dec 2026): a row in the Rise setups / Fall patterns tables, a near-match row and a stock in the "Matching now"
     boxes is also colored by the best combination it meets in full now: TradingView's newer daily bar from the live setup matching
     (re-checked every minute, so the color changes within a minute of a match), otherwise the latest close; a table row takes the higher
-    of its setup-day and its current color. Finished rows keep their setup-day color (the record);
+    of its setup-day and its current color, and without a color of its own side the other side's (a holding is listed in one table only).
+    Finished rows keep their setup-day color (the record);
   * a colored name's tooltip gives the combination, its rate, cases, stocks and opposite-move rate (setup day and/or now);
   * a note under each table gives the legend and the caveats, worked out from the same data (and, under Finished setups, how the
     colored rows did).
@@ -97,7 +98,7 @@ HELPERS = MARK + """
     const C = su.combos, g = side === 'rise' ? '+' + mv(su) : 'a fall of ' + mv(su), list = C[side] || [];
     const on = list.filter((x) => level(rate(x), side) > 0);
     const out = ['Stock name colors: the historical rate of ' + g + ' within ' + days(su) + ' trading days of the best combination of ' + (side === 'rise' ? 'setups' : 'fall rules') +
-      ' the stock meets in full (one, two or three on the same day; from the monthly study, combinations with at least ' + C.min_cases + ' past cases), on the row’s setup day or now, whichever is higher; now is TradingView’s newer daily bar, re-checked every minute (otherwise the latest close), so a color can appear during the day: '].concat(keyList(side), ['; no color under ' + FLOOR[side] + '. The “Matching now” box below is colored the same way. ']);
+      ' the stock meets in full (one, two or three on the same day; from the monthly study, combinations with at least ' + C.min_cases + ' past cases), on the row’s setup day or now, whichever is higher; now is TradingView’s newer daily bar, re-checked every minute (otherwise the latest close), so a color can appear during the day: '].concat(keyList(side), ['; no color under ' + FLOOR[side] + '. A name with no color from ' + (side === 'rise' ? 'the setups' : 'the fall rules') + ' takes the ' + (side === 'rise' ? 'fall colors (red or orange)' : 'rise colors (green or blue)') + ' when the stock meets a colored ' + (side === 'rise' ? 'fall-rule' : 'setup') + ' combination. The “Matching now” box below is colored the same way. ']);
     if (!on.length) {
       const b = list[0];
       out.push('No combination reaches ' + FLOOR[side] + ' in the latest study' + (b ? ' (best: ' + cname(b, su) + ', ' + pc(rate(b)) + ' of ' + b.n + ' cases)' : '') + ', so no names are colored here; the colors switch on by themselves if a later monthly study finds one.');
@@ -130,23 +131,35 @@ HELPERS = MARK + """
   window.COMBX = {
     best, level, rate, tip,
     // color a stock's name: a table row by the higher of its setup-day and its current combination, a finished row by its setup day
-    // only, a near-match row or a "Matching now" stock (row null, sym given) by its current one; st: the stock's entry in "stocks"
+    // only, a near-match row or a "Matching now" stock (row null, sym given) by its current one; st: the stock's entry in "stocks".
+    // A row with no color of its own side takes the other side's color when the stock meets a colored combination there (now, or on
+    // the setup day of its row in the other table, which is not shown because a holding is listed in one table only).
     paint: (nameEl, row, side, su, st, sym) => {
       if (!nameEl || !su || !su.combos) return;
       sym = sym || (row && row.sym);
-      const A = row && row.setup_day ? best(row, side, su) : null;
-      let N = null;
-      if (!(row && row.moved)) {
-        const ns = nowSet(sym, side, st), x = ns ? bestIn(new Set(ns.keys), side, su) : null;
-        if (x) N = Object.assign({ x }, ns);
+      const done = !!(row && row.moved);
+      const colorOf = (r, sd) => {
+        const A = r && r.setup_day ? best(r, sd, su) : null;
+        let N = null;
+        if (!done) {
+          const ns = nowSet(sym, sd, st), x = ns ? bestIn(new Set(ns.keys), sd, su) : null;
+          if (x) N = Object.assign({ x }, ns);
+        }
+        const la = A ? level(rate(A), sd) : 0, ln = N ? level(rate(N.x), sd) : 0;
+        return { A, N, la, ln, l: Math.max(la, ln), r, sd };
+      };
+      let R = colorOf(row, side);
+      if (!R.l && !done && row !== null) {
+        const o = colorOf(row && row._other, side === 'rise' ? 'fall' : 'rise');
+        if (o.l) R = o;
       }
-      const la = A ? level(rate(A), side) : 0, ln = N ? level(rate(N.x), side) : 0, l = Math.max(la, ln);
-      if (!l) return;
-      nameEl.classList.add('cmb-' + side + l);
+      if (!R.l) return;
+      nameEl.classList.add('cmb-' + R.sd + R.l);
       const lines = [];
-      if (la) lines.push('Setup day (' + day(row.setup_day) + '): ' + tip(A, side, su));
-      if (ln) lines.push('Now (' + (N.live ? (N.final ? 'the close of ' + day(N.date) + ', TradingView' : 'today’s price so far, ' + day(N.date) + ', TradingView, re-checked every minute; the close decides') : 'the latest close, ' + day(N.date)) + '): ' + tip(N.x, side, su));
-      if (la && ln) lines.push('The color follows the higher of the two.');
+      if (R.sd !== side) lines.push('Colored by its ' + (R.sd === 'rise' ? 'rise setups (green or blue)' : 'fall rules (red or orange)') + ', not by this table’s ' + (side === 'rise' ? 'rise setups' : 'fall rules') + ':');
+      if (R.la) lines.push('Setup day (' + day(R.r.setup_day) + (R.sd !== side ? ', ' + (R.sd === 'rise' ? 'its row in Rise setups' : 'its row in Fall patterns') : '') + '): ' + tip(R.A, R.sd, su));
+      if (R.ln) lines.push('Now (' + (R.N.live ? (R.N.final ? 'the close of ' + day(R.N.date) + ', TradingView' : 'today’s price so far, ' + day(R.N.date) + ', TradingView, re-checked every minute; the close decides') : 'the latest close, ' + day(R.N.date)) + '): ' + tip(R.N.x, R.sd, su));
+      if (R.la && R.ln) lines.push('The color follows the higher of the two.');
       nameEl.title = lines.join('\\n');
     },
     // the notes under the three tables of one tab (pre: 'hsx' or 'hsm'); H: that tab's state (study, finished rows)
