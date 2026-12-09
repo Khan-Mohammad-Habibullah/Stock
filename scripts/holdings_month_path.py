@@ -40,7 +40,7 @@ MIN_YEARS = 5        # a calendar-month pattern needs at least five past years
 CHECK_YEARS = 5      # the check covers the months of the last five years
 CALS = ("USA", "Sweden")   # the coming month's trading days: days when the US or the Swedish market is open (most of the value trades there)
 STO = zoneinfo.ZoneInfo("Europe/Stockholm")
-USED = {"yt": {}, "fx": {}, "loc": {}, "raw_loc": {}}  # filled by load_live / load_raw: the Yahoo ticker that worked for each holding, the
+USED = {"yt": {}, "fx": {}, "loc": {}, "raw_loc": {}, "raw_cur": {}}  # filled by load_live / load_raw: the Yahoo ticker that worked for each holding, the
 # exchange-rate series, and each holding's closes in its own currency (adjusted, and as on TradingView's daily chart)
 
 
@@ -126,11 +126,12 @@ def load_raw(positions):
         if not yt:
             return
         try:
-            s, _ = L.retry(fetch_raw, yt)
+            s, ycur = L.retry(fetch_raw, yt)
         except Exception as e:
             print("raw closes for %s failed: %s" % (sym, str(e)[:100]))
             return
         USED["raw_loc"][sym] = s
+        USED["raw_cur"][sym] = ycur or cur      # the quote's own currency, as on TradingView's chart
         if cur != "SEK":
             if cur not in fx:
                 return
@@ -142,6 +143,10 @@ def load_raw(positions):
     with concurrent.futures.ThreadPoolExecutor(6) as ex:
         list(ex.map(one, positions))
     return out
+
+
+def fmt5(x):
+    return float("%.5g" % float(x))
 
 
 def day_movers(Rloc, syms, names, d, high, k=5):
@@ -158,7 +163,8 @@ def day_movers(Rloc, syms, names, d, high, k=5):
         i = x.index.get_loc(ts)
         if not isinstance(i, int) or i < 1:
             continue
-        out.append(dict(sym=s, name=names.get(s, s), pct=round(float(x.iloc[i] / x.iloc[i - 1] - 1), 4)))
+        out.append(dict(sym=s, name=names.get(s, s), pct=round(float(x.iloc[i] / x.iloc[i - 1] - 1), 4), close=fmt5(x.iloc[i]), prev=fmt5(x.iloc[i - 1]),
+                        cur=USED["raw_cur"].get(s)))
     out = [z for z in out if (z["pct"] > 0 if high else z["pct"] < 0)]
     out.sort(key=lambda z: -z["pct"] if high else z["pct"])
     return out[:k]
@@ -212,6 +218,19 @@ def current_month(R, qty, now_local, Rloc=None, names=None):
             for key_, high in (("up", True), ("down", False)):
                 if out.get(key_):
                     out[key_] = dict(out[key_], top=day_movers(Rloc, ok, names or {}, out[key_]["date"], high))
+    if Rloc:
+        # each holding's close in its own currency (TradingView's daily chart) at the month-end before and on each completed day (its last
+        # close on or before that day): the page prices the five holdings under the one-day boxes from these
+        dts = [b_date.date()] + [d for d in days if d in done]
+        idx = pd.DatetimeIndex([pd.Timestamp(d) for d in dts])
+        cl = {}
+        for s in ok:
+            x = Rloc.get(s)
+            if x is None or not len(x.dropna()):
+                continue
+            v = x.dropna().sort_index().reindex(idx, method="ffill")
+            cl[s] = [fmt5(z) if pd.notna(z) else None for z in v.values]
+        out["px"] = dict(dates=[d.isoformat() for d in dts], c=cl, cur={s: USED["raw_cur"].get(s) for s in cl})
     return out
 
 

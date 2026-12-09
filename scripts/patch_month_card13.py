@@ -75,6 +75,8 @@ EDITS = [
 
 def main():
     s = open(PATH, encoding="utf-8").read()
+    if "function fcBase(" in s:    # scripts/patch_month_card14.py has taken over the five-holding lists (prices added)
+        print("month card: five holdings under each one-day value (already superseded by patch_month_card14)"); return
     for old, new in EDITS:
         if new in s:
             continue

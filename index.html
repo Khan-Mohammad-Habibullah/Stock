@@ -100,6 +100,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
   .mix-fc .fc-grid > *, .mix-fc .fc-v, .mix-fc .fc-top, .mix-fc .fc-top ol, .mix-fc .fc-top li { min-width: 0; }
   .mix-fc .fc-top .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 auto; }
   .mix-fc .fc-top .pc { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .mix-fc .fc-top .sub { color: var(--color-fg-muted); font-variant-numeric: tabular-nums; }
   .mix-fc .fc-two .fc-v { display: grid; gap: 1px; }
   .mix-fc .fc-two .fc-v + .fc-v { padding-top: 6px; border-top: 1px dashed var(--color-border-line); }
   .mix-fc .fc-two .tag { font-size: 0.78rem; letter-spacing: 0.02em; color: var(--color-fg-muted); }
@@ -3582,7 +3583,22 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     same_month: 'the typical highest (lowest) point in past years’ same month', all_months: 'the typical highest (lowest) point of the last three years’ months', volatility: 'the size a random walk with the portfolio’s recent volatility typically reaches' };
   // the month's largest one-day increase and decrease (scripts/holdings_month_path.py, "day_methods")
   // five holdings under a one-day value: predicted (typical move on such days) or actual (that day's move)
-  function fcTop(v, top, up, pred) {
+  // the price that goes with each of the five, in the stock's own currency (TradingView's daily chart): for an actual day its close that day;
+  // for a predicted day about the close of the trading day before it (the latest close counted while the day is still ahead) plus the
+  // typical move, from the month-so-far closes (MPC.d.px)
+  const fcPx = (v, cur) => (v == null || !isFinite(v) ? '' : v.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: v < 1 ? 4 : 2 }) + (cur ? ' ' + cur : ''));
+  const fcDd = (iso) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  function fcBase(sym, day) {
+    const P = MPC.d && MPC.d.px;
+    if (!P || !day || !P.c[sym]) return null;
+    const ds = P.dates, cs = P.c[sym];
+    let k = -1;
+    for (let t = 0; t < ds.length; t++) if (ds[t] < day && cs[t] != null) k = t;
+    if (k < 0) return null;
+    const i = ds.indexOf(day);
+    return { base: cs[k], bday: ds[k], act: i >= 0 ? cs[i] : null, cur: P.cur[sym] };
+  }
+  function fcTop(v, top, up, pred, day) {
     if (!top || !top.length) return v;
     const w = document.createElement('div'); w.className = 'fc-top';
     const h = document.createElement('div'); h.className = 'fc-top-h';
@@ -3592,10 +3608,24 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       const li = document.createElement('li'), row = document.createElement('div'), nm = document.createElement('span'), pc = document.createElement('span');
       nm.className = 'nm'; nm.textContent = z.name;
       pc.className = 'pc ' + (z.pct > 0 ? 'pos' : 'neg'); pc.textContent = fcSigned(z.pct, (q) => (q * 100).toFixed(1) + '%');
+      let sub = '', tip = '';
+      if (pred) {
+        const b = fcBase(z.sym, day);
+        if (b && b.base != null) {
+          const ap = b.base * (1 + z.pct);
+          sub = '≈ ' + fcPx(ap, b.cur) + (b.act != null ? ' · closed ' + fcPx(b.act, b.cur) : '');
+          tip = '; about ' + fcPx(ap, b.cur) + ' that day: the close of ' + fcDd(b.bday) + ' (' + fcPx(b.base, b.cur) + (b.act == null ? ', the latest close counted' : '') + ') plus that typical move' + (b.act != null ? '; it actually closed at ' + fcPx(b.act, b.cur) + ' that day (' + fcSigned(b.act / b.base - 1, (q) => (q * 100).toFixed(1) + '%') + ')' : '');
+        }
+      } else if (z.close != null) {
+        sub = 'closed ' + fcPx(z.close, z.cur);
+        tip = ': closed at ' + fcPx(z.close, z.cur) + (z.prev != null ? ' against ' + fcPx(z.prev, z.cur) + ' the day before' : '');
+      }
       li.title = pred
-        ? z.name + ': typical (median) move ' + pc.textContent + ' on your portfolio’s biggest ' + (up ? 'up' : 'down') + ' day of the month; it ' + (up ? 'rose' : 'fell') + ' on ' + Math.round(z.hit * 100) + '% of ' + z.n + ' such days (last 36 months, in its own currency)'
-        : z.name + ': ' + pc.textContent + ' that day (close against its previous close, in its own currency, as on TradingView’s daily chart)';
-      row.append(nm, pc); li.appendChild(row); ol.appendChild(li);
+        ? z.name + ': typical (median) move ' + pc.textContent + ' on your portfolio’s biggest ' + (up ? 'up' : 'down') + ' day of the month; it ' + (up ? 'rose' : 'fell') + ' on ' + Math.round(z.hit * 100) + '% of ' + z.n + ' such days (last 36 months, in its own currency)' + tip
+        : z.name + ': ' + pc.textContent + ' that day' + tip + ' (in its own currency, as on TradingView’s daily chart)';
+      row.append(nm, pc); li.appendChild(row);
+      if (sub) { const sb = document.createElement('div'); sb.className = 'sub'; sb.textContent = sub; li.appendChild(sb); }
+      ol.appendChild(li);
     });
     w.append(h, ol); v.appendChild(w); return v;
   }
@@ -3641,15 +3671,15 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       const noP = () => val(tagP1, 'Not available', F.months && Object.values(F.months).some((v) => v.up) ? 'Fewer than 5 past years of this month with prices for most of your holdings.' : 'Added with the next forecast run (from the same data as the forecast).', '');
       const noA = (what) => (A && A.last && A.days && A.days.length && A.days[0].chg != null ? val(tagA, '—', 'No day with a ' + what + ' yet this month.', '') : none('the one-day ' + what + ' so far'));
       grid.appendChild(item2('Largest one-day increase in ' + monthName(key),
-        rec.up ? fcTop(oneP(rec.up), rec.up.top, true, true) : noP(), A && A.up ? fcTop(oneA(A.up), A.up.top, true, false) : noA('gain')));
+        rec.up ? fcTop(oneP(rec.up), rec.up.top, true, true, rec.up.date) : noP(), A && A.up ? fcTop(oneA(A.up), A.up.top, true, false, A.up.date) : noA('gain')));
       grid.appendChild(item2('Largest one-day decrease in ' + monthName(key),
-        rec.down ? fcTop(oneP(rec.down), rec.down.top, false, true) : noP(), A && A.down ? fcTop(oneA(A.down), A.down.top, false, false) : noA('loss')));
+        rec.down ? fcTop(oneP(rec.down), rec.down.top, false, true, rec.down.date) : noP(), A && A.down ? fcTop(oneA(A.down), A.down.top, false, false, A.down.date) : noA('loss')));
     } else {
     grid.appendChild(item('Predicted change in ' + monthName(key) + ' (cumulative)', pct1(rec.pct), sek(rec.sek) + ' · for the whole month\nfrom the end of ' + prevName(key) + ' to ' + fcLongDate(rec.end_date), cls(rec.pct)));
     if (rec.up && rec.down) {
       const one = (lab, x) => item(lab, fcDay(x.date), pct1(x.pct) + ' · ' + sek(x.sek) + ' on that day\n(trading day ' + x.day + ' of ' + (x.n_days || '?') + ', against the close the day before)', cls(x.pct));
-      grid.appendChild(fcTop(one('Largest one-day increase in ' + monthName(key), rec.up), rec.up.top, true, true));
-      grid.appendChild(fcTop(one('Largest one-day decrease in ' + monthName(key), rec.down), rec.down.top, false, true));
+      grid.appendChild(fcTop(one('Largest one-day increase in ' + monthName(key), rec.up), rec.up.top, true, true, rec.up.date));
+      grid.appendChild(fcTop(one('Largest one-day decrease in ' + monthName(key), rec.down), rec.down.top, false, true, rec.down.date));
     } else {
       grid.appendChild(item('Largest one-day increase and decrease', 'Not available', Object.values(F.months || {}).some((v) => v.up) ? 'Fewer than 5 past years of this month with prices for most of your holdings.' : 'Added with the next forecast run (from the same data as the forecast).', ''));
     }
@@ -3671,7 +3701,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const tc = F.top_check, tr = F.top_rules || { months: 36, min_days: 12 };
     if ((rec.up && rec.up.top) || (A && A.up && A.up.top)) {
       const p1 = (v) => fcSigned(v, (q) => (q * 100).toFixed(1) + '%');
-      parts.push('Five holdings under each one-day value. Predicted: the holdings with the biggest typical (median) move, each in its own currency, on your portfolio’s biggest up (down) day of each of the last ' + tr.months + ' months (holdings with at least ' + tr.min_days + ' such days of prices); point at a name to see how often it moved that way on those days.' + (tc && tc.up && tc.down ? ' Checked on ' + tc.up.months + ' past months, each picked only from the months before it: on the month’s actual biggest up day the five rose ' + p1(tc.up.top_avg) + ' on average against ' + p1(tc.up.all_avg) + ' for all holdings, and did better than the average in ' + Math.round(tc.up.beat * 100) + '% of months; on the biggest down day they fell ' + p1(tc.down.top_avg) + ' against ' + p1(tc.down.all_avg) + ' (' + Math.round(tc.down.beat * 100) + '% of months). The check uses your current holdings for the past too, which flatters it a little.' : '') + ' These are the holdings that tend to swing most with the portfolio, not a forecast for any one company: its own news (earnings, for example) can move it much more, either way.' + (key === curKey ? ' Actual so far: the five holdings that moved most on that day, close against the previous close in their own currency, as on TradingView’s daily chart.' : ''));
+      parts.push('Five holdings under each one-day value. Predicted: the holdings with the biggest typical (median) move, each in its own currency, on your portfolio’s biggest up (down) day of each of the last ' + tr.months + ' months (holdings with at least ' + tr.min_days + ' such days of prices); point at a name to see how often it moved that way on those days. The price under each name is about what it would be that day: the close of the trading day before it (the latest close counted while the day is still ahead) plus that typical move; once the day has passed, the stock’s actual close that day is shown next to it.' + (tc && tc.up && tc.down ? ' Checked on ' + tc.up.months + ' past months, each picked only from the months before it: on the month’s actual biggest up day the five rose ' + p1(tc.up.top_avg) + ' on average against ' + p1(tc.up.all_avg) + ' for all holdings, and did better than the average in ' + Math.round(tc.up.beat * 100) + '% of months; on the biggest down day they fell ' + p1(tc.down.top_avg) + ' against ' + p1(tc.down.all_avg) + ' (' + Math.round(tc.down.beat * 100) + '% of months). The check uses your current holdings for the past too, which flatters it a little.' : '') + ' These are the holdings that tend to swing most with the portfolio, not a forecast for any one company: its own news (earnings, for example) can move it much more, either way.' + (key === curKey ? ' Actual so far: the five holdings that moved most on that day, close against the previous close in their own currency, as on TradingView’s daily chart, with that day’s close. Prices are in each stock’s own currency; a holding sold since the forecast was made shows no price.' : ''));
     }
     const note = document.createElement('p'); note.className = 'hs-note'; note.textContent = parts.join(' ');
     // the explanation, folded away until opened; it stays open (closed) when the card redraws
