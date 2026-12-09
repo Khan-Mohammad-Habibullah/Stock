@@ -7,7 +7,9 @@ is colored by the historical goal-hit rate of the best combination of setups (fa
     on the same day, counted like the study, kept from 25 cases; the same for the six fall rules against the fall goal);
   * a row gets the combinations whose setups (rules) were all met on its setup day (its "met_sd" from holdings_setups.py, otherwise
     its setups that matched that day), the one with the highest rate (hits / cases, unrounded);
-  * rise: 70% or more bold green, 65% to under 70% green, 60% to under 65% blue; fall: bold red, red, orange; under 60% unchanged;
+  * rise: 70% or more bold green, 65% to under 70% green, 60% to under 65% bold blue, 55% to under 60% blue, under 55% unchanged;
+    fall: 70% or more bold red, 65% to under 70% red, 60% to under 65% bold orange, 50% to under 60% orange, under 50% unchanged
+    (second version, 9 Dec 2026; the first had three levels from 60% on both sides);
   * a colored name's tooltip gives the combination, its rate, cases, stocks and opposite-move rate;
   * a note under each table gives the legend and the caveats, worked out from the same data (and, under Finished setups, how the
     colored rows did).
@@ -24,22 +26,22 @@ HELPERS = MARK + """
   /* stock names colored by the setup combination of the setup day (scripts/patch_combo_colors.py) */
   :root { --cmb-g: #286f45; --cmb-b: #2f63a8; --cmb-r: #b6382c; --cmb-o: #a24f0c; }
   @media (prefers-color-scheme: dark) { :root { --cmb-g: #5cc189; --cmb-b: #7aa9e6; --cmb-r: #ee7d6f; --cmb-o: #e6a15e; } }
-  td.nm .cmb-rise3, td.nm .cmb-rise2 { color: var(--cmb-g); }
-  td.nm .cmb-rise1 { color: var(--cmb-b); }
-  td.nm .cmb-fall3, td.nm .cmb-fall2 { color: var(--cmb-r); }
-  td.nm .cmb-fall1 { color: var(--cmb-o); }
-  td.nm .cmb-rise3, td.nm .cmb-fall3 { font-weight: 700; }
-  .cmb-note .cmb-k { font-weight: 600; }
-  .cmb-note .cmb-k.r3, .cmb-note .cmb-k.r2 { color: var(--cmb-g); } .cmb-note .cmb-k.r1 { color: var(--cmb-b); }
-  .cmb-note .cmb-k.f3, .cmb-note .cmb-k.f2 { color: var(--cmb-r); } .cmb-note .cmb-k.f1 { color: var(--cmb-o); }
-  .cmb-note .cmb-k.r3, .cmb-note .cmb-k.f3 { font-weight: 700; }
-  .cmb-note .cmb-k.r2, .cmb-note .cmb-k.r1, .cmb-note .cmb-k.f2, .cmb-note .cmb-k.f1 { font-weight: 400; }
+  td.nm .cmb-rise4, td.nm .cmb-rise3, .cmb-note .cmb-k.r4, .cmb-note .cmb-k.r3 { color: var(--cmb-g); }
+  td.nm .cmb-rise2, td.nm .cmb-rise1, .cmb-note .cmb-k.r2, .cmb-note .cmb-k.r1 { color: var(--cmb-b); }
+  td.nm .cmb-fall4, td.nm .cmb-fall3, .cmb-note .cmb-k.f4, .cmb-note .cmb-k.f3 { color: var(--cmb-r); }
+  td.nm .cmb-fall2, td.nm .cmb-fall1, .cmb-note .cmb-k.f2, .cmb-note .cmb-k.f1 { color: var(--cmb-o); }
+  td.nm :is(.cmb-rise4, .cmb-rise2, .cmb-fall4, .cmb-fall2), .cmb-note .cmb-k:is(.r4, .r2, .f4, .f2) { font-weight: 700; }
+  .cmb-note .cmb-k:is(.r3, .r1, .f3, .f1) { font-weight: 400; }
 </style>
 <script>
 (() => {
   // shared by both holdings setup tabs: the color of a row's stock name from the best setup combination of its setup day
-  const LV = [[0.70, 3], [0.65, 2], [0.60, 1]];
-  const level = (p) => { for (const [t, l] of LV) if (p >= t) return l; return 0; };
+  // 4: bold green / bold red, 3: green / red, 2: bold blue / bold orange, 1: blue / orange
+  const LV = { rise: [[0.70, 4], [0.65, 3], [0.60, 2], [0.55, 1]], fall: [[0.70, 4], [0.65, 3], [0.60, 2], [0.50, 1]] };
+  const level = (p, side) => { for (const [t, l] of LV[side === 'fall' ? 'fall' : 'rise']) if (p >= t) return l; return 0; };
+  const KEYS = { rise: [['r4', 'bold green', '70% or more'], ['r3', 'green', '65% to under 70%'], ['r2', 'bold blue', '60% to under 65%'], ['r1', 'blue', '55% to under 60%']],
+                 fall: [['f4', 'bold red', '70% or more'], ['f3', 'red', '65% to under 70%'], ['f2', 'bold orange', '60% to under 65%'], ['f1', 'orange', '50% to under 60%']] };
+  const FLOOR = { rise: '55%', fall: '50%' };
   const rate = (x) => x.hits / x.n;                       // unrounded: 17 of 26 = 65.4% counts as 65% or more
   const pc = (v) => Math.round(v * 100) + '%';
   const DEEP = ['oversold', 'wash_turn', 'deep_dry', 'deep_vol', 'wash_bounce', 'os60', 'os_hv', 'f_wash'];
@@ -67,30 +69,39 @@ HELPERS = MARK + """
   const el = (tag, cls, txt) => { const x = document.createElement(tag); if (cls) x.className = cls; if (txt != null) x.textContent = txt; return x; };
   const key = (cls, txt) => el('span', 'cmb-k ' + cls, txt);
   // the legend and the caveats of one side, as nodes
+  const keyList = (side) => { const out = []; KEYS[side].forEach(([c, nm, rg], i) => { out.push(key(c, nm), ' ' + rg + (i < 3 ? ', ' : '')); }); return out; };
   const legend = (side, su) => {
     const C = su.combos, g = side === 'rise' ? '+' + mv(su) : 'a fall of ' + mv(su), list = C[side] || [];
-    const on = list.filter((x) => level(rate(x)) > 0);
-    const out = [];
-    const keys = side === 'rise' ? [['r3', 'bold green'], ['r2', 'green'], ['r1', 'blue']] : [['f3', 'bold red'], ['f2', 'red'], ['f1', 'orange']];
-    out.push('Stock name colors: the historical rate of ' + g + ' within ' + days(su) + ' trading days of the best combination of ' + (side === 'rise' ? 'setups' : 'fall rules') +
-      ' the row met in full on its setup day (one, two or three on the same day; from the monthly study, combinations with at least ' + C.min_cases + ' past cases): ',
-      key(keys[0][0], keys[0][1]), ' 70% or more, ', key(keys[1][0], keys[1][1]), ' 65% to under 70%, ', key(keys[2][0], keys[2][1]), ' 60% to under 65%; no color under 60%. ');
+    const on = list.filter((x) => level(rate(x), side) > 0);
+    const out = ['Stock name colors: the historical rate of ' + g + ' within ' + days(su) + ' trading days of the best combination of ' + (side === 'rise' ? 'setups' : 'fall rules') +
+      ' the row met in full on its setup day (one, two or three on the same day; from the monthly study, combinations with at least ' + C.min_cases + ' past cases): '].concat(keyList(side), ['; no color under ' + FLOOR[side] + '. ']);
     if (!on.length) {
       const b = list[0];
-      out.push('No combination reaches 60% in the latest study' + (b ? ' (best: ' + cname(b, su) + ', ' + pc(rate(b)) + ' of ' + b.n + ' cases)' : '') + ', so no names are colored here; the colors switch on by themselves if a later monthly study finds one.');
+      out.push('No combination reaches ' + FLOOR[side] + ' in the latest study' + (b ? ' (best: ' + cname(b, su) + ', ' + pc(rate(b)) + ' of ' + b.n + ' cases)' : '') + ', so no names are colored here; the colors switch on by themselves if a later monthly study finds one.');
       return out;
     }
     out.push('Hover a colored name for its combination and cases. ');
-    const deep = on.filter((x) => x.k.every((k) => DEEP.indexOf(k) >= 0)).length;
     const cases = on.reduce((a, x) => a + x.n, 0);
-    const inP = on.reduce((a, x) => a + Object.entries(x.months).filter(([m]) => (m >= '2022-06' && m <= '2022-10') || m === '2025-04').reduce((s, [, v]) => s + v[0], 0), 0);
     const late = on.map((x) => Object.entries(x.months).filter(([m]) => m >= '2024-07').reduce((s, [, v]) => s + v[0], 0));
+    const lateTxt = Math.min(...late) === Math.max(...late) ? String(Math.min(...late)) : Math.min(...late) + ' to ' + Math.max(...late);
     const top = on.slice().sort((a, b) => rate(b) - rate(a) || b.n - a.n)[0], ci = wilson(top.hits, top.n);
-    out.push('Caveats: ' + (deep === on.length ? 'these are ' : (on.length - deep) + ' of the ' + on.length + ' combinations aside, these are ') +
-      'deep-fall or washout setups that fire after market-wide sell-offs and win when the market rebounds; ' +
-      pc(inP / cases) + ' of their cases come from June–October 2022 and April 2025; the samples are small (' + Math.min(...on.map((x) => x.n)) + ' to ' + Math.max(...on.map((x) => x.n)) +
-      ' cases each: ' + pc(rate(top)) + ' of ' + top.n + ' could be anywhere from about ' + pc(ci[0]) + ' to ' + pc(ci[1]) + '); and only ' +
-      (Math.min(...late) === Math.max(...late) ? Math.min(...late) : Math.min(...late) + ' to ' + Math.max(...late)) + ' cases of each are from July 2024 or later. A past rate, not a forecast.');
+    const small = 'the samples are small (' + Math.min(...on.map((x) => x.n)) + ' to ' + Math.max(...on.map((x) => x.n)) + ' cases each: ' + pc(rate(top)) + ' of ' + top.n +
+      ' could be anywhere from about ' + pc(ci[0]) + ' to ' + pc(ci[1]) + ')';
+    if (side === 'rise') {
+      const deep = on.filter((x) => x.k.every((k) => DEEP.indexOf(k) >= 0)).length;
+      const inP = on.reduce((a, x) => a + Object.entries(x.months).filter(([m]) => (m >= '2022-06' && m <= '2022-10') || m === '2025-04').reduce((s, [, v]) => s + v[0], 0), 0);
+      out.push('Caveats: ' + (deep === on.length ? 'these are ' : (on.length - deep) + ' of the ' + on.length + ' combinations aside, these are ') +
+        'deep-fall or washout setups that fire after market-wide sell-offs and win when the market rebounds; ' + pc(inP / cases) +
+        ' of their cases come from June–October 2022 and April 2025; ' + small + '; and only ' + lateTxt + ' cases of each are from July 2024 or later. A past rate, not a forecast.');
+    } else {
+      const mo = {};
+      on.forEach((x) => Object.entries(x.months).forEach(([m, v]) => { mo[m] = (mo[m] || 0) + v[0]; }));
+      const busy = Object.entries(mo).sort((a, b) => b[1] - a[1]).slice(0, 3);
+      const opp = on.map((x) => x.opp);
+      out.push('Caveats: these rules catch weak or stretched stocks that often move sharply both ways: their cases rose ' + mv(su) + ' instead in ' +
+        (Math.min(...opp) === Math.max(...opp) ? pc(opp[0]) : pc(Math.min(...opp)) + ' to ' + pc(Math.max(...opp))) + '; ' + pc(busy.reduce((a, [, n]) => a + n, 0) / cases) +
+        ' of their cases come from their three busiest months (' + busy.map(([m]) => m).join(', ') + '); ' + small + '; and only ' + lateTxt + ' cases of each are from July 2024 or later. A past rate, not a forecast.');
+    }
     return out;
   };
   window.COMBX = {
@@ -99,7 +110,7 @@ HELPERS = MARK + """
     paint: (nameEl, row, side, su) => {
       if (!nameEl || !su) return;
       const x = best(row, side, su); if (!x) return;
-      const l = level(rate(x)); if (!l) return;
+      const l = level(rate(x), side); if (!l) return;
       nameEl.classList.add('cmb-' + side + l);
       nameEl.title = tip(x, side, su);
     },
@@ -112,14 +123,13 @@ HELPERS = MARK + """
       // finished rows: how the colored ones did
       const done = (H.dd && H.dd.done) || [], by = {};
       done.forEach((r) => {
-        const x = best(r, r.side, su), l = x ? level(rate(x)) : 0; if (!l) return;
+        const x = best(r, r.side, su), l = x ? level(rate(x), r.side) : 0; if (!l) return;
         const k = (r.side === 'rise' ? 'r' : 'f') + l, o = r.outcome || {};
         by[k] = by[k] || [0, 0]; by[k][0] += 1; if (o.achieved) by[k][1] += 1;
       });
-      const NM = { r3: 'bold green', r2: 'green', r1: 'blue', f3: 'bold red', f2: 'red', f1: 'orange' };
-      const nodes = ['Stock names are colored as in the Rise setups and Fall patterns tabs, by the best combination of setups (fall rules) the row met in full on its setup day: rise ',
-        key('r3', 'bold green'), ' 70% or more, ', key('r2', 'green'), ' 65% to under 70%, ', key('r1', 'blue'), ' 60% to under 65% of past cases reached +' + mv(su) + '; fall ',
-        key('f3', 'bold red'), ', ', key('f2', 'red'), ', ', key('f1', 'orange'), ' for the same rates of a ' + mv(su) + ' fall (see the notes there for the caveats). '];
+      const NM = {}; ['rise', 'fall'].forEach((sd) => KEYS[sd].forEach(([c, nm]) => { NM[c] = nm; }));
+      const nodes = ['Stock names are colored as in the Rise setups and Fall patterns tabs, by the best combination of setups (fall rules) the row met in full on its setup day. Rise, the share of past cases that reached +' + mv(su) + ': ']
+        .concat(keyList('rise'), ['. Fall, the share that fell ' + mv(su) + ': '], keyList('fall'), ['. See the notes there for the caveats. ']);
       const ks = Object.keys(NM).filter((k) => by[k]);
       if (!ks.length) nodes.push('None of the rows here has a colored name.');
       else {
