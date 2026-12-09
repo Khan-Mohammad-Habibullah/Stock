@@ -127,6 +127,15 @@ def vbucket(edges, rv):
     return int(np.clip(np.searchsorted(e, rv, side="right") - 1, 0, len(e) - 2))
 
 
+def met_on(row, order, rules):
+    """every setup's (or rule's) count of conditions met on one day (a row of the stock's frame): {key: [met, total]}"""
+    out = {}
+    for k in order:
+        v = row.get(k + "_met")
+        out[k] = [int(v) if v is not None and v == v else 0, len(rules[k]["conds"])]
+    return out
+
+
 def cond_list(rules, k, r, valfn):
     out = []
     for ck, text, _ in rules[k]["conds"]:
@@ -472,7 +481,7 @@ def main():
                 setups.append(dict(setup=k, rate=srate(k), n=(stats.get((k, "All")) or {}).get("n"), run_start=dates[w["run_start"]], first=dates[w["first"]], last=dates[w["last"]],
                                    days=[dates[i] for i in w["days"]], today=w["today"], conds=cond_list(SL.SETUPS, k, r_now, SDLY.cond_value),
                                    levels={kk: fmt(vv) for kk, vv in SL.levels(k, df.iloc[w["first"]]).items()}))
-            return dict(common, setup_day=dates[sd], setup_close=fmt(rsd.c), days_since=int(n - 1 - sd), best=best, setups=setups,
+            return dict(common, setup_day=dates[sd], setup_close=fmt(rsd.c), days_since=int(n - 1 - sd), best=best, setups=setups, met_sd=met_on(rsd, SL.ORDER, SL.SETUPS),
                         est=(dict(est, n=(stats.get((best, "All")) or {}).get("n"), setup=best) if est else None),
                         target=fmt(target), typ=([XC.trading_days_after(mk, sd_date, max(1, int(round(q)))).isoformat() for q in dq] if dq else None),
                         deadline=XC.trading_days_after(mk, sd_date, SL.HORIZON).isoformat(), since=fmt(r_now.c / rsd.c - 1), max_since=fmt(mx),
@@ -500,6 +509,7 @@ def main():
             mn1 = float(after[:HF.M2].min()) if len(after) else None
             status = ("fell" if mn1 and mn1 <= rsd.c * (1 - HF.FALL) else "above" if r_now.c > lvl else "still" if any(Wf[k]["today"] for k in ks) else "gone")
             return dict(common, setup_day=dates[sd], setup_close=fmt(rsd.c), days_since=int(n - 1 - sd), best=best, any_passed=any(k in passed for k in ks),
+                        met_sd=met_on(rsd, HF.FALL_ORDER, HF.FALL_RULES),
                         rules=[dict(rule=k, passed=k in passed, rate=rf(k), n=fres(k).get("n"),
                                     run_start=dates[Wf[k]["run_start"]], days=[dates[i] for i in Wf[k]["days"]], today=Wf[k]["today"],
                                     conds=cond_list(HF.FALL_RULES, k, r_now, fall_value)) for k in ks],
@@ -583,8 +593,6 @@ def main():
                     out.append([k, met, tot, "".join("1" if c["ok"] else "0" for c in cl), [c["v"] for c in cl]])
             return out
 
-        def met_all(order, rules):   # every setup's (or rule's) count of conditions met on the latest close: {key: [met, total]}
-            return {k: [int(r_now[k + "_met"]), len(rules[k]["conds"])] for k in order}
         fcm = (hstudy or {}).get("forecast")
         fc = None
         if fcm:
@@ -601,7 +609,7 @@ def main():
                 x["date"] = XC.trading_days_after(mk, ld, h).isoformat()
         held.append(dict(sym=s, name=c["name"], market=mk, cur=t.get("currency"), last_close=fmt(r_now.c), last_date=r_now.date.strftime("%Y-%m-%d"), fc=fc,
                          near_up=near(SL.ORDER, SL.SETUPS, SDLY.cond_value), near_fall=near(HF.FALL_ORDER, HF.FALL_RULES, fall_value),
-                         met_up=met_all(SL.ORDER, SL.SETUPS), met_fall=met_all(HF.FALL_ORDER, HF.FALL_RULES)))
+                         met_up=met_on(r_now, SL.ORDER, SL.SETUPS), met_fall=met_on(r_now, HF.FALL_ORDER, HF.FALL_RULES)))
 
     # ---- forecasts for Table C's current candidates (same model and inputs as the holdings' forecast columns), written to their own file
     fcm_c = (hstudy or {}).get("forecast")
@@ -686,6 +694,15 @@ def main():
             r["edge"]["linked"] = [name_of[x] for x in syms if x != r["sym"] and root(x) == root(r["sym"])]
     link_groups(rows_up)
     link_groups(rows_fall_all)
+
+    # ---- finished rows kept before the setup-day condition counts were stored: from the daily bars, where the stock still has them
+    for e in DS["done"]:
+        if "met_sd" in e or e["sym"] not in frames:
+            continue
+        df_ = frames[e["sym"]]
+        i_ = np.where(df_.date.dt.strftime("%Y-%m-%d").values == e["setup_day"])[0]
+        if len(i_):
+            e["met_sd"] = met_on(df_.iloc[int(i_[0])], *((SL.ORDER, SL.SETUPS) if e["side"] == "rise" else (HF.FALL_ORDER, HF.FALL_RULES)))
 
     # ---- finished rows: refresh the last snapshot of every listed row; a row that is no longer listed and whose deadline has passed is
     # judged on the closes up to its deadline and moved to the finished list with everything it showed on its last day in the table

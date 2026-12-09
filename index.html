@@ -729,8 +729,8 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       const c = el('td', 'nm');
       if (typeof openChart === 'function') { const b = el('button', 'chart-link', r.name); b.type = 'button'; b.addEventListener('click', (e) => { e.stopPropagation(); openChart(r.sym, r.name); }); c.appendChild(b); } else c.appendChild(el('span', null, r.name));
       c.append(document.createTextNode(' '), el('span', 'tk', r.sym.split(':')[1]));
-      // the most conditions met of any one rise setup or fall rule on the latest close (scripts/patch_conds_count.py)
-      if (side && window.CONDN) { const n = CONDN.el(r.sym, side, (HX.d && (HX.d.stocks || []).find((x) => x.sym === r.sym)) || null, side === 'rise' ? sname : fname); if (n) c.append(document.createTextNode(' '), n); }
+      // the most conditions met of any one rise setup or fall rule, on the setup day (table rows) and now (scripts/patch_conds_count.py)
+      if (side && window.CONDN) { const n = CONDN.el(r.sym, side, (HX.d && (HX.d.stocks || []).find((x) => x.sym === r.sym)) || null, side === 'rise' ? sname : fname, r); if (n) c.appendChild(n); }
       if (window.__halal) c.appendChild(window.__halal.slot(r.sym));   // the halal chip of Every holding (scripts/patch_halal_everywhere.py)
       return c;
     };
@@ -815,7 +815,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       return x;
     };
     const nearCols = (kind) => [
-      { k: 'name', label: 'Stock', val: (r) => r.name, cell: (r) => nameTd(r, kind === 'up' ? 'rise' : 'fall'), get tip() { return window.CONDN ? CONDN.tip(kind === 'up' ? 'rise' : 'fall') : ''; } },
+      { k: 'name', label: 'Stock', val: (r) => r.name, cell: (r) => nameTd(r, kind === 'up' ? 'rise' : 'fall'), get tip() { return window.CONDN ? CONDN.tip(kind === 'up' ? 'rise' : 'fall', true) : ''; } },
       { k: 'market', label: 'Market', cls: 'sec', val: (r) => r.market, cell: (r) => r.market },
       { k: 'nset', label: (kind === 'up' ? 'Setups' : 'Fall rules') + ' with ' + HX[kind].cnt + ' condition' + (HX[kind].cnt === '1' ? '' : 's') + ' met on the latest close', cls: 'sm', dir: -1, val: (r) => r.ms.length, cell: nearSetupsCell(kind) },
       { k: 'nrate', label: kind === 'up' ? 'Highest historical success rate if every condition were met' : 'Highest historical rate of a 20% fall in 2 months if every condition were met', cls: 'sm', dir: -1, val: (r) => r._best, cell: (r) => (r._best == null ? '—' : pct(r._best, 1)), tip: 'This rate applies only when every condition is met on the same day. A partial match is not a setup.' },
@@ -1445,8 +1445,8 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       const c = el('td', 'nm');
       if (typeof openChart === 'function') { const b = el('button', 'chart-link', r.name); b.type = 'button'; b.addEventListener('click', (e) => { e.stopPropagation(); openChart(r.sym, r.name); }); c.appendChild(b); } else c.appendChild(el('span', null, r.name));
       c.append(document.createTextNode(' '), el('span', 'tk', r.sym.split(':')[1]));
-      // the most conditions met of any one rise setup or fall rule on the latest close (scripts/patch_conds_count.py)
-      if (side && window.CONDN) { const n = CONDN.el(r.sym, side, (HX.d && (HX.d.stocks || []).find((x) => x.sym === r.sym)) || null, side === 'rise' ? sname : fname); if (n) c.append(document.createTextNode(' '), n); }
+      // the most conditions met of any one rise setup or fall rule, on the setup day (table rows) and now (scripts/patch_conds_count.py)
+      if (side && window.CONDN) { const n = CONDN.el(r.sym, side, (HX.d && (HX.d.stocks || []).find((x) => x.sym === r.sym)) || null, side === 'rise' ? sname : fname, r); if (n) c.appendChild(n); }
       if (window.__halal) c.appendChild(window.__halal.slot(r.sym));   // the halal chip of Every holding (scripts/patch_halal_everywhere.py)
       return c;
     };
@@ -1531,7 +1531,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       return x;
     };
     const nearCols = (kind) => [
-      { k: 'name', label: 'Stock', val: (r) => r.name, cell: (r) => nameTd(r, kind === 'up' ? 'rise' : 'fall'), get tip() { return window.CONDN ? CONDN.tip(kind === 'up' ? 'rise' : 'fall') : ''; } },
+      { k: 'name', label: 'Stock', val: (r) => r.name, cell: (r) => nameTd(r, kind === 'up' ? 'rise' : 'fall'), get tip() { return window.CONDN ? CONDN.tip(kind === 'up' ? 'rise' : 'fall', true) : ''; } },
       { k: 'market', label: 'Market', cls: 'sec', val: (r) => r.market, cell: (r) => r.market },
       { k: 'nset', label: (kind === 'up' ? 'Setups' : 'Fall rules') + ' with ' + HX[kind].cnt + ' condition' + (HX[kind].cnt === '1' ? '' : 's') + ' met on the latest close', cls: 'sm', dir: -1, val: (r) => r.ms.length, cell: nearSetupsCell(kind) },
       { k: 'nrate', label: kind === 'up' ? 'Highest historical success rate if every condition were met' : 'Highest historical rate of a 10% fall in 1 month if every condition were met', cls: 'sm', dir: -1, val: (r) => r._best, cell: (r) => (r._best == null ? '—' : pct(r._best, 1)), tip: 'This rate applies only when every condition is met on the same day. A partial match is not a setup.' },
@@ -7941,14 +7941,17 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
 <!-- END direction check helpers -->
 <!-- BEGIN conditions-met helpers (patch_conds_count.py) -->
 <style>
-  /* the most conditions met beside a stock's name (scripts/patch_conds_count.py) */
-  .cn-n { display: inline-block; margin-left: 0.1em; padding: 0 0.45em; border: 1px solid var(--color-border-line); border-radius: 999px;
-          color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); line-height: 1.45; font-variant-numeric: tabular-nums; white-space: nowrap; vertical-align: 0.05em; }
+  /* the most conditions met, on the setup day and now, under a stock's name (scripts/patch_conds_count.py) */
+  .cn-row { display: block; margin: 0.15em 0 0.1em; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); line-height: 1.6; white-space: normal; }
+  .cn-row .cn-p { white-space: nowrap; margin-right: 0.7em; }
+  .cn-row .cn-p:last-child { margin-right: 0; }
+  .cn-n { display: inline-block; margin-left: 0.15em; padding: 0 0.45em; border: 1px solid var(--color-border-line); border-radius: 999px;
+          color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); line-height: 1.45; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .cn-n.full { color: var(--color-fg); border-color: var(--color-fg-muted); font-weight: 600; }
 </style>
 <script>
 (() => {
-  // shared by both holdings setup tabs: the most conditions a stock meets of any one rise setup or fall rule on the latest close
+  // shared by both holdings setup tabs: the most conditions a stock meets of any one rise setup or fall rule, on the setup day and now
   const day = (s) => { try { return new Date(s + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); } catch (e) { return s; } };
   // [key, met, total]: a full match first (the most conditions), otherwise the most met, then the fewest conditions
   const pick = (list) => list.reduce((b, x) => {
@@ -7959,8 +7962,19 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     return x[1] > b[1] || (x[1] === b[1] && x[2] < b[2]) ? x : b;
   }, null);
   const isFall = (k) => k.indexOf('f_') === 0;
+  const fromMap = (m) => Object.keys(m).map((k) => [k, m[k][0], m[k][1]]);
+  const pill = (b, what, when, name) => {
+    const k = b[0], met = b[1], tot = b[2], full = tot > 0 && met === tot;
+    const s = document.createElement('span');
+    s.className = 'cn-n' + (full ? ' full' : '');
+    s.textContent = met ? met + '/' + tot : '0';
+    s.title = met ? 'Most conditions met of any one ' + what + ' on ' + when + ': ' + met + ' of ' + tot + (full ? ' (every condition)' : '') + ', ' + (name ? name(k) : k) + '.'
+      : 'No condition of any ' + what + ' is met on ' + when + '.';
+    return s;
+  };
+  const part = (label, p) => { const x = document.createElement('span'); x.className = 'cn-p'; x.append(label + ' ', p); return x; };
   window.CONDN = {
-    // st: the stock's entry in "stocks" of holdings_setups(_m1).json (or null); side: 'rise' | 'fall'
+    // now: the latest close, or TradingView's newer daily bar; st: the stock's entry in "stocks" of holdings_setups(_m1).json (or null)
     best: (sym, side, st) => {
       const L = window.__liveSetups ? window.__liveSetups.now(sym) : null;
       if (L && L.n && L.conds) {        // TradingView has a daily bar newer than the rebuild's
@@ -7969,23 +7983,32 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       }
       if (!st) return null;
       const m = side === 'rise' ? st.met_up : st.met_fall;
-      const list = m ? Object.keys(m).map((k) => [k, m[k][0], m[k][1]]) : ((side === 'rise' ? st.near_up : st.near_fall) || []).map((x) => [x[0], x[1], x[2]]);
+      const list = m ? fromMap(m) : ((side === 'rise' ? st.near_up : st.near_fall) || []).map((x) => [x[0], x[1], x[2]]);
       return list.length ? { b: pick(list), live: false, final: true, date: st.last_date } : null;
     },
-    // the number beside the name; name(k): the setup's or rule's name, for the tooltip
-    el: (sym, side, st, name) => {
-      const R = window.CONDN.best(sym, side, st); if (!R) return null;
-      const k = R.b[0], met = R.b[1], tot = R.b[2], full = tot > 0 && met === tot;
-      const s = document.createElement('span');
-      s.className = 'cn-n' + (full ? ' full' : '');
-      s.textContent = met ? met + '/' + tot : '0';
-      const what = side === 'rise' ? 'rise setup' : 'fall rule';
-      const when = R.live ? (R.final ? 'the close of ' + day(R.date) + ' (TradingView)' : 'today’s price so far (' + day(R.date) + ', TradingView; the close decides)') : 'the close of ' + day(R.date);
-      s.title = met ? 'Most conditions met of any one ' + what + ' on ' + when + ': ' + met + ' of ' + tot + (full ? ' (every condition)' : '') + ', ' + (name ? name(k) : k) + '.'
-        : 'No condition of any ' + what + ' is met on ' + when + '.';
-      return s;
+    // the setup day of a table row: its stored counts, otherwise its own setups (rules) that matched on that day
+    sd: (row, side) => {
+      if (!row || !row.setup_day) return null;
+      let list = row.met_sd ? fromMap(row.met_sd) : null;
+      if (!list) list = ((side === 'rise' ? row.setups : row.rules) || []).filter((x) => (x.days || []).indexOf(row.setup_day) >= 0).map((x) => { const n = (x.conds || []).length; return [x.setup || x.rule, n, n]; });
+      return list.length ? pick(list) : null;
     },
-    tip: (side) => 'The number beside a stock: the most conditions it meets of any one ' + (side === 'rise' ? 'rise setup' : side === 'fall' ? 'fall rule' : 'rise setup (rise rows) or fall rule (fall rows)') + ' on the latest close, such as 4/5 (4 of that setup’s 5 conditions); a full match counts first. 0: none met. Hover the number for the setup and the day.',
+    // the line under the name; name(k): the setup's or rule's name (tooltips); row: the table row (for its setup day) or null
+    el: (sym, side, st, name, row) => {
+      const what = side === 'rise' ? 'rise setup' : 'fall rule';
+      const S = window.CONDN.sd(row, side), R = window.CONDN.best(sym, side, st);
+      if (!S && !R) return null;
+      const x = document.createElement('span'); x.className = 'cn-row';
+      if (S) x.appendChild(part('Setup day', pill(S, what, 'the setup day (' + day(row.setup_day) + ')', name)));
+      if (R) {
+        const when = R.live ? (R.final ? 'the close of ' + day(R.date) + ' (TradingView)' : 'today’s price so far (' + day(R.date) + ', TradingView; the close decides)') : 'the latest close (' + day(R.date) + ')';
+        x.appendChild(part('Now', pill(R.b, what, when, name)));
+      }
+      return x;
+    },
+    // the Stock heading's tooltip; side: 'rise', 'fall' or '' (both); near: a table without a setup day
+    tip: (side, near) => 'The numbers under a stock: the most conditions it meets of any one ' + (side === 'rise' ? 'rise setup' : side === 'fall' ? 'fall rule' : 'rise setup (rise rows) or fall rule (fall rows)') +
+      (near ? ', now' : ', on the setup day and now') + ' (the latest close, or today’s price so far once TradingView has a newer daily bar), such as 4/5 (4 of that setup’s 5 conditions); a full match counts first. 0: none met. Hover a number for the setup and the day.',
   };
 })();
 </script>
@@ -8395,7 +8418,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
             p.appendChild(bt); c0.addEventListener('click', () => openChart(s, w.nm));
           } else p.appendChild(el('b', null, w.nm));
           c0.append(p, el('p', 'mut', s.split(':')[1] + ' · ' + w.mk));
-          if (sc.who === 'holdings' && window.CONDN) { const cn = CONDN.el(s, sc.side, null, (k) => NAMES[sc.side][k] || k); if (cn) c0.lastChild.append(' ', cn); }   // scripts/patch_conds_count.py
+          if (sc.who === 'holdings' && window.CONDN) { const cn = CONDN.el(s, sc.side, null, (k) => NAMES[sc.side][k] || k, null); if (cn) c0.appendChild(cn); }   // scripts/patch_conds_count.py
           if (window.__halal) c0.appendChild(window.__halal.slot(s));   // the halal chip of Every holding (scripts/patch_halal_everywhere.py)
           const why = el('td', 'lv-why');
           ks.forEach((k, i) => { const rt = sc.rate(k); why.appendChild(el('div', null, NAMES[sc.side][k] + (rt && rt.rate != null ? ' · ' + share(rt.rate) + ' of ' + rt.n : ''))); });
