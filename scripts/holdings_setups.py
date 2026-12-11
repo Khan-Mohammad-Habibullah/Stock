@@ -127,6 +127,24 @@ def vbucket(edges, rv):
     return int(np.clip(np.searchsorted(e, rv, side="right") - 1, 0, len(e) - 2))
 
 
+STILL_P = 0.55   # "Still matching" by chance (11 Dec 2026): the chance now of the goal strictly above this ...
+STILL_SHARE = (7, 10)   # ... and strictly more than 7 of 10 of the conditions of a setup (fall rule) met on the setup day still met
+
+
+def still_pick(cands, p):
+    """A row that no longer meets every condition of a listed setup (fall rule) is still shown as "Still matching" when its chance now of
+    the goal (the daily re-check, edge_live.p) is above STILL_P and more than 70% of the conditions of one of the setups (rules) it met on
+    its setup day are met on the latest close. cands: [(key, met now, total)]; the setup with the highest share met (ties: more met).
+    Returns dict(setup, met, tot, p) or None."""
+    if p is None or not p > STILL_P:
+        return None
+    best = None
+    for k, m, t in cands:
+        if t > 0 and m * STILL_SHARE[1] > t * STILL_SHARE[0] and (best is None or m * best[2] > best[1] * t or (m * best[2] == best[1] * t and m > best[1])):
+            best = (k, m, t)
+    return dict(setup=best[0], met=int(best[1]), tot=int(best[2]), p=round(float(p), 3)) if best else None
+
+
 def met_on(row, order, rules):
     """every setup's (or rule's) count of conditions met on one day (a row of the stock's frame): {key: [met, total]}"""
     out = {}
@@ -481,12 +499,20 @@ def main():
                 setups.append(dict(setup=k, rate=srate(k), n=(stats.get((k, "All")) or {}).get("n"), run_start=dates[w["run_start"]], first=dates[w["first"]], last=dates[w["last"]],
                                    days=[dates[i] for i in w["days"]], today=w["today"], conds=cond_list(SL.SETUPS, k, r_now, SDLY.cond_value),
                                    levels={kk: fmt(vv) for kk, vv in SL.levels(k, df.iloc[w["first"]]).items()}))
-            return dict(common, setup_day=dates[sd], setup_close=fmt(rsd.c), days_since=int(n - 1 - sd), best=best, setups=setups, met_sd=met_on(rsd, SL.ORDER, SL.SETUPS),
+            el_ = edge_live(df, sd, "rise", status == "reached")
+            # "Still matching" by chance: no listed setup is fully met, but the chance now is above 55% and more than 70% of the conditions of a
+            # setup met on the setup day still hold on the latest close
+            msd = met_on(rsd, SL.ORDER, SL.SETUPS)
+            sbc = still_pick([(k, int(r_now[k + "_met"]), v[1]) for k, v in msd.items() if v[1] > 0 and v[0] == v[1]], (el_ or {}).get("p")) if status == "gone" else None
+            if sbc:
+                status = "still"
+            return dict(common, setup_day=dates[sd], setup_close=fmt(rsd.c), days_since=int(n - 1 - sd), best=best, setups=setups, met_sd=msd,
+                        **(dict(still_by_chance=True, still_chance=sbc) if sbc else {}),
                         est=(dict(est, n=(stats.get((best, "All")) or {}).get("n"), setup=best) if est else None),
                         target=fmt(target), typ=([XC.trading_days_after(mk, sd_date, max(1, int(round(q)))).isoformat() for q in dq] if dq else None),
                         deadline=XC.trading_days_after(mk, sd_date, SL.HORIZON).isoformat(), since=fmt(r_now.c / rsd.c - 1), max_since=fmt(mx),
                         levels={kk: fmt(vv) for kk, vv in lv.items()}, status=status, vb=(vbucket(edges, rsd.rv20) if edges else None),
-                        edge=edge_at(df, sd, "rise"), edge_now=edge_at(df, n - 1, "rise", now=True), edge_live=edge_live(df, sd, "rise", status == "reached"))
+                        edge=edge_at(df, sd, "rise"), edge_now=edge_at(df, n - 1, "rise", now=True), edge_live=el_)
         W = runs_in_window(df, SL.ORDER, W=SL.HORIZON)     # listed until the deadline: any setup that started within the last 42 trading days
         if any(w["starts_in"] for w in W.values()):
             rows_up.append(make_up(W, min(st for w in W.values() for st in w["starts_in"])))
@@ -508,15 +534,20 @@ def main():
             after = df.c.values[sd + 1:]
             mn1 = float(after[:HF.M2].min()) if len(after) else None
             status = ("fell" if mn1 and mn1 <= rsd.c * (1 - HF.FALL) else "above" if r_now.c > lvl else "still" if any(Wf[k]["today"] for k in ks) else "gone")
+            el_ = edge_live(df, sd, "fall", status == "fell")
+            msd = met_on(rsd, HF.FALL_ORDER, HF.FALL_RULES)     # the same "Still matching" by chance as the rise rows, for the fall rules
+            sbc = still_pick([(k, int(r_now[k + "_met"]), v[1]) for k, v in msd.items() if v[1] > 0 and v[0] == v[1]], (el_ or {}).get("p")) if status == "gone" else None
+            if sbc:
+                status = "still"
             return dict(common, setup_day=dates[sd], setup_close=fmt(rsd.c), days_since=int(n - 1 - sd), best=best, any_passed=any(k in passed for k in ks),
-                        met_sd=met_on(rsd, HF.FALL_ORDER, HF.FALL_RULES),
+                        met_sd=msd, **(dict(still_by_chance=True, still_chance=sbc) if sbc else {}),
                         rules=[dict(rule=k, passed=k in passed, rate=rf(k), n=fres(k).get("n"),
                                     run_start=dates[Wf[k]["run_start"]], days=[dates[i] for i in Wf[k]["days"]], today=Wf[k]["today"],
                                     conds=cond_list(HF.FALL_RULES, k, r_now, fall_value)) for k in ks],
                         typ=fall_dates(best, mk, sd_date),
                         est=ef, level=fmt(lvl), deadline=XC.trading_days_after(mk, sd_date, HF.M2).isoformat(),
                         since=fmt(r_now.c / rsd.c - 1), min_since=(fmt(float(after.min())) if len(after) else None), status=status,
-                        edge=edge_at(df, sd, "fall"), edge_now=edge_at(df, n - 1, "fall", now=True), edge_live=edge_live(df, sd, "fall", status == "fell"),
+                        edge=edge_at(df, sd, "fall"), edge_now=edge_at(df, n - 1, "fall", now=True), edge_live=el_,
                         vb=(vbucket(edges, rsd.rv20) if edges else None))
         for allowed, sink in ((passed, rows_fall), (HF.FALL_ORDER if frules else [], rows_fall_all)):
             Wf = runs_in_window(df, allowed, W=HF.M2) if allowed else {}     # listed until the deadline (42 trading days)
@@ -541,7 +572,7 @@ def main():
             if not Wc:
                 continue
             row = make_up(Wc, sd_c) if side_ == "rise" else make_fall(Wc, sd_c)
-            if row["status"] == "still":
+            if row["status"] == "still" and not row.get("still_by_chance"):   # a full match only (past the deadline there is no chance now)
                 row["carried"] = True
                 sink.append(row)
 
@@ -613,7 +644,7 @@ def main():
 
     # ---- forecasts for Table C's current candidates (same model and inputs as the holdings' forecast columns), written to their own file
     fcm_c = (hstudy or {}).get("forecast")
-    cfc, cmiss, recent = {}, [], {}
+    cfc, cmiss, recent, still_cand = {}, [], {}, []
     for s, mk in sorted(cand.items()):
         if not fcm_c:
             break
@@ -641,6 +672,7 @@ def main():
             last = df.iloc[-1]
             after = df[df.date > pd.Timestamp(eb)] if eb else df.iloc[0:0]
             now_s = dict(date=ld.isoformat(), close=fmt(last.c), match={c["setup"]: bool(last.get(c["setup"], False)) for c in rs if c.get("setup") in df},
+                         met={c["setup"]: [int(last[c["setup"] + "_met"]), len(SL.SETUPS[c["setup"]]["conds"])] for c in rs if c.get("setup") in SL.SETUPS and c["setup"] + "_met" in df},
                          max_close=(fmt(after.c.max()) if len(after) else None), min_close=(fmt(after.c.min()) if len(after) else None), setup_day=eb)
             # signal strength, as in "Rise setups in your holdings": the setup-day chance of +20% and its tag, and the daily re-check
             ce = None
@@ -654,6 +686,15 @@ def main():
                 e0 = edge_at(dfe, sd_c, "rise")
                 tgt_c = float(dfe.c.iloc[sd_c]) * (1 + SL.RISE)
                 ce = dict(e0 or {}, setup_day=eb, live=edge_live(dfe, sd_c, "rise", bool(len(after) and after.c.max() >= tgt_c)))
+                # "Still matching" by chance, as in the holdings tables: no listed setup is fully met on the latest close, the goal is not reached,
+                # the price is not under an invalidation level, the chance now is above 55% and more than 70% of a listed setup's conditions hold
+                listed = sorted([c for c in rs if c.get("complete") and c.get("setup") in now_s["met"]], key=lambda c: -(c["rate"] if c.get("rate") is not None else -1))   # as the page lists them
+                inval = [float(c["invalid"]) for c in listed if c.get("invalid") is not None]
+                if listed and not any(now_s["match"].get(c["setup"]) for c in listed) and not (len(after) and after.c.max() >= tgt_c) and not any(float(last.c) < v for v in inval):
+                    sbc_c = still_pick([(c["setup"],) + tuple(now_s["met"][c["setup"]]) for c in listed], ((ce.get("live") or {}).get("p")))
+                    if sbc_c:
+                        now_s.update(still_by_chance=True, still_chance=sbc_c)
+                        still_cand.append(dict(sym=s, name=rs[0].get("name"), market=mk, setup_day=eb, date=ld.isoformat(), **sbc_c))
             cfc[s] = dict(last_close=fmt(one.c.iloc[0]), last_date=ld.isoformat(), fc=f, now=now_s, edge=ce)
             if mk not in recent:
                 recent[mk] = [d.strftime("%Y-%m-%d") for d in df.date.iloc[-80:]]
@@ -753,6 +794,16 @@ def main():
                                  tag=el_["tag"], p=el_["p"], close=r["last_close"], target=fmt(r["setup_close"] * (1 + SL.RISE if side_ == "rise" else 1 - HF.FALL)),
                                  deadline=r["deadline"], first_seen=local.date().isoformat(), status="open",
                                  dir_share=(r.get("edge") or {}).get("share"), dir_check=(r.get("edge") or {}).get("dir_use")))
+    # rows (and Table C/D candidates) shown as "Still matching" by chance rather than on a full match: one entry per row and day
+    have_sc = {(e["kind"], e["sym"], e["setup_day"], e.get("date")) for e in LOGD if e["kind"].startswith("still_")}
+    sc_rows = [("still_" + side_, r["sym"], r["name"], r["market"], r["setup_day"], r["last_date"], r["still_chance"])
+               for side_, rows_ in (("rise", rows_up), ("fall", rows_fall_all)) for r in rows_ if r.get("still_by_chance")]
+    sc_rows += [("still_cand", x["sym"], x["name"], x["market"], x["setup_day"], x["date"], {k: x[k] for k in ("setup", "met", "tot", "p")}) for x in still_cand]
+    for kind_, sym_, name_, mk_, sd_, dt_, sc_ in sc_rows:
+        if (kind_, sym_, sd_, dt_) not in have_sc:
+            LOGD.append(dict(kind=kind_, sym=sym_, name=name_, market=mk_, setup_day=sd_, date=dt_, still_by_chance=True, setup=sc_["setup"], met=sc_["met"],
+                             tot=sc_["tot"], p=sc_["p"], first_seen=local.date().isoformat(), status="info"))
+            have_sc.add((kind_, sym_, sd_, dt_))
     for r in rows_up:
         if ("up", r["sym"], r["setup_day"]) not in have:
             LOGD.append(dict(kind="up", sym=r["sym"], name=r["name"], market=r["market"], setup_day=r["setup_day"], setups=[x["setup"] for x in r["setups"]], best=r["best"],

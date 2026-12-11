@@ -39,6 +39,11 @@ def main():
     mark = "  // BEGIN Table D (scripts/patch_setups_m1.py)"
     cut = s.index(mark) if mark in s else len(s)
     head, tail = s[:cut], s[cut:]
+    # scripts/patch_still_chance.py adds one line to this column (the grey note under "Still matching"): set it aside while checking
+    still_line = "\n          if (x.sc && window.STILLX) d.appendChild(STILLX.note(x.sc));   // scripts/patch_still_chance.py"
+    cst0 = "          const x = curStatusC(c), d = chipTd(x.t, x.cls, x.tip), ln = document.createElement('div');"
+    had_still = still_line in head
+    head = head.replace(still_line, "")
     if CST_NEW_START not in head:
         if head.count(CST_OLD_START) != 1:
             sys.exit("Table C: the Current status column is not where expected")
@@ -59,6 +64,8 @@ def main():
         if head.count(NOTE_OLD) != 1:
             sys.exit("Table C: the note is not where expected")
         head = head.replace(NOTE_OLD, NOTE_NEW)
+    if had_still:
+        head = head.replace(cst0, cst0 + still_line, 1)
     open(PAGE, "w", encoding="utf-8").write(head + tail)
     print("setup columns: Table C updated")
 

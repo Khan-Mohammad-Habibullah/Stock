@@ -898,9 +898,22 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     // TradingView's daily bars, used once TradingView has a bar newer than this table's latest close
     const liveRec = (r) => { const L = window.__liveSetups ? window.__liveSetups.now(r.sym) : null; return L && r.last_date && L.date > r.last_date ? L : null; };
     const liveWhen = (L) => (L.final ? 'The close of ' + dT(L.date) + ' (TradingView, newer than this table)' : 'Today’s price so far (' + dT(L.date) + ', TradingView, re-checked every minute; the close decides)');
-    const liveStill = (r, side) => { const L = liveRec(r); if (!L) return r.status === 'still'; return (side === 'rise' ? (r.setups || []).map((x) => x.setup) : (r.rules || []).map((x) => x.rule)).some((k) => L.match[k]); };
+    // "Still matching" by chance (scripts/patch_still_chance.py): no listed setup is fully met, but the chance now is above 55% and more than
+    // 70% of the conditions of a setup met on the setup day still hold (the rebuild's still_chance, or the live TradingView match)
+    const liveFull = (r, side) => { const L = liveRec(r); if (!L) return r.status === 'still' && !r.still_by_chance; return (side === 'rise' ? (r.setups || []).map((x) => x.setup) : (r.rules || []).map((x) => x.rule)).some((k) => L.match[k]); };
+    const stillBy = (r, side) => {
+      if (!window.STILLX) return null;
+      const L = liveRec(r);
+      if (!L) return r.status === 'still' && r.still_by_chance ? r.still_chance : null;
+      const M = STILLX.liveMet(L);
+      return STILLX.pick(STILLX.sdKeys(r, side).filter((k) => M[k]).map((k) => [k, M[k][0], M[k][1]]), r.edge_live ? r.edge_live.p : null);
+    };
+    const liveStill = (r, side) => liveFull(r, side) || !!stillBy(r, side);
     const liveChip = (r, side) => {
       const L = liveRec(r), still = liveStill(r, side), cls = still ? (side === 'rise' ? 'b1' : 'e1') : 'n', what = side === 'rise' ? 'setup' : 'fall setup';
+      const sc = liveFull(r, side) ? null : stillBy(r, side);
+      if (sc) return STILLX.wrap(chip('Still matching' + (L && !L.final ? ' · live' : ''), cls, STILLX.tip(sc, side === 'rise' ? sname(STILLX.key(sc)) : fname(STILLX.key(sc)), goal(side), what,
+        L ? liveWhen(L).charAt(0).toLowerCase() + liveWhen(L).slice(1) : 'the latest close (' + dT(r.last_date) + ')')), sc);
       if (!L) return still ? chip('Still matching', cls, r.carried ? 'The deadline has passed, but the latest close still meets every condition of a listed ' + what + ', so the row stays here until it no longer does; then it moves to the Finished setups tab.' : 'The latest close still meets every condition of at least one listed ' + what + '.')
         : chip('No longer matching', cls, 'The latest close no longer meets every condition; the row stays in the table until its deadline (42 trading days after the setup day), then moves to the Finished setups tab.');
       return still ? chip('Still matching' + (L.final ? '' : ' · live'), cls, liveWhen(L) + ' still meets every condition of at least one listed ' + what + '.')
@@ -1619,9 +1632,22 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     // TradingView's daily bars, used once TradingView has a bar newer than this table's latest close
     const liveRec = (r) => { const L = window.__liveSetups ? window.__liveSetups.now(r.sym) : null; return L && r.last_date && L.date > r.last_date ? L : null; };
     const liveWhen = (L) => (L.final ? 'The close of ' + dT(L.date) + ' (TradingView, newer than this table)' : 'Today’s price so far (' + dT(L.date) + ', TradingView, re-checked every minute; the close decides)');
-    const liveStill = (r, side) => { const L = liveRec(r); if (!L) return r.status === 'still'; return (side === 'rise' ? (r.setups || []).map((x) => x.setup) : (r.rules || []).map((x) => x.rule)).some((k) => L.match[k]); };
+    // "Still matching" by chance (scripts/patch_still_chance.py): no listed setup is fully met, but the chance now is above 55% and more than
+    // 70% of the conditions of a setup met on the setup day still hold (the rebuild's still_chance, or the live TradingView match)
+    const liveFull = (r, side) => { const L = liveRec(r); if (!L) return r.status === 'still' && !r.still_by_chance; return (side === 'rise' ? (r.setups || []).map((x) => x.setup) : (r.rules || []).map((x) => x.rule)).some((k) => L.match[k]); };
+    const stillBy = (r, side) => {
+      if (!window.STILLX) return null;
+      const L = liveRec(r);
+      if (!L) return r.status === 'still' && r.still_by_chance ? r.still_chance : null;
+      const M = STILLX.liveMet(L);
+      return STILLX.pick(STILLX.sdKeys(r, side).filter((k) => M[k]).map((k) => [k, M[k][0], M[k][1]]), r.edge_live ? r.edge_live.p : null);
+    };
+    const liveStill = (r, side) => liveFull(r, side) || !!stillBy(r, side);
     const liveChip = (r, side) => {
       const L = liveRec(r), still = liveStill(r, side), cls = still ? (side === 'rise' ? 'b1' : 'e1') : 'n', what = side === 'rise' ? 'setup' : 'fall setup';
+      const sc = liveFull(r, side) ? null : stillBy(r, side);
+      if (sc) return STILLX.wrap(chip('Still matching' + (L && !L.final ? ' · live' : ''), cls, STILLX.tip(sc, side === 'rise' ? sname(STILLX.key(sc)) : fname(STILLX.key(sc)), goal(side), what,
+        L ? liveWhen(L).charAt(0).toLowerCase() + liveWhen(L).slice(1) : 'the latest close (' + dT(r.last_date) + ')')), sc);
       if (!L) return still ? chip('Still matching', cls, r.carried ? 'The deadline has passed, but the latest close still meets every condition of a listed ' + what + ', so the row stays here until it no longer does; then it moves to the Finished setups tab.' : 'The latest close still meets every condition of at least one listed ' + what + '.')
         : chip('No longer matching', cls, 'The latest close no longer meets every condition; the row stays in the table until its deadline (21 trading days after the setup day), then moves to the Finished setups tab.');
       return still ? chip('Still matching' + (L.final ? '' : ' · live'), cls, liveWhen(L) + ' still meets every condition of at least one listed ' + what + '.')
@@ -5346,6 +5372,16 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const agoC = (c) => { const r = SU.fc && SU.fc.recent_days && SU.fc.recent_days[c.market]; if (!r || !c.stock_entry_bar || !c.bar_date) return null; const n = r.filter((d) => d > c.stock_entry_bar && d <= c.bar_date).length; return r[0] <= c.stock_entry_bar ? n : null; };
     const FC_TIP_C = (m) => 'Forecast for the close about ' + (m + 1) + ' month' + (m ? 's' : '') + ' (' + 21 * (m + 1) + ' trading days) after the latest close: the middle number, its change from the latest close, and a range that held about half of the outcomes when the model was checked. The same model as the forecast columns on the My holdings tab; a statistical estimate from past data, not a promise.';
     // signal strength (holdings_setups.py -> setups_forecast.json): the setup-day chance of +20% and its tag, and the daily re-check
+    // "Still matching" by chance for a candidate (scripts/patch_still_chance.py): its listed setups, counted on the latest close (the rebuild's
+    // now.met), the live TradingView match, or the list's own counts when the list is newer than the rebuild
+    const stillC = (c, n, fresh) => {
+      if (!window.STILLX || !c._comp) return null;
+      const e = sigC(c), p = e && e.live ? e.live.p : null;
+      if (p == null) return null;
+      const h = fcOfC(c), live = !!n && (!h || n !== h.now);   // nowC returns the rebuild's now block, or a new object for TradingView's newer bar
+      const cnt = !fresh ? null : live ? STILLX.liveMet(window.__liveSetups ? window.__liveSetups.now(c.sym) : null) : (n && n.met) || null;
+      return STILLX.pick(c.ms.filter((x) => x.complete).map((x) => { const v = cnt ? cnt[x.setup] : (fresh ? null : [x.met, x.total]); return v ? [x.setup, v[0], v[1]] : null; }).filter(Boolean), p);
+    };
     const sigC = (c) => { const h = fcOfC(c); return h && h.edge && h.edge.p != null ? h.edge : null; };
     const sigOnC = () => { const m = SU.fc && SU.fc.edge; return !!(m && Object.values(m.tiers || {}).some((t) => t.passed)); };
     const sigTagC = (c) => { const e = sigC(c); return !e ? null : e.live ? e.live.tag : e.tag; };
@@ -5396,6 +5432,8 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       const m = fresh ? c.ms.filter((x) => n.match[x.setup]) : c.ms.filter((x) => x.complete && x.matching !== false);
       if (!c._comp) return m.length ? { r: 2, t: 'Now matching' + lv, cls: 'b1', tip: 'It was one condition short when the list was built; ' + (n && n.live ? lat.charAt(0).toLowerCase() + lat.slice(1) : 'on the latest close' + when) + ' it meets every condition of: ' + m.map((x) => setupName(x.setup)).join('; ') + '.' } : { r: 4, t: 'One condition short' + (fresh ? lv : ''), cls: 'am', tip: 'Still one condition short' + (fresh ? (n.live ? ' at today’s price so far (' + dTxt(n.date) + ')' : ' on the latest close' + when) : '') + '.' };
       if (m.length) return { r: 2, t: 'Still matching' + (fresh ? lv : ''), cls: 'b1', tip: (fresh ? lat : 'The latest close (when the list was built)') + ' still meets every condition of: ' + m.map((x) => setupName(x.setup)).join('; ') + '.' };
+      { const sc = stillC(c, n, fresh);
+        if (sc) return { r: 2, t: 'Still matching' + (fresh ? lv : ''), cls: 'b1', sc, tip: STILLX.tip(sc, setupName(sc.k), '+' + Math.round((c.target / c.stock_entry_close - 1) * 100) + '%', 'setup', fresh ? lat.charAt(0).toLowerCase() + lat.slice(1) : 'the latest close (when the list was built)') }; }
       return { r: 3, t: 'No longer matching' + lv, cls: 'n', tip: lat + ' no longer meets every condition of any listed setup. The row stays in the table until its deadline.' };
     };
     const suOrderC = (cols) => {
@@ -5404,11 +5442,12 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         { k: 'cst', label: 'Status', val: (c) => curStatusC(c).r + (c._new ? 0 : 0.5), cell: (c) => {
           // where the stock stands now, and underneath the day it joined the list (one column since 8 Dec 2026)
           const x = curStatusC(c), d = chipTd(x.t, x.cls, x.tip), ln = document.createElement('div');
+          if (x.sc && window.STILLX) d.appendChild(STILLX.note(x.sc));   // scripts/patch_still_chance.py
           ln.className = 'hs-note'; ln.style.margin = '4px 0 0';
           if (c._new) { const sp = document.createElement('span'); sp.className = 'chip b2'; sp.textContent = 'Just added on ' + dTxt(c._since); sp.title = 'This stock joined the list in the latest daily update: it was not in the list the day before and now meets every condition of at least one setup. From the next update it shows “Listed since” this date.'; ln.appendChild(sp); }
           else if (c._since) ln.textContent = 'Listed since ' + dTxt(c._since);
           if (ln.firstChild) d.appendChild(ln);
-          return d; }, tip: 'Where the stock stands now, like the Status column of “Rise setups in your holdings”: Reached +20% (a close or the live price at the target since the setup day), Below invalidation (the setup no longer holds), Still matching (the latest close meets every condition of at least one listed setup) or No longer matching. Judged on the latest completed close, which can be newer than the list, and the live price; while TradingView has a newer daily bar than the rebuild, every listed setup is re-checked on it every minute with the same rules (marked “live” until the close). Underneath: the day the name joined the list, “Just added on” for names added in the latest daily rebuild.' },
+          return d; }, tip: 'Where the stock stands now, like the Status column of “Rise setups in your holdings”: Reached +20% (a close or the live price at the target since the setup day), Below invalidation (the setup no longer holds), Still matching (the latest close meets every condition of at least one listed setup), or kept by its chance now: the chance now (Signal strength) above 55% and more than 70% of the conditions of a listed setup still met, shown with a grey note such as “4 of 5 conditions, chance now 70%” or No longer matching. Judged on the latest completed close, which can be newer than the list, and the live price; while TradingView has a newer daily bar than the rebuild, every listed setup is re-checked on it every minute with the same rules (marked “live” until the close). Underneath: the day the name joined the list, “Just added on” for names added in the latest daily rebuild.' },
         { k: 'since', label: 'This stock since the setup day', cls: 'num', dir: -1, val: sinceC, cell: (c) => (sinceC(c) == null ? td('—', 'num') : lines([sgn(sinceC(c) * 100), 'from ' + pxTxt(c.stock_entry_close, c.cur)], 'num')), tip: 'Change from the close on the setup day to the latest price.' },
         { k: 'sd', label: 'Setup day', cls: 'sm', dir: -1, val: (c) => c.stock_entry_bar, cell: (c) => { if (!c.stock_entry_bar) return td('—', 'sm'); const n = agoC(c); return lines([dTxt(c.stock_entry_bar), n == null ? '' : n === 0 ? 'latest close' : n + ' trading day' + (n === 1 ? '' : 's') + ' ago'], 'sm'); }, tip: 'The day the stock’s current run of the setup started. The target, the deadline and the typical date count from it.' },
       ].concat([0, 1, 2, 3, 4, 5].map((m) => ({ k: 'f' + m, label: 'Forecast: month ' + (m + 1), cls: 'su-mo', dir: -1, val: (c) => fcChgC(c, m), cell: (c) => fcCellC(c, m), tip: FC_TIP_C(m) })));
@@ -5430,10 +5469,10 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       { k: 'name', label: 'Stock', val: (c) => c.name, cell: (c) => nameTd(c.sym, c.name) },
       { k: 'market', label: 'Market', cls: 'sec', val: (c) => c.market, cell: (c) => c.market },
       { k: 'setups', label: 'Matching setups (historical success rate)', cls: 'sm', val: (c) => c.ms.length, dir: -1, cell: (c) => {
-        const x = document.createElement('td'); x.className = 'sm';
+        const x = document.createElement('td'); x.className = 'sm'; const sx = window.STILLX ? (curStatusC(c) || {}).sc : null;
         c.ms.forEach((m) => {
           const d = document.createElement('span'); d.className = 'su-ml';
-          d.appendChild(document.createTextNode(setupName(m.setup) + ' · ' + (rateOf(m.setup) == null ? 'too few cases' : fmtPct(rateOf(m.setup)) + ' of ' + stat(m.setup, 'All').n) + (m.complete ? (m.matching === false ? ' · no longer matching (kept until the deadline)' : '') : ' · one condition short') + ' '));
+          d.appendChild(document.createTextNode(setupName(m.setup) + ' · ' + (rateOf(m.setup) == null ? 'too few cases' : fmtPct(rateOf(m.setup)) + ' of ' + stat(m.setup, 'All').n) + (m.complete ? (m.matching === false ? (sx && sx.k === m.setup ? ' · ' + sx.met + ' of ' + sx.tot + ' conditions now (still matching: chance now ' + Math.round(sx.p * 100) + '%)' : ' · no longer matching (kept until the deadline)') : '') : ' · one condition short') + ' '));
           if (isNewGroup(m.setup)) { const w = document.createElement('span'); w.className = 'chip am'; w.textContent = '⚠ new setup: see warning'; w.title = NEW_WARN; d.appendChild(w); }
           x.appendChild(d);
         });
@@ -5452,7 +5491,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         const n = daysLeft(c); const x = lines([dTxt(c.deadline), n == null ? '' : n <= 0 ? 'passed: leaves at the next rebuild' : n + ' trading day' + (n === 1 ? '' : 's') + ' left'], 'sm');
         if (n != null && n < 10) x.classList.add('hl-am');
         return x; }, tip: 'Setup day plus 42 trading days on the stock’s exchange. After that the setup counts as missed and the row is removed at the next daily rebuild.' },
-      { k: 'why', label: 'Why it matches (best setup)', cls: 'why sec', val: (c) => c.why, cell: (c) => { const t = c.complete ? (c.matching === false ? 'No longer matching on the latest close; missing: ' + c.missing.join('; ') : c.why) : 'Missing: ' + c.missing.join('; '); const x = td(t.length > 130 ? t.slice(0, 127) + '…' : t, 'why sec'); x.title = t; return x; } },
+      { k: 'why', label: 'Why it matches (best setup)', cls: 'why sec', val: (c) => c.why, cell: (c) => { const t = c.complete ? (c.matching === false ? (c.ms && window.STILLX && (curStatusC(c) || {}).sc ? 'Still matching, kept by its chance now (' + STILLX.noteText(curStatusC(c).sc) + '); not every condition is met, missing: ' : 'No longer matching on the latest close; missing: ') + c.missing.join('; ') : c.why) : 'Missing: ' + c.missing.join('; '); const x = td(t.length > 130 ? t.slice(0, 127) + '…' : t, 'why sec'); x.title = t; return x; } },
       { k: 'live', label: 'Live record (best setup)', cls: 'sm sec', val: (c) => { const l = live(c.setup); return l && l.rate; }, cell: (c) => liveTxt(c.setup) },
       { k: 'prev', label: 'This stock’s own last matching setup (best setup)', cls: 'sm sec', val: (c) => (c.last_prev ? c.last_prev.date : null), cell: (c) => (!c.last_prev ? 'none in the data' : dTxt(c.last_prev.date) + ' at ' + pxTxt(c.last_prev.price) + ' · ' + (c.last_prev.outcome === 'hit' ? 'reached +20%' : c.last_prev.outcome === 'missed' ? 'missed' : 'outcome pending')) },
       { k: 'px', label: 'Price now', cls: 'num sec', val: (c) => px(c), cell: (c) => pxTxt(px(c), c.cur) },
@@ -5756,6 +5795,16 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const agoC = (c) => { const r = SU.fc && SU.fc.recent_days && SU.fc.recent_days[c.market]; if (!r || !c.stock_entry_bar || !c.bar_date) return null; const n = r.filter((d) => d > c.stock_entry_bar && d <= c.bar_date).length; return r[0] <= c.stock_entry_bar ? n : null; };
     const FC_TIP_C = (m) => 'Forecast for the close about ' + (m + 1) + ' month' + (m ? 's' : '') + ' (' + 21 * (m + 1) + ' trading days) after the latest close: the middle number, its change from the latest close, and a range that held about half of the outcomes when the model was checked. The same model as the forecast columns on the My holdings tab; a statistical estimate from past data, not a promise.';
     // signal strength (holdings_setups.py -> setups_forecast.json): the setup-day chance of +10% and its tag, and the daily re-check
+    // "Still matching" by chance for a candidate (scripts/patch_still_chance.py): its listed setups, counted on the latest close (the rebuild's
+    // now.met), the live TradingView match, or the list's own counts when the list is newer than the rebuild
+    const stillC = (c, n, fresh) => {
+      if (!window.STILLX || !c._comp) return null;
+      const e = sigC(c), p = e && e.live ? e.live.p : null;
+      if (p == null) return null;
+      const h = fcOfC(c), live = !!n && (!h || n !== h.now);   // nowC returns the rebuild's now block, or a new object for TradingView's newer bar
+      const cnt = !fresh ? null : live ? STILLX.liveMet(window.__liveSetups ? window.__liveSetups.now(c.sym) : null) : (n && n.met) || null;
+      return STILLX.pick(c.ms.filter((x) => x.complete).map((x) => { const v = cnt ? cnt[x.setup] : (fresh ? null : [x.met, x.total]); return v ? [x.setup, v[0], v[1]] : null; }).filter(Boolean), p);
+    };
     const sigC = (c) => { const h = fcOfC(c); return h && h.edge && h.edge.p != null ? h.edge : null; };
     const sigOnC = () => { const m = SU.fc && SU.fc.edge; return !!(m && Object.values(m.tiers || {}).some((t) => t.passed)); };
     const sigTagC = (c) => { const e = sigC(c); return !e ? null : e.live ? e.live.tag : e.tag; };
@@ -5806,6 +5855,8 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       const m = fresh ? c.ms.filter((x) => n.match[x.setup]) : c.ms.filter((x) => x.complete && x.matching !== false);
       if (!c._comp) return m.length ? { r: 2, t: 'Now matching' + lv, cls: 'b1', tip: 'It was one condition short when the list was built; ' + (n && n.live ? lat.charAt(0).toLowerCase() + lat.slice(1) : 'on the latest close' + when) + ' it meets every condition of: ' + m.map((x) => setupName(x.setup)).join('; ') + '.' } : { r: 4, t: 'One condition short' + (fresh ? lv : ''), cls: 'am', tip: 'Still one condition short' + (fresh ? (n.live ? ' at today’s price so far (' + dTxt(n.date) + ')' : ' on the latest close' + when) : '') + '.' };
       if (m.length) return { r: 2, t: 'Still matching' + (fresh ? lv : ''), cls: 'b1', tip: (fresh ? lat : 'The latest close (when the list was built)') + ' still meets every condition of: ' + m.map((x) => setupName(x.setup)).join('; ') + '.' };
+      { const sc = stillC(c, n, fresh);
+        if (sc) return { r: 2, t: 'Still matching' + (fresh ? lv : ''), cls: 'b1', sc, tip: STILLX.tip(sc, setupName(sc.k), '+' + Math.round((c.target / c.stock_entry_close - 1) * 100) + '%', 'setup', fresh ? lat.charAt(0).toLowerCase() + lat.slice(1) : 'the latest close (when the list was built)') }; }
       return { r: 3, t: 'No longer matching' + lv, cls: 'n', tip: lat + ' no longer meets every condition of any listed setup. The row stays in the table until its deadline.' };
     };
     const suOrderC = (cols) => {
@@ -5814,11 +5865,12 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         { k: 'cst', label: 'Status', val: (c) => curStatusC(c).r + (c._new ? 0 : 0.5), cell: (c) => {
           // where the stock stands now, and underneath the day it joined the list (one column since 8 Dec 2026)
           const x = curStatusC(c), d = chipTd(x.t, x.cls, x.tip), ln = document.createElement('div');
+          if (x.sc && window.STILLX) d.appendChild(STILLX.note(x.sc));   // scripts/patch_still_chance.py
           ln.className = 'hs-note'; ln.style.margin = '4px 0 0';
           if (c._new) { const sp = document.createElement('span'); sp.className = 'chip b2'; sp.textContent = 'Just added on ' + dTxt(c._since); sp.title = 'This stock joined the list in the latest daily update: it was not in the list the day before and now meets every condition of at least one setup. From the next update it shows “Listed since” this date.'; ln.appendChild(sp); }
           else if (c._since) ln.textContent = 'Listed since ' + dTxt(c._since);
           if (ln.firstChild) d.appendChild(ln);
-          return d; }, tip: 'Where the stock stands now, like the Status column of “Rise setups in your holdings (+10% within one month)”: Reached +10% (a close or the live price at the target since the setup day), Below invalidation (the setup no longer holds), Still matching (the latest close meets every condition of at least one listed setup) or No longer matching. Judged on the latest completed close, which can be newer than the list, and the live price; while TradingView has a newer daily bar than the rebuild, every listed setup is re-checked on it every minute with the same rules (marked “live” until the close). Underneath: the day the name joined the list, “Just added on” for names added in the latest daily rebuild.' },
+          return d; }, tip: 'Where the stock stands now, like the Status column of “Rise setups in your holdings (+10% within one month)”: Reached +10% (a close or the live price at the target since the setup day), Below invalidation (the setup no longer holds), Still matching (the latest close meets every condition of at least one listed setup), or kept by its chance now: the chance now (Signal strength) above 55% and more than 70% of the conditions of a listed setup still met, shown with a grey note such as “4 of 5 conditions, chance now 70%” or No longer matching. Judged on the latest completed close, which can be newer than the list, and the live price; while TradingView has a newer daily bar than the rebuild, every listed setup is re-checked on it every minute with the same rules (marked “live” until the close). Underneath: the day the name joined the list, “Just added on” for names added in the latest daily rebuild.' },
         { k: 'since', label: 'This stock since the setup day', cls: 'num', dir: -1, val: sinceC, cell: (c) => (sinceC(c) == null ? td('—', 'num') : lines([sgn(sinceC(c) * 100), 'from ' + pxTxt(c.stock_entry_close, c.cur)], 'num')), tip: 'Change from the close on the setup day to the latest price.' },
         { k: 'sd', label: 'Setup day', cls: 'sm', dir: -1, val: (c) => c.stock_entry_bar, cell: (c) => { if (!c.stock_entry_bar) return td('—', 'sm'); const n = agoC(c); return lines([dTxt(c.stock_entry_bar), n == null ? '' : n === 0 ? 'latest close' : n + ' trading day' + (n === 1 ? '' : 's') + ' ago'], 'sm'); }, tip: 'The day the stock’s current run of the setup started. The target, the deadline and the typical date count from it.' },
       ].concat([0, 1, 2, 3, 4, 5].map((m) => ({ k: 'f' + m, label: 'Forecast: month ' + (m + 1), cls: 'su-mo', dir: -1, val: (c) => fcChgC(c, m), cell: (c) => fcCellC(c, m), tip: FC_TIP_C(m) })));
@@ -5840,10 +5892,10 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       { k: 'name', label: 'Stock', val: (c) => c.name, cell: (c) => nameTd(c.sym, c.name) },
       { k: 'market', label: 'Market', cls: 'sec', val: (c) => c.market, cell: (c) => c.market },
       { k: 'setups', label: 'Matching setups (historical success rate)', cls: 'sm', val: (c) => c.ms.length, dir: -1, cell: (c) => {
-        const x = document.createElement('td'); x.className = 'sm';
+        const x = document.createElement('td'); x.className = 'sm'; const sx = window.STILLX ? (curStatusC(c) || {}).sc : null;
         c.ms.forEach((m) => {
           const d = document.createElement('span'); d.className = 'su-ml';
-          d.appendChild(document.createTextNode(setupName(m.setup) + ' · ' + (rateOf(m.setup) == null ? 'too few cases' : fmtPct(rateOf(m.setup)) + ' of ' + stat(m.setup, 'All').n) + (m.complete ? (m.matching === false ? ' · no longer matching (kept until the deadline)' : '') : ' · one condition short') + ' '));
+          d.appendChild(document.createTextNode(setupName(m.setup) + ' · ' + (rateOf(m.setup) == null ? 'too few cases' : fmtPct(rateOf(m.setup)) + ' of ' + stat(m.setup, 'All').n) + (m.complete ? (m.matching === false ? (sx && sx.k === m.setup ? ' · ' + sx.met + ' of ' + sx.tot + ' conditions now (still matching: chance now ' + Math.round(sx.p * 100) + '%)' : ' · no longer matching (kept until the deadline)') : '') : ' · one condition short') + ' '));
           if (isNewGroup(m.setup)) { const w = document.createElement('span'); w.className = 'chip am'; w.textContent = '⚠ new setup: see warning'; w.title = NEW_WARN; d.appendChild(w); }
           x.appendChild(d);
         });
@@ -5862,7 +5914,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         const n = daysLeft(c); const x = lines([dTxt(c.deadline), n == null ? '' : n <= 0 ? 'passed: leaves at the next rebuild' : n + ' trading day' + (n === 1 ? '' : 's') + ' left'], 'sm');
         if (n != null && n < 10) x.classList.add('hl-am');
         return x; }, tip: 'Setup day plus 21 trading days on the stock’s exchange. After that the setup counts as missed and the row is removed at the next daily rebuild.' },
-      { k: 'why', label: 'Why it matches (best setup)', cls: 'why sec', val: (c) => c.why, cell: (c) => { const t = c.complete ? (c.matching === false ? 'No longer matching on the latest close; missing: ' + c.missing.join('; ') : c.why) : 'Missing: ' + c.missing.join('; '); const x = td(t.length > 130 ? t.slice(0, 127) + '…' : t, 'why sec'); x.title = t; return x; } },
+      { k: 'why', label: 'Why it matches (best setup)', cls: 'why sec', val: (c) => c.why, cell: (c) => { const t = c.complete ? (c.matching === false ? (c.ms && window.STILLX && (curStatusC(c) || {}).sc ? 'Still matching, kept by its chance now (' + STILLX.noteText(curStatusC(c).sc) + '); not every condition is met, missing: ' : 'No longer matching on the latest close; missing: ') + c.missing.join('; ') : c.why) : 'Missing: ' + c.missing.join('; '); const x = td(t.length > 130 ? t.slice(0, 127) + '…' : t, 'why sec'); x.title = t; return x; } },
       { k: 'live', label: 'Live record (best setup)', cls: 'sm sec', val: (c) => { const l = live(c.setup); return l && l.rate; }, cell: (c) => liveTxt(c.setup) },
       { k: 'prev', label: 'This stock’s own last matching setup (best setup)', cls: 'sm sec', val: (c) => (c.last_prev ? c.last_prev.date : null), cell: (c) => (!c.last_prev ? 'none in the data' : dTxt(c.last_prev.date) + ' at ' + pxTxt(c.last_prev.price) + ' · ' + (c.last_prev.outcome === 'hit' ? 'reached +10%' : c.last_prev.outcome === 'missed' ? 'missed' : 'outcome pending')) },
       { k: 'px', label: 'Price now', cls: 'num sec', val: (c) => px(c), cell: (c) => pxTxt(px(c), c.cur) },
@@ -8194,6 +8246,48 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
 })();
 </script>
 <!-- END setup-combination colors -->
+<!-- BEGIN still matching by chance (patch_still_chance.py) -->
+<style>
+  /* "Still matching" kept by the chance now (scripts/patch_still_chance.py) */
+  .stx-wrap { display: inline-block; }
+  .stx-note { display: block; margin-top: 3px; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); line-height: 1.35; }
+</style>
+<script>
+(() => {
+  // the rule shared by the holdings tabs and Tables C and D (the same as still_pick in scripts/holdings_setups.py)
+  const P = 0.55;
+  const pc = (v) => Math.round(v * 100) + '%';
+  const key = (sc) => sc.k || sc.setup;
+  window.STILLX = {
+    P,
+    // list: [[key, met now, total]]; p: the chance now. The setup with the highest share met, if more than 70% (ties: more met)
+    pick: (list, p) => {
+      if (p == null || !(p > P)) return null;
+      let b = null;
+      list.forEach(([k, m, t]) => {
+        if (t > 0 && m * 10 > t * 7 && (!b || m * b.tot > b.met * t || (m * b.tot === b.met * t && m > b.met))) b = { k, met: m, tot: t };
+      });
+      return b ? Object.assign(b, { p }) : null;
+    },
+    // the setups (fall rules) a holdings row met in full on its setup day
+    sdKeys: (r, side) => {
+      if (r.met_sd) return Object.keys(r.met_sd).filter((k) => r.met_sd[k][1] > 0 && r.met_sd[k][0] === r.met_sd[k][1]);
+      return ((side === 'rise' ? r.setups : r.rules) || []).filter((x) => (x.days || []).indexOf(r.setup_day) >= 0).map((x) => x.setup || x.rule);
+    },
+    // TradingView's live match as {key: [met, total]}
+    liveMet: (L) => { const o = {}; Object.keys((L && L.conds) || {}).forEach((k) => { o[k] = [L.met[k] || 0, Object.keys(L.conds[k]).length]; }); return o; },
+    noteText: (sc) => sc.met + ' of ' + sc.tot + ' conditions, chance now ' + pc(sc.p),
+    tip: (sc, nm, goalTxt, what, when) => 'Still matching, kept by its chance now: not every condition of a listed ' + what + ' is met, but the chance now of ' + goalTxt +
+      ' by the deadline is ' + pc(sc.p) + ' (above 55%, the daily re-check in the Signal strength column) and ' + sc.met + ' of the ' + sc.tot + ' conditions of ' + nm +
+      ', a ' + what + ' it met on its setup day, still hold on ' + when + ' (more than 70%). This is not a full match.',
+    note: (sc) => { const d = document.createElement('span'); d.className = 'stx-note'; d.textContent = window.STILLX.noteText(sc); return d; },
+    // the chip with the grey note under it
+    wrap: (chipEl, sc) => { const w = document.createElement('span'); w.className = 'stx-wrap'; w.append(chipEl, window.STILLX.note(sc)); return w; },
+    key,
+  };
+})();
+</script>
+<!-- END still matching by chance -->
 <!-- BEGIN setup table tabs (scripts/patch_setup_subtabs.py) -->
   <style>
     .hs-inner-tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: thin; border-bottom: 1px solid var(--color-border-line); margin: 2px 0 0; }
