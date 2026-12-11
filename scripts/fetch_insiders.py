@@ -55,7 +55,7 @@ def get(url, accept=None, timeout=45, tries=3):
         except Exception:
             if k == tries - 1:
                 raise
-        time.sleep(2 * (k + 1))
+        time.sleep(3 * (k + 1))
 
 
 def num(s):
@@ -131,7 +131,10 @@ def yahoo_tx(yt, cur, since):
     url = "https://query2.finance.yahoo.com/v10/finance/quoteSummary/%s?modules=insiderTransactions&crumb=%s" % (urllib.parse.quote(yt), urllib.parse.quote(yahoo_crumb()))
     j = json.loads(get(url))["quoteSummary"]["result"][0]
     out = []
-    for t in (j.get("insiderTransactions") or {}).get("transactions", []):
+    allt = (j.get("insiderTransactions") or {}).get("transactions", [])
+    first = min(((t.get("startDate") or {}).get("raw") for t in allt if (t.get("startDate") or {}).get("raw")), default=None)
+    yahoo_tx.covers_from = dt.datetime.fromtimestamp(first, dt.timezone.utc).date().isoformat() if first and len(allt) >= 90 else None
+    for t in allt:
         ts = (t.get("startDate") or {}).get("raw")
         if not ts:
             continue
@@ -181,7 +184,8 @@ FI_URL = "https://marknadssok.fi.se/Publiceringsklient/sv-SE/Search/Search"
 def fi_export(issuer, frm, to):
     q = {"SearchFunctionType": "Insyn", "Utgivare": issuer, "PersonILedandeStällningNamn": "", "Transaktionsdatum.From": "", "Transaktionsdatum.To": "",
          "Publiceringsdatum.From": frm, "Publiceringsdatum.To": to, "button": "export"}
-    b = get(FI_URL + "?" + urllib.parse.urlencode(q), timeout=90)
+    b = get(FI_URL + "?" + urllib.parse.urlencode(q), timeout=90, tries=5)
+    time.sleep(1.0)
     t = b.decode("utf-16") if b[:2] in (b"\xff\xfe", b"\xfe\xff") or b[1:2] == b"\x00" else b.decode("utf-8-sig")
     rows = list(csv.DictReader(io.StringIO(t), delimiter=";"))
     if len(rows) >= 1000:     # the export stops at 1,000 rows: split the period
@@ -307,25 +311,28 @@ def oslo_notices(tickers, since, today):
 
 # ---------------------------------------------------------------- Nasdaq Nordic (Denmark, Finland): announcements
 def nasdaq_notices(names, since, today):
-    """names: {sym: holding name}. All "Managers' Transactions" announcements of the period, matched to the holdings by company name."""
-    found, start, total = [], 0, None
-    while True:
-        q = {"type": "json", "showAttachments": "false", "showCnsSpecific": "true", "showCompany": "true", "countResultsOnly": "false", "freeText": "",
-             "company": "", "cnscategory": "Managers' Transactions", "fromDate": since, "toDate": today.isoformat(), "globalGroup": "exchangeNotice",
-             "globalName": "NordicAllMarkets", "displayLanguage": "en", "language": "en", "timeZone": "CET", "dateMask": "yyyy-MM-dd HH:mm:ss",
-             "limit": "500", "start": str(start), "dir": "DESC"}
-        t = get("https://api.news.eu.nasdaq.com/news/query.action?" + urllib.parse.urlencode(q), timeout=90).decode("utf-8", "replace")
-        j = json.loads(t[t.find("{"):t.rfind("}") + 1])
-        items = (j.get("results") or {}).get("item", []) or []
-        total = j.get("count") if total is None else total
-        found += items
-        start += len(items)
-        if not items or len(items) < 500 or start >= (total or 0) or start >= 20000:
-            break
+    """names: {sym: holding name}. The "Managers' Transactions" announcements of the period on the Copenhagen and Helsinki markets,
+    matched to the holdings by company name."""
+    found = []
+    for market in ("Main Market, Copenhagen", "Main Market, Helsinki", "First North Denmark", "First North Finland"):
+        start = 0
+        while start < 5000:
+            q = {"type": "json", "showAttachments": "false", "showCnsSpecific": "true", "showCompany": "true", "countResultsOnly": "false", "freeText": "",
+                 "company": "", "market": market, "cnscategory": "Managers' Transactions", "fromDate": since, "toDate": today.isoformat(),
+                 "globalGroup": "exchangeNotice", "globalName": "NordicAllMarkets", "displayLanguage": "en", "language": "en", "timeZone": "CET",
+                 "dateMask": "yyyy-MM-dd HH:mm:ss", "limit": "200", "start": str(start), "dir": "DESC"}
+            t = get("https://api.news.eu.nasdaq.com/news/query.action?" + urllib.parse.urlencode(q), timeout=90).decode("utf-8", "replace")
+            j = json.loads(t[t.find("{"):t.rfind("}") + 1])
+            items = (j.get("results") or {}).get("item", []) or []
+            found += [i for i in items if (i.get("market") or market) == market or not i.get("market")]
+            start += len(items)
+            if not items:
+                break
+            time.sleep(0.3)
     out = {}
     for sym, name in names.items():
         nq = norm(base_name(name))
-        hits = [i for i in found if norm(i.get("company")) == nq or norm(i.get("company")).startswith(nq + " ") or norm(i.get("company")).startswith(nq)]
+        hits = [i for i in found if norm(i.get("company")) == nq or norm(i.get("company")).startswith(nq)]
         notes, seen = [], set()
         for i in hits:
             url = i.get("messageUrl") or i.get("url") or ""
@@ -387,7 +394,22 @@ def main():
             if mk in ("US", "Canada"):
                 yt = BL.yahoo_candidates(sym)[0]
                 src = YAHOO_SRC if mk == "US" else YAHOO_CA
-                done(sym, dict(kind="trades", source=src["name"], source_url=src["url"] % yt, ticker=yt, tx=yahoo_tx(yt, cur, since)))
+                try:
+                    tx = yahoo_tx(yt, cur, since)
+                except urllib.error.HTTPError as e:
+                    if e.code != 404:
+                        raise
+                    tx, yahoo_tx.covers_from = [], None
+                    log.append("%s: Yahoo has no insider data for %s" % (sym, yt))
+                via = None
+                if mk == "Canada" and not tx:
+                    us, long = yahoo_us_listing(name)
+                    if us:
+                        tx2 = yahoo_tx(us, "USD", since)
+                        if tx2:
+                            tx, yt, via, src = tx2, us, "US listing " + us, YAHOO_SRC
+                done(sym, dict(kind="trades", source=src["name"], source_url=src["url"] % yt, ticker=yt, tx=tx, covers_from=yahoo_tx.covers_from,
+                               **({"via": via} if via else {})))
             elif mk == "Sweden":
                 issuer, tx, q = fi_tx(name, since, today)
                 url = FI_URL.replace("sv-SE", "en-GB") + "?" + urllib.parse.urlencode({"SearchFunctionType": "Insyn", "Utgivare": q, "button": "search"})
@@ -401,8 +423,9 @@ def main():
                 else:   # a US company held through Xetra: its US filings
                     us, long = yahoo_us_listing(name)
                     if us:
+                        tx = yahoo_tx(us, "USD", since)
                         done(sym, dict(kind="trades", source=YAHOO_SRC["name"], source_url=YAHOO_SRC["url"] % us, ticker=us, issuer=long,
-                                       via="US listing " + us, tx=yahoo_tx(us, "USD", since)))
+                                       via="US listing " + us, tx=tx, covers_from=yahoo_tx.covers_from))
                     else:
                         done(sym, dict(kind="trades", source=BAFIN_SRC["name"], source_url=BAFIN_SRC["url"], issuer=None, tx=[]))
                         log.append("%s: not in BaFin's database and no US listing found" % sym)
