@@ -182,7 +182,7 @@ FI_ROLE = {"Styrelseledamot": "Board member", "Styrelseordförande": "Chair of t
            "Annan medlem i bolagets administrations-, lednings- eller kontrollorgan": "Other senior manager",
            "Arbetstagarrepresentant i styrelsen eller arbetstagarsuppleant": "Employee representative on the board", "Revisor": "Auditor",
            "Annan befattning": "Other position", "Annan ledande befattningshavare": "Other senior executive",
-           "Ekonomichef": "CFO", "Finanschef": "CFO", "VD": "CEO"}
+           "Ekonomichef": "CFO", "Finanschef": "CFO", "VD": "CEO", "Vice VD": "Deputy CEO"}
 FI_KIND = {"Förvärv": "Acquisition", "Avyttring": "Disposal", "Teckning": "Subscription", "Tilldelning": "Allotment",
            "Lösen ökning": "Exercise (increase)", "Lösen minskning": "Exercise (decrease)", "Gåva mottagen": "Gift received",
            "Gåva lämnad": "Gift given", "Pantsättning": "Pledge", "Utdelning mottagen": "Dividend received", "Arv mottaget": "Inheritance received",
@@ -240,7 +240,8 @@ def fi_tx(name, since, today):
         if plan:
             text += ", linked to a share programme"
         bef = re.sub(r"\s+", " ", (r.get("Befattning") or "").replace("\u00a0", " ")).strip()
-        role = FI_ROLE.get(bef) or next((v for k, v in FI_ROLE.items() if k.lower() == bef.lower()), bef)
+        tr = lambda x: FI_ROLE.get(x) or next((v for k, v in FI_ROLE.items() if k.lower() == x.lower()), x)
+        role = ", ".join(dict.fromkeys(tr(x.strip()) for x in bef.split(",") if x.strip()))   # one or more titles, comma-separated
         assoc = (r.get("Närstående") or "").strip() == "Ja"
         who = (r.get("Person i ledande ställning") or "").strip()
         if assoc:
