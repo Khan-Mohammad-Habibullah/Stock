@@ -1,0 +1,54 @@
+name: Update insider trades
+
+# Rebuilds data/insiders.json (the "Insider trades, last 12 months" box at the end of a holding's detail panel) with
+# scripts/fetch_insiders.py: Yahoo Finance's insider transactions (SEC Form 4 / SEDI) for US and Canadian companies and US companies held
+# through Xetra, Finansinspektionen's insider register for Swedish companies, BaFin's database for German ones, and the managers'
+# transaction notices of Oslo Børs NewsWeb (Norway) and Nasdaq Nordic (Denmark, Finland). Writes ONLY that file.
+#   * weekdays at 05:50 and 16:50 UTC (most filings are published during the day)
+#   * after every run of "Update stock board" (so new holdings get their insider trades)
+#   * when the fetch script changes, and on demand (Actions tab -> Update insider trades -> Run workflow)
+on:
+  schedule:
+    - cron: "50 5 * * 1-5"
+    - cron: "50 16 * * 1-5"
+  workflow_run:
+    workflows: ["Update stock board"]
+    types: [completed]
+  push:
+    branches: [main]
+    paths: [scripts/fetch_insiders.py]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: insider-trades
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch the insider trades
+        run: python3 scripts/fetch_insiders.py
+      - name: Commit and push
+        run: |
+          git config user.name "insider-trades-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/insiders.json
+          if git diff --cached --quiet; then echo "Nothing changed."; exit 0; fi
+          git commit -q -m "Update insider trades ($(date -u +%F))"
+          for i in 1 2 3 4 5; do
+            git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0
+            sleep 10
+          done
+          exit 1
