@@ -241,6 +241,9 @@ def fi_tx(name, since, today):
             text += ", linked to a share programme"
         bef = re.sub(r"\s+", " ", (r.get("Befattning") or "").replace("\u00a0", " ")).strip()
         tr = lambda x: FI_ROLE.get(x) or next((v for k, v in FI_ROLE.items() if k.lower() == x.lower()), x)
+        for k, v in FI_ROLE.items():     # a title that has a comma of its own first
+            if "," in k:
+                bef = re.sub(re.escape(k), v, bef, flags=re.I)
         role = ", ".join(dict.fromkeys(tr(x.strip()) for x in bef.split(",") if x.strip()))   # one or more titles, comma-separated
         assoc = (r.get("Närstående") or "").strip() == "Ja"
         who = (r.get("Person i ledande ställning") or "").strip()
