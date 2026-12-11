@@ -5,10 +5,29 @@ on:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python3 scripts/probe_insiders.py
+      - name: Field names of the notice feeds
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.parse, datetime as dt
+          UA = {"User-Agent": "Mozilla/5.0"}
+          t = dt.date.today(); f = (t - dt.timedelta(days=20)).isoformat()
+          j = json.loads(urllib.request.urlopen(urllib.request.Request("https://api3.oslo.oslobors.no/v1/newsreader/list?category=1102&fromDate=%s&toDate=%s" % (f, t), headers=UA), timeout=40).read())
+          m = j["data"]["messages"][0]; print("OSLO keys", sorted(m.keys())); print("OSLO sample", {k: m[k] for k in m if k in ("publishedTime", "published", "publishedDate", "messageId", "issuerSign", "title")})
+          q = {"type": "json", "showAttachments": "false", "showCnsSpecific": "true", "showCompany": "true", "countResultsOnly": "false", "freeText": "", "company": "",
+               "cnscategory": "Managers' Transactions", "fromDate": f, "toDate": t.isoformat(), "globalGroup": "exchangeNotice", "globalName": "NordicAllMarkets",
+               "displayLanguage": "en", "language": "en", "timeZone": "CET", "dateMask": "yyyy-MM-dd HH:mm:ss", "limit": "3", "start": "0", "dir": "DESC"}
+          s = urllib.request.urlopen(urllib.request.Request("https://api.news.eu.nasdaq.com/news/query.action?" + urllib.parse.urlencode(q), headers=UA), timeout=40).read().decode()
+          j = json.loads(s[s.find("{"):s.rfind("}") + 1]); it = j["results"]["item"][0]; print("NASDAQ count", j.get("count"), "keys", sorted(it.keys())); print("NASDAQ sample", {k: it[k] for k in it if k in ("releaseTime", "headline", "company", "messageUrl", "market", "url")})
+          PY
+      - name: Fetch insider trades
+        run: python3 scripts/fetch_insiders.py --out /tmp/insiders.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: insiders
+          path: /tmp/insiders.json

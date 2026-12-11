@@ -1,0 +1,455 @@
+#!/usr/bin/env python3
+"""Insider trades of the holdings, for the holding detail panel (11 Dec 2026). Writes data/insiders.json.
+
+Sources, by where the company reports its managers' transactions:
+  * US and Canadian companies (also US companies held through Xetra): Yahoo Finance's insider transactions, taken from the
+    SEC's Form 4 filings and Canada's SEDI;
+  * Swedish companies: Finansinspektionen's insider register (Insynsregistret), the official list of managers' transactions;
+  * German companies: BaFin's database of managers' transactions (directors' dealings);
+  * Norwegian companies: Oslo Børs NewsWeb notices in the category "Managers' transaction" (titles only; the amounts are in the notice);
+  * Danish and Finnish companies: Nasdaq Nordic company announcements in the category "Managers' Transactions" (titles only).
+ETFs have no insiders. Window: the last 365 days. A purchase or sale here is an open-market trade by an insider (a manager, a board
+member or a closely associated person); awards, option exercises, gifts, programme-linked allotments and the like are "other".
+When a source fails for a stock, its previous entry is kept and marked with the day it was last fetched.
+"""
+import argparse
+import csv
+import datetime as dt
+import gzip
+import http.cookiejar
+import io
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import board_lib as BL  # noqa: E402
+
+UA = BL.UA
+WINDOW = 365
+MAX_TX = 80        # most recent trades kept per stock
+MAX_NOTICES = 40
+_cj = http.cookiejar.CookieJar()
+_op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(_cj))
+
+
+def get(url, accept=None, timeout=45, tries=3):
+    h = {"User-Agent": UA, "Accept-Encoding": "gzip"}
+    if accept:
+        h["Accept"] = accept
+    for k in range(tries):
+        try:
+            with _op.open(urllib.request.Request(url, headers=h), timeout=timeout) as r:
+                b = r.read()
+                if r.headers.get("Content-Encoding") == "gzip":
+                    b = gzip.decompress(b)
+                return b
+        except urllib.error.HTTPError as e:
+            if e.code in (400, 401, 403, 404, 405) or k == tries - 1:
+                raise
+        except Exception:
+            if k == tries - 1:
+                raise
+        time.sleep(2 * (k + 1))
+
+
+def num(s):
+    """'1.234,56 EUR' / '1234,5' / '12.5' -> float"""
+    if s is None:
+        return None
+    if isinstance(s, (int, float)):
+        return float(s)
+    t = re.sub(r"[^\d,.\-]", "", str(s))
+    if not t:
+        return None
+    if "," in t and "." in t:
+        t = t.replace(".", "").replace(",", ".") if t.rfind(",") > t.rfind(".") else t.replace(",", "")
+    elif "," in t:
+        t = t.replace(",", ".")
+    try:
+        return float(t)
+    except ValueError:
+        return None
+
+
+def norm(s):
+    s = (s or "").lower().replace("&", " and ")
+    s = re.sub(r"\(publ\)|\bab\b|\basa\b|\ba/s\b|\boyj\b|\bplc\b|\bse\b|\bag\b|\bltd\b|\blimited\b|\binc\b|\bcorp(oration)?\b|\bgroup\b|\bholding\b|\bser\.?\s*[a-d]\b", " ", s)
+    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+def base_name(name):
+    """'BioGaia B' -> 'BioGaia', 'Nibe Industrier B' -> 'Nibe Industrier'"""
+    return re.sub(r"\s+(A|B|C|D|Pref|ser\.?\s*[A-D])$", "", name.strip())
+
+
+def summary(tx, today):
+    """Open-market purchases and sales over the last 3, 6 and 12 months."""
+    out = {}
+    for m in (3, 6, 12):
+        cut = (today - dt.timedelta(days=round(m * 30.44))).isoformat()
+        s = dict(p_n=0, p_sh=0.0, p_val=0.0, s_n=0, s_sh=0.0, s_val=0.0)
+        pw, sw = set(), set()
+        for t in tx:
+            if t["d"] < cut or t["type"] not in ("purchase", "sale"):
+                continue
+            k = "p" if t["type"] == "purchase" else "s"
+            s[k + "_n"] += 1
+            s[k + "_sh"] += t.get("shares") or 0
+            s[k + "_val"] += t.get("value") or 0
+            (pw if k == "p" else sw).add(t["who"])
+        s.update(p_who=len(pw), s_who=len(sw), p_sh=round(s["p_sh"]), s_sh=round(s["s_sh"]), p_val=round(s["p_val"]), s_val=round(s["s_val"]))
+        out[str(m)] = s
+    return out
+
+
+# ---------------------------------------------------------------- Yahoo (US, Canada)
+_crumb = None
+
+
+def yahoo_crumb():
+    global _crumb
+    if _crumb is None:
+        try:
+            get("https://fc.yahoo.com", timeout=20, tries=1)
+        except Exception:
+            pass
+        _crumb = get("https://query1.finance.yahoo.com/v1/test/getcrumb").decode().strip()
+    return _crumb
+
+
+Y_BUY = re.compile(r"^(Purchase|Acquisition in the public market|Buy)", re.I)
+Y_SELL = re.compile(r"^(Sale|Disposition in the public market)", re.I)
+
+
+def yahoo_tx(yt, cur, since):
+    url = "https://query2.finance.yahoo.com/v10/finance/quoteSummary/%s?modules=insiderTransactions&crumb=%s" % (urllib.parse.quote(yt), urllib.parse.quote(yahoo_crumb()))
+    j = json.loads(get(url))["quoteSummary"]["result"][0]
+    out = []
+    for t in (j.get("insiderTransactions") or {}).get("transactions", []):
+        ts = (t.get("startDate") or {}).get("raw")
+        if not ts:
+            continue
+        d = dt.datetime.fromtimestamp(ts, dt.timezone.utc).date().isoformat()
+        if d < since:
+            continue
+        text = (t.get("transactionText") or "").strip()
+        sh = (t.get("shares") or {}).get("raw")
+        val = (t.get("value") or {}).get("raw")
+        m = re.search(r"at price ([\d.,]+)", text)
+        px = num(m.group(1)) if m else (val / sh if val and sh else None)
+        typ = "purchase" if Y_BUY.match(text) else "sale" if Y_SELL.match(text) else "other"
+        if not text:
+            text = "Transaction (no description)"
+        out.append(dict(d=d, who=t.get("filerName") or "", role=t.get("filerRelation") or "", type=typ, text=text,
+                        shares=round(sh) if sh else None, price=round(px, 4) if px else None,
+                        value=round(val if val else (sh * px if sh and px else 0)) or None, cur=cur,
+                        indirect=(t.get("ownership") == "I")))
+    return out
+
+
+def yahoo_us_listing(name):
+    """A US-listed share of a company held through another exchange (e.g. Micron on Xetra), from Yahoo's search."""
+    q = urllib.parse.urlencode({"q": name, "quotesCount": 6, "newsCount": 0})
+    j = json.loads(get("https://query2.finance.yahoo.com/v1/finance/search?" + q))
+    for x in j.get("quotes", []):
+        if x.get("quoteType") == "EQUITY" and x.get("exchange") in ("NMS", "NYQ", "NGM", "NCM", "ASE", "NAS", "NYS") and "." not in x.get("symbol", "."):
+            return x["symbol"], x.get("longname") or x.get("shortname")
+    return None, None
+
+
+# ---------------------------------------------------------------- Finansinspektionen (Sweden)
+FI_ROLE = {"Styrelseledamot": "Board member", "Styrelseordförande": "Chair of the board", "Verkställande direktör (VD)": "CEO",
+           "Vice verkställande direktör": "Deputy CEO", "Ekonomichef/finanschef/finansdirektör": "CFO", "Styrelsesuppleant": "Deputy board member",
+           "Annan medlem i bolagets administrations-, lednings- eller kontrollorgan": "Other senior manager",
+           "Arbetstagarrepresentant i styrelsen eller arbetstagarsuppleant": "Employee representative on the board", "Revisor": "Auditor",
+           "Annan befattning": "Other position"}
+FI_KIND = {"Förvärv": "Acquisition", "Avyttring": "Disposal", "Teckning": "Subscription", "Tilldelning": "Allotment",
+           "Lösen ökning": "Exercise (increase)", "Lösen minskning": "Exercise (decrease)", "Gåva mottagen": "Gift received",
+           "Gåva lämnad": "Gift given", "Pantsättning": "Pledge", "Utdelning mottagen": "Dividend received", "Arv mottaget": "Inheritance received",
+           "Byte ökning": "Exchange (increase)", "Byte minskning": "Exchange (decrease)", "Utlåning minskning": "Lending (decrease)",
+           "Utlåning ökning": "Lending (increase)", "Inlösen ökning": "Redemption (increase)", "Inlösen minskning": "Redemption (decrease)",
+           "Tilldelning ökning": "Allotment (increase)", "Tilldelning minskning": "Allotment (decrease)"}
+FI_URL = "https://marknadssok.fi.se/Publiceringsklient/sv-SE/Search/Search"
+
+
+def fi_export(issuer, frm, to):
+    q = {"SearchFunctionType": "Insyn", "Utgivare": issuer, "PersonILedandeStällningNamn": "", "Transaktionsdatum.From": "", "Transaktionsdatum.To": "",
+         "Publiceringsdatum.From": frm, "Publiceringsdatum.To": to, "button": "export"}
+    b = get(FI_URL + "?" + urllib.parse.urlencode(q), timeout=90)
+    t = b.decode("utf-16") if b[:2] in (b"\xff\xfe", b"\xfe\xff") or b[1:2] == b"\x00" else b.decode("utf-8-sig")
+    rows = list(csv.DictReader(io.StringIO(t), delimiter=";"))
+    if len(rows) >= 1000:     # the export stops at 1,000 rows: split the period
+        d0, d1 = dt.date.fromisoformat(frm), dt.date.fromisoformat(to)
+        if (d1 - d0).days > 2:
+            mid = d0 + (d1 - d0) / 2
+            return fi_export(issuer, frm, mid.isoformat()) + fi_export(issuer, (mid + dt.timedelta(days=1)).isoformat(), to)
+    return rows
+
+
+def fi_tx(name, since, today):
+    q = base_name(name)
+    rows = fi_export(q, since, today.isoformat())
+    # the register matches on part of the name: keep the issuer that fits the holding best
+    iss = {}
+    for r in rows:
+        iss.setdefault(r.get("Emittent", ""), 0)
+        iss[r.get("Emittent", "")] += 1
+    nq = norm(q)
+    cand = [e for e in iss if norm(e) == nq] or [e for e in iss if norm(e).startswith(nq)] or [e for e in iss if nq.startswith(norm(e)) and norm(e)]
+    if not cand:
+        return None, [], q
+    issuer = min(cand, key=lambda e: (len(norm(e)), -iss[e]))
+    out = []
+    for r in rows:
+        if r.get("Emittent") != issuer or (r.get("Status") or "").strip() not in ("", "Aktuell"):
+            continue
+        d = (r.get("Transaktionsdatum") or "")[:10]
+        if not d or d < since:
+            continue
+        kind = (r.get("Karaktär") or "").strip()
+        instr = (r.get("Instrumenttyp") or "").strip()
+        plan = (r.get("Är kopplad till aktieprogram") or "").strip() == "Ja"
+        typ = "other"
+        if instr == "Aktie" and not plan:
+            typ = "purchase" if kind == "Förvärv" else "sale" if kind == "Avyttring" else "other"
+        sh = num(r.get("Volym")) if (r.get("Volymsenhet") or "").strip() == "Antal" else None
+        px = num(r.get("Pris"))
+        text = FI_KIND.get(kind, kind) + ("" if instr == "Aktie" else " of " + {"Aktie": "shares", "Option": "options", "Konvertibel": "convertibles",
+                                                                                 "Teckningsoption": "warrants", "Obligation": "bonds"}.get(instr, instr.lower() or "instruments"))
+        if plan:
+            text += ", linked to a share programme"
+        role = FI_ROLE.get((r.get("Befattning") or "").strip(), (r.get("Befattning") or "").strip())
+        assoc = (r.get("Närstående") or "").strip() == "Ja"
+        who = (r.get("Person i ledande ställning") or "").strip()
+        if assoc:
+            role = (role + ", " if role else "") + "closely associated person: " + (r.get("Anmälningsskyldig") or "").strip()
+        out.append(dict(d=d, who=who, role=role, type=typ, text=text, shares=round(sh) if sh else None, price=px,
+                        value=round(sh * px) if sh and px else None, cur=(r.get("Valuta") or "").strip() or None))
+    return issuer, out, q
+
+
+# ---------------------------------------------------------------- BaFin (Germany)
+BAFIN_URL = "https://portal.mvp.bafin.de/database/DealingsInfo/sucheForm.do"
+BAFIN_ROLE = {"Vorstand": "Management board", "Aufsichtsrat": "Supervisory board", "Geschäftsführung": "Management",
+              "Verwaltungsrat": "Board of directors", "Persönlich haftender Gesellschafter": "General partner"}
+
+
+def bafin_tx(name, since, today):
+    q = {"meldepflichtigerName": "", "zeitraum": "0", "d-4000784-e": "1", "emittentButton": "Suche Emittent", "emittentName": name,
+         "zeitraumVon": dt.date.fromisoformat(since).strftime("%d.%m.%Y"), "emittentIsin": "", "6578706f7274": "1", "zeitraumBis": today.strftime("%d.%m.%Y")}
+    t = get(BAFIN_URL + "?" + urllib.parse.urlencode(q), timeout=90).decode("utf-8-sig", "replace")
+    rows = list(csv.DictReader(io.StringIO(t), delimiter=";"))
+    iss = {}
+    for r in rows:
+        iss[r.get("Emittent", "")] = iss.get(r.get("Emittent", ""), 0) + 1
+    nq = norm(name)
+    cand = [e for e in iss if norm(e) == nq] or [e for e in iss if norm(e).startswith(nq)]
+    if not cand:
+        return None, []
+    issuer = min(cand, key=lambda e: (len(norm(e)), -iss[e]))
+    out = []
+    for r in rows:
+        if r.get("Emittent") != issuer:
+            continue
+        dd = (r.get("Datum des Geschäfts") or "").strip()
+        try:
+            d = dt.datetime.strptime(dd[:10], "%d.%m.%Y").date().isoformat()
+        except ValueError:
+            continue
+        if d < since:
+            continue
+        art = (r.get("Art des Geschäfts") or "").strip()
+        instr = (r.get("Art des Instruments") or "").strip()
+        px = num(r.get("Durchschnittspreis"))
+        val = num(r.get("Aggregiertes Volumen"))
+        cur = (re.findall(r"[A-Z]{3}", r.get("Aggregiertes Volumen") or "") or re.findall(r"[A-Z]{3}", r.get("Durchschnittspreis") or "") or [None])[0]
+        typ = "other"
+        if instr.startswith("Aktie"):
+            typ = "purchase" if art.startswith("Kauf") else "sale" if art.startswith("Verkauf") else "other"
+        pos = (r.get("Position / Status") or "").strip()
+        role = BAFIN_ROLE.get(pos, "Closely associated person" if "enger Beziehung" in pos else pos)
+        text = {"Kauf": "Purchase", "Verkauf": "Sale", "Sonstiges": "Other transaction", "Zeichnung": "Subscription"}.get(art, art) + \
+            ("" if instr.startswith("Aktie") else " of " + (instr or "instruments"))
+        out.append(dict(d=d, who=(r.get("Meldepflichtiger") or "").strip(), role=role, type=typ, text=text,
+                        shares=round(val / px) if val and px else None, price=px if px else None, value=round(val) if val else None, cur=cur))
+    return issuer, out
+
+
+# ---------------------------------------------------------------- Oslo Børs NewsWeb (Norway): notices
+def oslo_notices(tickers, since, today):
+    out = {t: [] for t in tickers}
+    d0 = dt.date.fromisoformat(since)
+    while d0 <= today:
+        d1 = min(today, d0 + dt.timedelta(days=30))
+        u = "https://api3.oslo.oslobors.no/v1/newsreader/list?category=1102&fromDate=%s&toDate=%s" % (d0.isoformat(), d1.isoformat())
+        j = json.loads(get(u, accept="application/json"))
+        for m in (j.get("data") or {}).get("messages", []):
+            tk = m.get("issuerSign")
+            if tk in out:
+                when = (m.get("publishedTime") or m.get("publishedDate") or m.get("published") or "")[:10]
+                out[tk].append(dict(d=when, title=m.get("title") or "", url="https://newsweb.oslobors.no/message/%s" % m.get("messageId")))
+        d0 = d1 + dt.timedelta(days=1)
+    for tk in out:
+        seen, keep = set(), []
+        for n in sorted(out[tk], key=lambda x: x["d"], reverse=True):
+            if n["url"] not in seen:
+                seen.add(n["url"])
+                keep.append(n)
+        out[tk] = keep[:MAX_NOTICES]
+    return out
+
+
+# ---------------------------------------------------------------- Nasdaq Nordic (Denmark, Finland): announcements
+def nasdaq_notices(names, since, today):
+    """names: {sym: holding name}. All "Managers' Transactions" announcements of the period, matched to the holdings by company name."""
+    found, start, total = [], 0, None
+    while True:
+        q = {"type": "json", "showAttachments": "false", "showCnsSpecific": "true", "showCompany": "true", "countResultsOnly": "false", "freeText": "",
+             "company": "", "cnscategory": "Managers' Transactions", "fromDate": since, "toDate": today.isoformat(), "globalGroup": "exchangeNotice",
+             "globalName": "NordicAllMarkets", "displayLanguage": "en", "language": "en", "timeZone": "CET", "dateMask": "yyyy-MM-dd HH:mm:ss",
+             "limit": "500", "start": str(start), "dir": "DESC"}
+        t = get("https://api.news.eu.nasdaq.com/news/query.action?" + urllib.parse.urlencode(q), timeout=90).decode("utf-8", "replace")
+        j = json.loads(t[t.find("{"):t.rfind("}") + 1])
+        items = (j.get("results") or {}).get("item", []) or []
+        total = j.get("count") if total is None else total
+        found += items
+        start += len(items)
+        if not items or len(items) < 500 or start >= (total or 0) or start >= 20000:
+            break
+    out = {}
+    for sym, name in names.items():
+        nq = norm(base_name(name))
+        hits = [i for i in found if norm(i.get("company")) == nq or norm(i.get("company")).startswith(nq + " ") or norm(i.get("company")).startswith(nq)]
+        notes, seen = [], set()
+        for i in hits:
+            url = i.get("messageUrl") or i.get("url") or ""
+            if url in seen:
+                continue
+            seen.add(url)
+            notes.append(dict(d=(i.get("releaseTime") or "")[:10], title=i.get("headline") or "", url=url, company=i.get("company")))
+        out[sym] = sorted(notes, key=lambda x: x["d"], reverse=True)[:MAX_NOTICES]
+    return out, len(found)
+
+
+# ---------------------------------------------------------------- main
+FI_SRC = dict(name="Finansinspektionen’s insider register", url="https://marknadssok.fi.se/Publiceringsklient/en-GB/Search/Search?SearchFunctionType=Insyn")
+BAFIN_SRC = dict(name="BaFin’s database of managers’ transactions", url="https://portal.mvp.bafin.de/database/DealingsInfo/")
+YAHOO_SRC = dict(name="Yahoo Finance (from SEC Form 4 filings)", url="https://finance.yahoo.com/quote/%s/insider-transactions/")
+YAHOO_CA = dict(name="Yahoo Finance (from SEDI filings)", url="https://finance.yahoo.com/quote/%s/insider-transactions/")
+OSLO_SRC = dict(name="Oslo Børs NewsWeb, managers’ transaction notices", url="https://newsweb.oslobors.no/search?category=1102&issuer=%s")
+NASDAQ_SRC = dict(name="Nasdaq Nordic company announcements, Managers’ Transactions", url="https://www.nasdaq.com/european-market-activity/news")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--portfolio", default="data/portfolio.json")
+    ap.add_argument("--out", default="data/insiders.json")
+    ap.add_argument("--only", default="", help="comma-separated symbols (testing)")
+    a = ap.parse_args()
+    today = dt.date.today()
+    since = (today - dt.timedelta(days=WINDOW)).isoformat()
+    P = json.load(open(a.portfolio, encoding="utf-8"))
+    pos = [p for p in P["positions"] if "ETF" not in (p.get("market") or "")]
+    if a.only:
+        keep = set(a.only.split(","))
+        pos = [p for p in pos if p["sym"] in keep]
+    prev = {}
+    if os.path.exists(a.out):
+        try:
+            prev = json.load(open(a.out, encoding="utf-8")).get("stocks", {})
+        except Exception:
+            prev = {}
+    S, log = {}, []
+
+    def done(sym, entry):
+        entry["fetched"] = today.isoformat()
+        if entry.get("tx") is not None:
+            entry["tx"] = sorted(entry["tx"], key=lambda t: t["d"], reverse=True)
+            entry["sum"] = summary(entry["tx"], today)
+            entry["tx"] = entry["tx"][:MAX_TX]
+        S[sym] = entry
+
+    def failed(sym, why):
+        log.append("%s: %s" % (sym, why))
+        if sym in prev:
+            S[sym] = dict(prev[sym], stale=True)
+
+    nordic_dk_fi, norway = {}, {}
+    for p in pos:
+        sym, mk, name, cur = p["sym"], p.get("market"), p["name"], p.get("cur")
+        try:
+            if mk in ("US", "Canada"):
+                yt = BL.yahoo_candidates(sym)[0]
+                src = YAHOO_SRC if mk == "US" else YAHOO_CA
+                done(sym, dict(kind="trades", source=src["name"], source_url=src["url"] % yt, ticker=yt, tx=yahoo_tx(yt, cur, since)))
+            elif mk == "Sweden":
+                issuer, tx, q = fi_tx(name, since, today)
+                url = FI_URL.replace("sv-SE", "en-GB") + "?" + urllib.parse.urlencode({"SearchFunctionType": "Insyn", "Utgivare": q, "button": "search"})
+                done(sym, dict(kind="trades", source=FI_SRC["name"], source_url=url, issuer=issuer, tx=tx))
+                if not issuer:
+                    log.append("%s: no issuer named like %r in the register" % (sym, q))
+            elif mk == "Germany":
+                issuer, tx = bafin_tx(name, since, today)
+                if issuer:
+                    done(sym, dict(kind="trades", source=BAFIN_SRC["name"], source_url=BAFIN_SRC["url"], issuer=issuer, tx=tx))
+                else:   # a US company held through Xetra: its US filings
+                    us, long = yahoo_us_listing(name)
+                    if us:
+                        done(sym, dict(kind="trades", source=YAHOO_SRC["name"], source_url=YAHOO_SRC["url"] % us, ticker=us, issuer=long,
+                                       via="US listing " + us, tx=yahoo_tx(us, "USD", since)))
+                    else:
+                        done(sym, dict(kind="trades", source=BAFIN_SRC["name"], source_url=BAFIN_SRC["url"], issuer=None, tx=[]))
+                        log.append("%s: not in BaFin's database and no US listing found" % sym)
+            elif mk == "Norway":
+                norway[sym] = sym.split(":")[1]
+            elif mk in ("Denmark", "Finland"):
+                nordic_dk_fi[sym] = name
+            else:
+                log.append("%s: market %s has no source here" % (sym, mk))
+        except Exception as e:
+            failed(sym, "%s %s" % (type(e).__name__, str(e)[:160]))
+        time.sleep(0.4)
+
+    if norway:
+        try:
+            N = oslo_notices(list(norway.values()), since, today)
+            for sym, tk in norway.items():
+                done(sym, dict(kind="notices", source=OSLO_SRC["name"], source_url=OSLO_SRC["url"] % tk, notices=N.get(tk, [])))
+        except Exception as e:
+            for sym in norway:
+                failed(sym, "Oslo NewsWeb: %s %s" % (type(e).__name__, str(e)[:160]))
+    if nordic_dk_fi:
+        try:
+            N, n_all = nasdaq_notices(nordic_dk_fi, since, today)
+            log.append("Nasdaq Nordic: %d managers' transaction announcements in the period" % n_all)
+            for sym in nordic_dk_fi:
+                done(sym, dict(kind="notices", source=NASDAQ_SRC["name"], source_url=NASDAQ_SRC["url"], notices=N.get(sym, [])))
+        except Exception as e:
+            for sym in nordic_dk_fi:
+                failed(sym, "Nasdaq Nordic: %s %s" % (type(e).__name__, str(e)[:160]))
+
+    if a.only and prev:     # a test run of a few stocks keeps the others
+        S = dict(prev, **S)
+    out = dict(built=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), window_days=WINDOW, since=since,
+               note="Open-market purchases and sales by insiders (managers, board members and closely associated persons); awards, option exercises, "
+                    "gifts and programme-linked allotments are counted as other.",
+               stocks=S, problems=log)
+    with open(a.out, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
+    kinds = {}
+    for v in S.values():
+        k = v["kind"] + ("+" if (v.get("tx") or v.get("notices")) else "-")
+        kinds[k] = kinds.get(k, 0) + 1
+    print("insiders: %d stocks %s; problems: %d" % (len(S), kinds, len(log)))
+    for x in log:
+        print("  ", x)
+
+
+if __name__ == "__main__":
+    main()
