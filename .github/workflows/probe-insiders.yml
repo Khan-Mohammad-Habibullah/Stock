@@ -1,4 +1,4 @@
-name: Probe insider sources (temporary)
+name: Probe wider learning list (temporary)
 on:
   push:
     branches: [probe-insiders]
@@ -7,23 +7,22 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Fetch insider trades (US via OpenInsider)
+      - run: pip install numpy pandas
+      - name: Fetch the wider learning list and the study list
         run: |
-          python3 scripts/fetch_insiders.py --out /tmp/ins.json --only NYSE:UBER,NYSE:BMNR,NASDAQ:VICR,NASDAQ:CRWV,XETR:MTE,NASDAQ:AAPL,NASDAQ:XNDU
-          python3 - <<'PY'
-          import json
-          d = json.load(open('/tmp/ins.json'))
-          print('problems', d['problems'])
-          for s, v in d['stocks'].items():
-              tx = v.get('tx') or []
-              codes = {}
-              for t in tx: codes[t.get('code') or t['text'][:20]] = codes.get(t.get('code') or t['text'][:20], 0) + 1
-              print(s, v['source'], len(tx), 'oldest', tx[-1]['d'] if tx else None, codes, v.get('sum', {}).get('12'))
-              for t in tx[:3]: print('    ', t)
-          PY
+          mkdir -p probe
+          /usr/bin/time -v python3 scripts/learn_list.py --out probe/learn_bars.json.gz --study-dump probe/study_data.json.gz 2>&1 | tail -80
+          ls -la probe
+      - name: Commit the output to this branch
+        run: |
+          git config user.name "probe-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add probe
+          git commit -q -m "Probe output: wider learning list"
+          git push -q origin HEAD:probe-insiders

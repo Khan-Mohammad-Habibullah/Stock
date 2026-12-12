@@ -8,6 +8,8 @@
     matches; otherwise it moves to this list with everything it showed on its last day in the table (columns, setups or rules, conditions,
     signal strength, estimates, levels and the forecast columns), which table it came from and whether it reached the goal by the deadline
     (a close at least 20% above / below the setup-day close within the 42 trading days), judged on the same daily closes.
+  * "Finished setups" of Table C on the Strategy tab -> data/setups_done.json (Table D: data/setups_done_m1.json): the same for the stocks of
+    Table C, which leave it when their deadline passes (table_done()).
 
 Readings: TradingView's screener (type, latest close, RSI, MACD, averages, ATR, 52-week high, volume, market value, next earnings) for every
 holding; the history behind the rules from the same adjusted Yahoo daily bars as the rest of the board. A holding whose latest Yahoo close
@@ -45,6 +47,7 @@ OUT, LOG, STUDY, HSTUDY, PORT = "data/holdings_setups.json", "data/holdings_log.
 LIVE_OUT = "data/setups_live.json"   # written by the m2 run only: the inputs of the page's live setup matching (scripts/setups_live.py)
 SETUPS_CUR, CFC_OUT = "data/setups.json", "data/setups_forecast.json"
 DONE = "data/holdings_setups_done.json"   # finished rows (deadline passed, no longer matching) and the last snapshot of every listed row
+CDONE = "data/setups_done.json"   # finished rows of Table C on the Strategy tab (data/setups_done_m1.json: Table D): see table_done()
 EDGE_FILE = "data/edge_model.json"   # the stronger rise/fall model (edge_model.py, written by holdings_study.py)   # Table C's candidates (read only) and their forecast (written)
 SCHEMA = 3
 TV_COLS = ["name", "description", "type", "exchange", "country", "currency", "close", "open", "high", "low", "volume", "RSI", "MACD.macd", "MACD.signal",
@@ -194,6 +197,88 @@ def outcome(df, snap):
                 end_chg=fmt(cl[-1] / c0 - 1), sessions=len(cl), complete=bool(ds[-1] >= snap["deadline"]))
 
 
+def table_status(ms, n, target):
+    """Where a listed Table C (D) stock stands on the rebuild's latest close, as the page's Status column shows it without a live price:
+    reached (a close at the target since the setup day), below (a close under a listed setup's invalidation level), still (a listed setup fully
+    met, or kept by its chance now: still_by_chance), gone (no longer matching)."""
+    tgt = target
+    n = n or {}
+    lc = n.get("close")
+    if lc is None:
+        lc = ms[0].get("close")
+    sd_ok = bool(n) and n.get("setup_day") == ms[0].get("stock_entry_bar")
+    vals = [x for x in (lc, n.get("max_close") if sd_ok else None) if x is not None]
+    hi = max(vals) if vals else None
+    if tgt is not None and hi is not None and hi >= tgt:
+        return "reached"
+    if lc is not None and any(m.get("invalid") is not None and lc < m["invalid"] for m in ms):
+        return "below"
+    if n and n.get("match"):
+        if any(n["match"].get(m["setup"]) for m in ms):
+            return "still"
+    elif any(m.get("matching") is not False for m in ms):
+        return "still"
+    if n and n.get("still_by_chance"):
+        return "still"
+    return "gone"
+
+
+def table_done(CD, SCUR, cfc, frame_of, last_bar, local):
+    """Finished setups of Table C (Table D): every rebuild keeps the last snapshot of each listed stock (one row per stock and setup day, as the
+    table groups it: its listed setups with their conditions and levels, the estimate, target, typical date, deadline, the signal strength and
+    forecast of setups_forecast.json, and its status on the latest close). A stock leaves the table when its deadline passes (42 trading days
+    after the setup day; 21 for Table D), and one still matching then starts a new case with a new setup day. A snapshot no longer in the list
+    whose deadline has passed moves to the finished list with whether it reached the goal by the deadline (a close at least 20% (10%) above
+    the setup-day close within the 42 (21) trading days), judged on the same daily closes. Returns (moved, listed)."""
+    groups = {}
+    for c in SCUR.get("candidates", []):
+        if c.get("complete") and c.get("stock_entry_bar") and c.get("stock_entry_close"):
+            groups.setdefault(c["sym"], []).append(c)
+    seen = local.date().isoformat()
+    cur_keys = set()
+    for s_, ms in groups.items():
+        ms = sorted(ms, key=lambda c: (-(c["rate"] if c.get("rate") is not None else -1), SL.ORDER.index(c["setup"]) if c["setup"] in SL.ORDER else 99))
+        c0 = ms[0]
+        k_ = s_ + "|" + c0["stock_entry_bar"]
+        cur_keys.add(k_)
+        h = cfc.get(s_) or {}
+        n = h.get("now") or {}
+        old = CD["pending"].get(k_) or {}
+        st = table_status(ms, n, c0.get("target"))
+        CD["pending"][k_] = dict(
+            side="rise", sym=s_, name=c0.get("name"), market=c0.get("market"), cur=c0.get("cur"), size=c0.get("size"), rank=c0.get("rank"),
+            setup_day=c0["stock_entry_bar"], setup_close=c0["stock_entry_close"], target=c0.get("target"), typ=c0.get("typ"), deadline=c0.get("deadline"),
+            est=c0.get("est"), best=c0.get("best_setup") or c0["setup"], earnings_next=c0.get("earnings_next"),
+            first_seen=min(m.get("first_seen") or seen for m in ms),
+            setups=[dict(setup=m["setup"], rate=m.get("rate"), n=m.get("n_hist"), matching=m.get("matching"), met=m.get("met"), total=m.get("total"),
+                         conds=m.get("conds"), missing=m.get("missing"), first_seen=m.get("first_seen"), entry_close=m.get("entry_close"), bar_date=m.get("bar_date"),
+                         now_met=(n.get("met") or {}).get(m["setup"]),
+                         levels=dict(breakout=m.get("breakout"), support=m.get("support"), resistance=m.get("resistance"), invalid=m.get("invalid"))) for m in ms],
+            last_close=(n.get("close") if n.get("close") is not None else c0.get("close")), last_date=(n.get("date") or c0.get("bar_date")),
+            max_since=n.get("max_close"), min_since=n.get("min_close"), status=st,
+            **(dict(still_by_chance=True, still_chance=n.get("still_chance")) if st == "still" and n.get("still_by_chance") else {}),
+            edge=(h.get("edge") if h.get("edge") is not None else old.get("edge")),
+            fc_snap=(dict(last_close=h["last_close"], last_date=h["last_date"], fc=h["fc"]) if h.get("fc") else old.get("fc_snap")),
+            list_built=SCUR.get("built_local"), seen=seen)
+    moved = 0
+    for k_, snap in list(CD["pending"].items()):
+        if k_ in cur_keys or not snap.get("deadline"):
+            continue
+        df_ = frame_of(snap["sym"])
+        last = df_.date.iloc[-1].strftime("%Y-%m-%d") if df_ is not None else last_bar.get(snap.get("market")) or seen
+        if snap["deadline"] > last:
+            continue   # not listed now (data gap, or left the stock list) but the deadline is still ahead: it can come back
+        out_ = outcome(df_, snap)
+        if out_ is None:   # no daily bars any more: judged on what the table last showed
+            out_ = dict(achieved=snap.get("status") == "reached", from_snapshot=True, complete=False,
+                        best=(fmt(snap["max_since"] / snap["setup_close"] - 1) if snap.get("max_since") else None))
+        CD["done"].append(dict(snap, outcome=out_, moved=seen, end_status=snap.get("status")))
+        del CD["pending"][k_]
+        moved += 1
+    CD["done"].sort(key=lambda e: (e["deadline"], e["sym"]), reverse=True)
+    return moved, len(groups)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dump")
@@ -204,6 +289,7 @@ def main():
     ap.add_argument("--done")
     ap.add_argument("--hstudy")
     ap.add_argument("--cfc", help="forecasts for the current candidates of Table C (Strategy tab)")
+    ap.add_argument("--cdone", help="finished rows of Table C (Strategy tab): the last snapshot of every listed stock and the stocks whose deadline has passed")
     ap.add_argument("--edge", help="the setup-day model and its daily re-check (written monthly by holdings_study.py)")
     ap.add_argument("--setups", help="Table C's current candidates (read only)")
     ap.add_argument("--study", help="the setups study (success rates, estimate model)")
@@ -211,7 +297,7 @@ def main():
                     "tables, 10%% within 21 trading days (every file with _m1: holdings_setups_m1.json, ..., setups_forecast_m1.json for Table D)")
     a = ap.parse_args()
     G.use(a.goal)
-    for k_, v_ in (("out", OUT), ("log", LOG), ("done", DONE), ("hstudy", HSTUDY), ("cfc", CFC_OUT), ("edge", EDGE_FILE), ("setups", SETUPS_CUR), ("study", STUDY)):
+    for k_, v_ in (("out", OUT), ("log", LOG), ("done", DONE), ("hstudy", HSTUDY), ("cfc", CFC_OUT), ("cdone", CDONE), ("edge", EDGE_FILE), ("setups", SETUPS_CUR), ("study", STUDY)):
         if getattr(a, k_) is None:
             setattr(a, k_, G.path(v_))
     now = datetime.datetime.fromisoformat(a.now) if a.now else datetime.datetime.now(datetime.timezone.utc)
@@ -707,6 +793,15 @@ def main():
                        edge=((lambda m_: {k: v for k, v in m_.items() if k not in ("coef", "mean", "std")})((EDGE or {}).get("setup_rise") or {}) or None)),
                   open(a.cfc, "w"), separators=(",", ":"))
         print("Table C forecasts: %d of %d candidates (missing %s)" % (len(cfc), len(cand), ", ".join(cmiss) or "none"))
+
+    # ---- finished setups of Table C (Table D with --goal m1), like "Finished setups" of the holdings tables
+    if SCUR.get("candidates"):
+        CD = json.load(open(a.cdone)) if os.path.exists(a.cdone) else dict(pending={}, done=[])
+        frame_of = lambda s_: frames[s_] if s_ in frames else Fu.get(s_)
+        m_, n_ = table_done(CD, SCUR, cfc, frame_of, {mk: d.strftime("%Y-%m-%d") for mk, d in last_bar.items()}, local)
+        json.dump(dict(built=now.isoformat(timespec="minutes"), built_local=local.isoformat(timespec="minutes"), setups_built=SCUR.get("built_local"),
+                       goal=a.goal, move=SL.RISE, horizon=SL.HORIZON, done=CD["done"], pending=CD["pending"]), open(a.cdone, "w"), separators=(",", ":"))
+        print("Table %s finished rows: %d moved today, %d in all; %d listed stocks snapshotted" % ("C" if a.goal == "m2" else "D", m_, len(CD["done"]), n_))
 
     # ---- tagged holdings that move together (60-day daily returns, correlation 0.6 or more) count as one bet: they are shown as linked
     def cur_tag(r):

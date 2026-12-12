@@ -33,7 +33,7 @@ import board_lib as BL  # noqa: E402
 
 UA = BL.UA
 WINDOW = 365
-MAX_TX = 80        # most recent trades kept per stock
+MAX_TX = 100       # most recent trades kept per stock (the summary counts all of the year's)
 MAX_NOTICES = 40
 _cj = http.cookiejar.CookieJar()
 _op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(_cj))
@@ -133,8 +133,8 @@ def yahoo_crumb():
     return _crumb
 
 
-Y_BUY = re.compile(r"^(Purchase|Acquisition in the public market|Buy)", re.I)
-Y_SELL = re.compile(r"^(Sale|Disposition in the public market)", re.I)
+Y_BUY = re.compile(r"^(Purchase|Acquisition in the public market|Buy|Bought)", re.I)
+Y_SELL = re.compile(r"^(Sale|Disposition in the public market|Sold)", re.I)
 
 
 def yahoo_tx(yt, cur, since):
@@ -184,7 +184,16 @@ OI_CODE = {"P": ("purchase", "Purchase"), "S": ("sale", "Sale"), "A": ("other", 
            "I": ("other", "Discretionary transaction"), "J": ("other", "Other acquisition or disposal")}
 OI_TITLE = [(r"\bCOB\b", "Chair of the board"), (r"\bDir\b", "Director"), (r"\bPres\b", "President"), (r"\bGC\b", "General Counsel"),
             (r"\bCAO\b", "Chief Accounting Officer"), (r"\bVP\b", "Vice President"), (r"\bSVP\b", "Senior Vice President"),
-            (r"\bEVP\b", "Executive Vice President"), (r"^10%$", "10% owner"), (r"\b10%", "10% owner"), (r"^See Remarks$", "Officer (see the filing)")]
+            (r"\bEVP\b", "Executive Vice President"), (r"^10%$", "10% owner"), (r"\b10%", "10% owner"), (r"^See Remarks$", "Officer (see the filing)"), (r"^Exec\b", "Executive"), (r"\bCOO\b", "COO")]
+
+
+def num_us(s):
+    """US-style number: '+7,017', '-$156,988', '$69.99' -> float"""
+    t = re.sub(r"[^\d.\-]", "", s or "")
+    try:
+        return float(t) if t not in ("", "-", ".") else None
+    except ValueError:
+        return None
 
 
 def oi_title(t):
@@ -219,10 +228,11 @@ def openinsider_tx(ticker, since):
         typ, label = OI_CODE.get(code, ("other", cs[6].split(" - ", 1)[-1] or "Other"))
         if code == "S" and "OE" in cs[6]:
             label = "Sale (shares from an option exercise)"
-        sh, px, val = num(cs[8]), num(cs[7]), num(cs[11])
+        sh, px, val = num_us(cs[8]), num_us(cs[7]), num_us(cs[11])
         link = re.search(r'href="(https?://www\.sec\.gov/[^"]+)"', tds[1]) or re.search(r'href="(https?://www\.sec\.gov/[^"]+)"', r)
-        out.append(dict(d=d, who=cs[4], role=oi_title(cs[5]), type=typ, text=label, code=code, shares=round(abs(sh)) if sh else None,
-                        price=px if px else None, value=round(abs(val)) if val else None, cur="USD", url=link.group(1) if link else None,
+        out.append(dict(d=d, who=re.sub(r"\s*\([A-Z]\)$", "", cs[4]), role=oi_title(cs[5]), type=typ, text=label, code=code,
+                        shares=round(abs(sh)) if sh else None, price=px if px else None, value=round(abs(val)) if val else None, cur="USD",
+                        url=link.group(1).replace("http://", "https://") if link else None,
                         **({"amended": True} if "A" in cs[0] else {})))
     return out
 
@@ -467,7 +477,7 @@ def main():
                     time.sleep(0.8)
                     continue
                 except Exception as e:
-                    log.append("%s: OpenInsider failed (%s); Yahoo used" % (sym, type(e).__name__))
+                    log.append("%s: %s; Yahoo used" % (sym, ("OpenInsider lists no trades" if isinstance(e, ValueError) else "OpenInsider failed (%s)" % type(e).__name__)))
             if mk in ("US", "Canada"):
                 yt = BL.yahoo_candidates(sym)[0]
                 src = YAHOO_SRC if mk == "US" else YAHOO_CA
@@ -505,7 +515,7 @@ def main():
                             done(sym, dict(kind="trades", source=OI_SRC["name"], source_url=OI_SRC["url"] % us, ticker=us, issuer=long,
                                            via="US listing " + us, tx=tx))
                         except Exception as e:
-                            log.append("%s: OpenInsider failed (%s); Yahoo used" % (sym, type(e).__name__))
+                            log.append("%s: %s; Yahoo used" % (sym, ("OpenInsider lists no trades" if isinstance(e, ValueError) else "OpenInsider failed (%s)" % type(e).__name__)))
                             tx = yahoo_tx(us, "USD", since)
                             done(sym, dict(kind="trades", source=YAHOO_SRC["name"], source_url=YAHOO_SRC["url"] % us, ticker=us, issuer=long,
                                            via="US listing " + us, tx=tx, covers_from=yahoo_tx.covers_from))
