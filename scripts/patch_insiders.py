@@ -116,7 +116,7 @@ HELPERS = MARK + """
         const d = el('details');
         if (S.open[sym]) d.open = true;
         d.addEventListener('toggle', () => { S.open[sym] = d.open; });
-        d.append(el('summary', null, 'All ' + tx.length + ' trades of the last 12 months' + (tx.length >= 100 ? ' (the 100 latest; the totals above count them all)' : '') + ', newest first'), txTable(tx));
+        d.append(el('summary', null, (tx.length >= 100 ? 'The 100 latest trades of the last 12 months (the totals above count them all)' : 'All ' + tx.length + ' trades of the last 12 months') + ', newest first'), txTable(tx));
         parts.push(d);
         const notes = [];
         if (e.covers_from && e.covers_from > (S.data.since || '')) notes.push('The feed lists about the 100 latest filings, which for this stock go back only to ' + day(e.covers_from) + ', so the earlier months are not complete.');
