@@ -2,7 +2,8 @@ name: Update holdings setup tables
 
 # Rebuilds the two holdings tables on the My holdings tab ("Rise setups in your holdings (+20% within 42 trading days)" and
 # "Fall patterns in your holdings (−20% within two months)", and the finished rows of both in data/holdings_setups_done.json). Writes ONLY data/holdings_setups.json, data/holdings_log.json, data/holdings_setups_done.json and
-# data/holdings_study.json, plus data/setups_forecast.json (the forecast columns of Table C on the Strategy tab) and data/setups_live.json (the bar windows of
+# data/holdings_study.json, plus data/setups_forecast.json (the forecast columns of Table C on the Strategy tab), data/setups_done.json (the finished setups
+# of Table C: the last snapshot of each listed stock and the stocks whose deadline has passed) and data/setups_live.json (the bar windows of
 # the page's live setup matching, scripts/setups_live.py); it reads the existing setups files and never writes to them.
 #   * daily, Tuesday to Saturday, after the "Setups before 20% rises" rebuild (06:00 Stockholm): runs at 04:20 and 05:20 UTC
 #     (06:20 Stockholm in summer and in winter); the script skips the run that is too early (before 06:15 local) or that comes
@@ -11,7 +12,7 @@ name: Update holdings setup tables
 #   * after each successful rebuild of Table C's candidates, when the list changed (for Table C's forecast columns)
 #   * on demand (Actions tab -> Update holdings setup tables -> Run workflow; tick "study" to rerun the study too)
 # The one-month tables ("Rise setups in your holdings (+10% within one month)", "Fall patterns in your holdings (−10% within one month)" and
-# their finished rows) and Table D's forecast columns come from the same scripts with --goal m1: every file with _m1 in its name. A failure
+# their finished rows) and Table D's forecast columns and finished setups come from the same scripts with --goal m1: every file with _m1 in its name. A failure
 # there never holds back the original tables.
 on:
   schedule:
@@ -116,8 +117,8 @@ jobs:
         run: |
           git config user.name "holdings-setups-bot"
           git config user.email "actions@users.noreply.github.com"
-          for f in data/holdings_setups.json data/holdings_log.json data/holdings_setups_done.json data/holdings_study.json data/setups_forecast.json data/edge_model.json data/setups_live.json \
-                   data/holdings_setups_m1.json data/holdings_log_m1.json data/holdings_setups_done_m1.json data/holdings_study_m1.json data/setups_forecast_m1.json data/edge_model_m1.json; do
+          for f in data/holdings_setups.json data/holdings_log.json data/holdings_setups_done.json data/holdings_study.json data/setups_forecast.json data/edge_model.json data/setups_live.json data/setups_done.json \
+                   data/holdings_setups_m1.json data/holdings_log_m1.json data/holdings_setups_done_m1.json data/holdings_study_m1.json data/setups_forecast_m1.json data/edge_model_m1.json data/setups_done_m1.json; do
             [ -f "$f" ] && git add "$f"
           done
           if git diff --cached --quiet; then
