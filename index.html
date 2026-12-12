@@ -8348,7 +8348,8 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const tb = t.appendChild(el('tbody'));
     tx.forEach((x) => {
       const tr = el('tr');
-      tr.append(el('td', null, day(x.d)), el('td', null, x.who || '—'), el('td', 'w', x.role || '—'),
+      const dc = el('td'); if (x.url) dc.appendChild(link(x.url, day(x.d))); else dc.textContent = day(x.d);   // the date links to the filing when known
+      tr.append(dc, el('td', null, x.who || '—'), el('td', 'w', x.role || '—'),
         el('td', 'w' + (x.type === 'purchase' ? ' pos' : x.type === 'sale' ? ' neg' : ''), tradeTxt(x)),
         el('td', 'n', int(x.shares)), el('td', 'n', x.price == null ? '—' : px(x.price) + (x.cur ? ' ' + x.cur : '')), el('td', 'n', money(x.value, x.cur)));
       tb.appendChild(tr);
@@ -8388,7 +8389,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         const d = el('details');
         if (S.open[sym]) d.open = true;
         d.addEventListener('toggle', () => { S.open[sym] = d.open; });
-        d.append(el('summary', null, 'All ' + tx.length + ' trades of the last 12 months' + (tx.length >= 80 ? ' (the 80 latest)' : '') + ', newest first'), txTable(tx));
+        d.append(el('summary', null, 'All ' + tx.length + ' trades of the last 12 months' + (tx.length >= 100 ? ' (the 100 latest; the totals above count them all)' : '') + ', newest first'), txTable(tx));
         parts.push(d);
         const notes = [];
         if (e.covers_from && e.covers_from > (S.data.since || '')) notes.push('The feed lists about the 100 latest filings, which for this stock go back only to ' + day(e.covers_from) + ', so the earlier months are not complete.');
@@ -8417,7 +8418,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     }
     const src = el('p', 'ins-src');
     src.append('Source: ', e.source_url ? link(e.source_url, e.source) : e.source, ', updated ' + day(e.fetched) + (e.stale ? ' (could not be refreshed in the latest update; this is the last one that worked)' : '') + '. ' +
-      (e.kind === 'trades' ? 'Purchases and sales are open-market trades by insiders (managers, board members and people closely associated with them) as reported to the regulator, usually within a few days; awards, option exercises, gifts and programme-linked allotments are listed as other trades. Values are in ' + ((e.sum || {}).cur || 'the trade currency') + '.' : ''));
+      (e.kind === 'trades' ? (/OpenInsider/.test(e.source || '') ? 'Each trade carries its Form 4 code (for example M = option exercise or vesting of share units, F = shares withheld for tax, A = grant); a date links to the filing at the SEC. ' : '') + 'Purchases and sales are open-market trades by insiders (managers, board members and people closely associated with them) as reported to the regulator, usually within a few days; awards, option exercises, gifts and programme-linked allotments are listed as other trades. Values are in ' + ((e.sum || {}).cur || 'the trade currency') + '.' : ''));
     parts.push(src);
     box.replaceChildren(...parts);
   };
