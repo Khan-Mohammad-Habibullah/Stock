@@ -8,7 +8,9 @@ name: Update holdings setup tables
 #   * daily, Tuesday to Saturday, after the "Setups before 20% rises" rebuild (06:00 Stockholm): runs at 04:20 and 05:20 UTC
 #     (06:20 Stockholm in summer and in winter); the script skips the run that is too early (before 06:15 local) or that comes
 #     after the day's rebuild; 07:10 UTC is a fallback for a dropped run
-#   * monthly study on the first weekend of the month at 09:00 UTC, after the existing setups study (07:00 UTC)
+#   * monthly study on the first weekend of the month at 09:00 UTC, after the existing setups study (07:00 UTC); it also fits the challenger
+#     model on the wider learning list (the holdings and the companies ranked 71-200 of each market, scripts/learn_list.py) and keeps it only
+#     for the groups of stocks where it beat the champion on the walk-forward check (scripts/edge_model.py, study_challenger)
 #   * after each successful rebuild of Table C's candidates, when the list changed (for Table C's forecast columns)
 #   * on demand (Actions tab -> Update holdings setup tables -> Run workflow; tick "study" to rerun the study too)
 # The one-month tables ("Rise setups in your holdings (+10% within one month)", "Fall patterns in your holdings (−10% within one month)" and
@@ -32,7 +34,7 @@ on:
   # when the model code changes, so the tables use it at once (the study reruns if the model file lacks the daily re-check)
   push:
     branches: [main]
-    paths: [scripts/edge_model.py, scripts/holdings_study.py, scripts/holdings_setups.py, scripts/goals.py, scripts/setups_live.py]
+    paths: [scripts/edge_model.py, scripts/holdings_study.py, scripts/holdings_setups.py, scripts/goals.py, scripts/setups_live.py, scripts/learn_list.py]
   workflow_dispatch:
     inputs:
       study:
@@ -83,9 +85,9 @@ jobs:
           if [ "${{ github.event_name }}" = "push" ]; then force=yes; fi
           # a model file written before the daily re-check of listed rows existed: rerun the study once so the re-check is fitted and tested
           # ... and once more when it lacks the estimate column's block (edge_model.estimate_block) or the direction check (edge_model.direction_compare)
-          python3 -c "import json,sys; m=json.load(open('data/edge_model.json')); sys.exit(0 if all({'live', 'estimate', 'direction'} <= set(m.get('setup_' + s) or {}) for s in ('rise', 'fall')) else 1)" 2>/dev/null || study=yes
+          python3 -c "import json,sys; m=json.load(open('data/edge_model.json')); sys.exit(0 if m.get('cc_version') and all({'live', 'estimate', 'direction'} <= set(m.get('setup_' + s) or {}) for s in ('rise', 'fall')) else 1)" 2>/dev/null || study=yes
           if [ "$study" = yes ] || [ ! -f data/holdings_study_m1.json ] || [ ! -f data/edge_model_m1.json ]; then study_m1=yes; fi
-          python3 -c "import json,sys; m=json.load(open('data/edge_model_m1.json')); sys.exit(0 if all({'estimate', 'direction'} <= set(m.get('setup_' + s) or {}) for s in ('rise', 'fall')) else 1)" 2>/dev/null || study_m1=yes
+          python3 -c "import json,sys; m=json.load(open('data/edge_model_m1.json')); sys.exit(0 if m.get('cc_version') and all({'estimate', 'direction'} <= set(m.get('setup_' + s) or {}) for s in ('rise', 'fall')) else 1)" 2>/dev/null || study_m1=yes
           goals="${{ inputs.goals }}"; [ -n "$goals" ] || goals="m2 m1"
           case " $goals " in *" m2 "*) ;; *) study=no ;; esac
           case " $goals " in *" m1 "*) ;; *) study_m1=no ;; esac
@@ -97,6 +99,14 @@ jobs:
           python-version: "3.12"
       - run: pip install numpy pandas
         if: steps.mode.outputs.skip == 'no'
+      # the wider learning list's bars (scripts/learn_list.py): fetched by the first study of the run, reused by the second and by reruns
+      # within 3 days; kept between runs in the Actions cache, not in the repository
+      - uses: actions/cache@v4
+        if: steps.mode.outputs.skip == 'no' && (steps.mode.outputs.study == 'yes' || steps.mode.outputs.study_m1 == 'yes')
+        with:
+          path: cache/learn_bars.json.gz
+          key: learn-bars-${{ github.run_id }}
+          restore-keys: learn-bars-
       - name: Monthly study (fall rules and the six-month paths)
         if: steps.mode.outputs.skip == 'no' && steps.mode.outputs.study == 'yes'
         run: python3 scripts/holdings_study.py

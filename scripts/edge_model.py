@@ -194,22 +194,25 @@ def study_setups(S, cut, out, paths=None):
       * with paths (sym -> (dates, closes)): the daily re-check of listed rows (study_live), from walk-forward chances since LIVE_FROM."""
     cut = pd.Timestamp(cut)
     S = S[S.y_rise.notna() & S.y_fall.notna()]
+    if "grp" not in S:
+        S = S.assign(grp="a")
     for side, flags, y, yo in (("rise", SL.ORDER, "y_rise", "y_fall"), ("fall", HF.FALL_ORDER, "y_fall", "y_rise")):
         flags = [k for k in flags if k in S]
         T_ = S[S[flags].fillna(False).any(axis=1)].copy()
         stc = [k + "_st" for k in flags if k + "_st" in T_]
         T_["start"] = T_[stc].fillna(False).any(axis=1) if stc else True
         T_["q"] = T_.date.dt.to_period("Q")
+        TA = T_[T_.grp == "a"]        # the champion (this model) learns from the study stocks only, as before the wider learning list
         oos = []
         start = min(cut, pd.Timestamp(LIVE_FROM)) if paths is not None else cut     # earlier quarters only feed the daily re-check (below)
-        for q in sorted(T_[T_.date >= start].q.unique()):
+        for q in sorted(TA[TA.date >= start].q.unique()):
             known = q.start_time - pd.Timedelta(days=65)          # outcome (42 trading days) known before the quarter began
-            tr = T_[T_.date < known]
+            tr = TA[TA.date < known]
             if len(tr) < 500:
                 continue
             w, mu, sd = _fit(tr, y)
             ptr = _pred(tr[tr.start], w, mu, sd)
-            te = T_[(T_.q == q) & T_.start]
+            te = T_[(T_.q == q) & T_.start]                       # every group's run starts: the added stocks and holdings too, for the comparison
             if not len(te):
                 continue
             p = _pred(te, w, mu, sd)
@@ -223,8 +226,10 @@ def study_setups(S, cut, out, paths=None):
             share = p / (p + po)
             oos.append(pd.DataFrame({"q": str(q), "p": p, "y": te[y].values, "yo": te[yo].values, "very_strong": p >= t10, "strong": p >= t25,
                                      "thr_very_strong": t10, "thr_strong": t25, "sym": te.sym.values, "date": te.date.values, "rv20": te.rv20.values,
-                                     "row": te.index.values, "po": po, "share": share, "dir_cut": dcut, "dir_ok": share >= dcut}))
-        OA = pd.concat(oos, ignore_index=True) if oos else pd.DataFrame(columns=["q", "p", "y", "yo", "very_strong", "strong", "date"])
+                                     "row": te.index.values, "po": po, "share": share, "dir_cut": dcut, "dir_ok": share >= dcut, "grp": te.grp.values}))
+        OA = pd.concat(oos, ignore_index=True) if oos else pd.DataFrame(columns=["q", "p", "y", "yo", "very_strong", "strong", "date", "grp"])
+        LAST_OA_ALL[side] = OA                                    # every group (study_challenger compares on the same setup days)
+        OA = OA[OA.grp == "a"].reset_index(drop=True) if len(OA) else OA
         O = OA[pd.to_datetime(OA.date) >= cut] if len(OA) else OA
         res = dict(check=dict(all=dict(n=int(len(O)), hit=float(O.y.mean()) if len(O) else None, other=float(O.yo.mean()) if len(O) else None)),
                    auc=auc(O.y.values.astype(float), O.p.values) if len(O) else None, tiers={}, walk_forward=True, quarters=sorted(O.q.unique().tolist()))
@@ -253,18 +258,18 @@ def study_setups(S, cut, out, paths=None):
             LAST_OOS[side] = O.assign(pc=pc)
         dirc = direction_compare(O, side) if len(O) else None
         # the model from now on: every setup day with a known outcome; tier thresholds from its chances on all run starts
-        w, mu, sd = _fit(T_, y)
-        pall = _pred(T_[T_.start], w, mu, sd)
+        w, mu, sd = _fit(TA, y)
+        pall = _pred(TA[TA.start], w, mu, sd)
         for name, qt in TIERS:
             res["tiers"][name]["threshold"] = float(np.quantile(pall, qt))
-        wo, muo, sdo = _fit(T_, yo)
-        pall_o = _pred(T_[T_.start], wo, muo, sdo)
+        wo, muo, sdo = _fit(TA, yo)
+        pall_o = _pred(TA[TA.start], wo, muo, sdo)
         sh_all = pall / (pall + pall_o)
         res["direction"] = dict(coef=[float(x) for x in wo], mean=[float(x) for x in muo], std=[float(x) for x in sdo], quantile=DIR_Q,
                                 cut=float(np.quantile(sh_all[pall >= res["tiers"]["strong"]["threshold"]], DIR_Q)),
                                 outcome=("a fall" if side == "rise" else "a rise"), **(dirc or dict(use=False, why="no walk-forward check")))
-        res.update(coef=[float(x) for x in w], mean=[float(x) for x in mu], std=[float(x) for x in sd], lam=LAM_SETUP, n_fit=int(len(T_)),
-                   fit_to=str(T_.date.max().date()), all_starts=dict(n=int(T_.start.sum()), hit=float(T_[T_.start][y].mean())))
+        res.update(coef=[float(x) for x in w], mean=[float(x) for x in mu], std=[float(x) for x in sd], lam=LAM_SETUP, n_fit=int(len(TA)),
+                   fit_to=str(TA.date.max().date()), all_starts=dict(n=int(TA.start.sum()), hit=float(TA[TA.start][y].mean())))
         imp = sorted(zip(columns(), w[1:]), key=lambda t: -abs(t[1]))[:12]
         res["top"] = [dict(feature=f, weight=float(x)) for f, x in imp]
         if paths is not None and len(OA):
@@ -280,6 +285,7 @@ def study_setups(S, cut, out, paths=None):
 EST_ROUND = 0.05
 EST_MIN_TENTH = 100
 LAST_OOS = {}         # side -> the walk-forward check rows of the last study_setups call (with the calibrated chance "pc"), for the comparison
+LAST_OA_ALL = {}      # side -> the champion's walk-forward chances on every group's run starts (study stocks, added stocks, holdings)
 
 
 def estimate_block(pc, y, cut):
@@ -440,7 +446,9 @@ def score_live(model, side, p_raw, c0, ck, rv, k):
     return p, tag
 
 
-def calibrated(m, p):
+def calibrated(m, p, rv=None):
+    if m.get("calib_vol"):          # the challenger: one calibration per 20-day volatility group on the setup day
+        return float(calib_vol_apply(m["calib_vol"], [p], [rv if rv is not None else np.nan])[0])
     if not m.get("calib"):
         return p
     a, b = m["calib"]
@@ -460,4 +468,249 @@ def score_setup(model, df, side):
         if t.get("passed") and t.get("threshold") is not None and p >= t["threshold"]:
             tag = name
             break
-    return calibrated(m, p), tag
+    rv = float(pd.to_numeric(df["rv20"], errors="coerce").iloc[0]) if "rv20" in df else None
+    return calibrated(m, p, rv), tag
+
+
+# ---- the challenger (12 Dec 2026). The champion above learns from the study's 490 stocks. The challenger has the same factors and the same
+# quarterly walk-forward but learns from every stock of the wider learning list too (the user's holdings and the companies ranked 71-200 in
+# each market, learn_list.py), for the setup-day chance, the direction check and the daily re-check. Its chance is calibrated separately for
+# three groups of 20-day volatility on the setup day (VOL_CUTS); its tier cut-offs follow the same rule as the champion's (top 10% / 25% of
+# the study stocks' past run starts by the model's own chance). On the walk-forward check (setup days from SPLIT), both are compared on the
+# same setup days for three groups of stocks: a = the study stocks, b = the added stocks, c = the holdings outside the study list. The
+# challenger is used for a group only where it passes every test of adopt(); otherwise the champion stays.
+VOL_CUTS = (0.40, 0.70)
+VOL_KEYS = ("lt40", "40_70", "gt70")
+VOL_TXT = {"lt40": "under 40% a year", "40_70": "40-70% a year", "gt70": "over 70% a year"}
+CAL_MIN = 200
+GROUPS = ("a", "b", "c")
+GROUP_TXT = {"a": "the 490 study stocks", "b": "the added stocks (ranks 71-200)", "c": "holdings outside the study list"}
+VS_MIN = 30
+OTHER_SLACK = 0.01
+
+
+def vol_key(rv):
+    rv = np.asarray(rv, float)
+    return np.where(np.isnan(rv), 1, np.where(rv < VOL_CUTS[0], 0, np.where(rv <= VOL_CUTS[1], 1, 2)))
+
+
+def _cal_fit(p, y):
+    lp = _logit(p)
+    return [float(x) for x in SM.fit_logit(np.column_stack([np.ones(len(lp)), lp]), np.asarray(y, float), lam=1e-6)]
+
+
+def _cal_apply(ab, p):
+    return 1 / (1 + np.exp(-(ab[0] + ab[1] * _logit(p))))
+
+
+def calib_vol_fit(p, y, rv):
+    """Logistic recalibration of the challenger's chance, one per volatility group (all groups together where a group has too few rows)."""
+    p, y = np.asarray(p, float), np.asarray(y, float)
+    out = {"all": _cal_fit(p, y) if len(p) >= CAL_MIN else None}
+    vk = vol_key(rv)
+    for i, k in enumerate(VOL_KEYS):
+        m = vk == i
+        out[k] = _cal_fit(p[m], y[m]) if m.sum() >= CAL_MIN and 0 < y[m].sum() < m.sum() else None
+    return out
+
+
+def calib_vol_apply(C, p, rv):
+    p = np.asarray(p, float)
+    out = p.copy()
+    vk = vol_key(rv)
+    for i, k in enumerate(VOL_KEYS):
+        ab = (C or {}).get(k) or (C or {}).get("all")
+        m = vk == i
+        if ab is not None and m.any():
+            out[m] = _cal_apply(ab, p[m])
+    return out
+
+
+def _metrics(G, pc, pr, VS, SP):
+    y, yo = G.y.values.astype(float), G.yo.values.astype(float)
+    t = lambda m: dict(n=int(m.sum()), hit=(float(y[m].mean()) if m.any() else None), other=(float(yo[m].mean()) if m.any() else None))
+    return dict(n=int(len(G)), base=(float(y.mean()) if len(G) else None), brier=(SM.brier(pc, y) if len(G) else None), auc=(auc(y, pr) if len(G) else None),
+                mean_chance=(float(np.mean(pc)) if len(G) else None), strong=t(SP), very_strong=t(VS))
+
+
+def adopt(c, x, grp):
+    """The tests for using the challenger on a group (c, x: the champion's and the challenger's check metrics on the same setup days).
+    b, c: lower Brier score; a Strong-or-better hit rate at least as high; a Very strong share that moved the other way no higher than the
+    champion's plus 1 point; at least 30 Very strong cases. a (the study stocks): at least as good on every test: lower Brier score, ranking
+    (AUC), Strong-or-better and Very strong hit rates at least as high, both shares that moved the other way no higher, 30+ Very strong cases."""
+    f = lambda v: -1.0 if v is None else v
+    g = lambda v: 9.0 if v is None else v
+    T = [dict(test="lower Brier score", champion=c["brier"], challenger=x["brier"], ok=bool(c["brier"] is not None and x["brier"] is not None and x["brier"] < c["brier"])),
+         dict(test="Strong-or-better reached the goal at least as often", champion=c["strong"]["hit"], challenger=x["strong"]["hit"], ok=bool(f(x["strong"]["hit"]) >= f(c["strong"]["hit"]) and x["strong"]["hit"] is not None)),
+         dict(test="Very strong moved the other way no more often" + ("" if grp == "a" else " (1 point allowed)"), champion=c["very_strong"]["other"], challenger=x["very_strong"]["other"],
+              ok=bool(x["very_strong"]["other"] is not None and g(x["very_strong"]["other"]) <= g(c["very_strong"]["other"]) + (0 if grp == "a" else OTHER_SLACK) + 1e-12)),
+         dict(test="at least %d Very strong cases" % VS_MIN, champion=c["very_strong"]["n"], challenger=x["very_strong"]["n"], ok=bool(x["very_strong"]["n"] >= VS_MIN))]
+    if grp == "a":
+        T += [dict(test="ranking (AUC) at least as good", champion=c["auc"], challenger=x["auc"], ok=bool(f(x["auc"]) >= f(c["auc"]) and x["auc"] is not None)),
+              dict(test="Very strong reached the goal at least as often", champion=c["very_strong"]["hit"], challenger=x["very_strong"]["hit"], ok=bool(f(x["very_strong"]["hit"]) >= f(c["very_strong"]["hit"]) and x["very_strong"]["hit"] is not None)),
+              dict(test="Strong-or-better moved the other way no more often", champion=c["strong"]["other"], challenger=x["strong"]["other"], ok=bool(x["strong"]["other"] is not None and g(x["strong"]["other"]) <= g(c["strong"]["other"]) + 1e-12))]
+    return T, all(t["ok"] for t in T)
+
+
+def _tags(df, pre, use_dir, passed):
+    ok = df[pre + "dir_ok"].values.astype(bool) if use_dir else np.ones(len(df), bool)
+    vs = df[pre + "very_strong"].values.astype(bool) & bool(passed.get("very_strong")) & ok
+    sp = ((df[pre + "very_strong"].values.astype(bool) & bool(passed.get("very_strong"))) | (df[pre + "strong"].values.astype(bool) & bool(passed.get("strong")))) & ok
+    return vs, sp
+
+
+def study_challenger(S, cut, out, paths=None):
+    """S: every setup day of every stock (column grp: a / b / c) with features and outcomes; out: the result of study_setups (the champion,
+    with LAST_OA_ALL holding its walk-forward chances on every group). Adds out["setup_<side>"]["challenger"] (the model used where adopted)
+    and ["groups"] (the comparison and the choice per group)."""
+    cut = pd.Timestamp(cut)
+    S = S[S.y_rise.notna() & S.y_fall.notna()]
+    if "grp" not in S or not (S.grp != "a").any():
+        return out
+    for side, flags, y, yo in (("rise", SL.ORDER, "y_rise", "y_fall"), ("fall", HF.FALL_ORDER, "y_fall", "y_rise")):
+        champ = out.get("setup_" + side)
+        OC = LAST_OA_ALL.get(side)
+        if not champ or OC is None or not len(OC):
+            continue
+        flags = [k for k in flags if k in S]
+        T_ = S[S[flags].fillna(False).any(axis=1)].copy()
+        stc = [k + "_st" for k in flags if k + "_st" in T_]
+        T_["start"] = T_[stc].fillna(False).any(axis=1) if stc else True
+        T_["q"] = T_.date.dt.to_period("Q")
+        start = min(cut, pd.Timestamp(LIVE_FROM)) if paths is not None else cut
+        oos = []
+        for q in sorted(T_[(T_.date >= start) & (T_.grp == "a")].q.unique()):
+            known = q.start_time - pd.Timedelta(days=65)
+            tr = T_[T_.date < known]
+            trA = tr[(tr.grp == "a") & tr.start]
+            if (tr.grp == "a").sum() < 500:      # the champion's rule, so both have the same quarters
+                continue
+            te = T_[(T_.q == q) & T_.start]
+            if not len(te):
+                continue
+            w, mu, sd = _fit(tr, y)
+            pA = _pred(trA, w, mu, sd)
+            t10, t25 = np.quantile(pA, 0.90), np.quantile(pA, 0.75)
+            wo, muo, sdo = _fit(tr, yo)
+            poA = _pred(trA, wo, muo, sdo)
+            dcut = float(np.quantile((pA / (pA + poA))[pA >= t25], DIR_Q))
+            p, po = _pred(te, w, mu, sd), _pred(te, wo, muo, sdo)
+            share = p / (p + po)
+            oos.append(pd.DataFrame({"q": str(q), "p": p, "y": te[y].values, "yo": te[yo].values, "very_strong": p >= t10, "strong": p >= t25,
+                                     "thr_very_strong": t10, "thr_strong": t25, "sym": te.sym.values, "date": te.date.values, "rv20": te.rv20.values,
+                                     "row": te.index.values, "po": po, "share": share, "dir_cut": dcut, "dir_ok": share >= dcut, "grp": te.grp.values}))
+        if not oos:
+            continue
+        OX = pd.concat(oos, ignore_index=True)
+        OXc = OX[pd.to_datetime(OX.date) >= cut]
+        # the challenger's own tiers and direction check on its walk-forward check (every group), with the champion's rules
+        allhit = float(OXc.y.mean())
+        tiers = {}
+        for name, qt in TIERS:
+            G_ = OXc[OXc[name]]
+            c_ = dict(n=int(len(G_)), hit=(float(G_.y.mean()) if len(G_) else None), other=(float(G_.yo.mean()) if len(G_) else None))
+            tiers[name] = dict(quantile=qt, check=c_, passed=bool(c_["n"] >= SL.MIN_CASES and c_["hit"] is not None and c_["hit"] >= PASS_RATIO * allhit))
+        dirx = direction_compare(OXc, side)
+        # the same setup days for both models; chances calibrated walk-forward too (each check quarter only with calibrations fitted on
+        # walk-forward chances whose outcome was known before it began), so neither model is judged on a calibration fitted on its own check
+        J = OC[["row", "q", "date", "grp", "sym", "rv20", "y", "yo", "p", "very_strong", "strong", "dir_ok"]].merge(
+            OX[["row", "p", "po", "very_strong", "strong", "dir_ok"]].rename(columns={"p": "x_p", "po": "x_po", "very_strong": "x_very_strong", "strong": "x_strong", "dir_ok": "x_dir_ok"}), on="row")
+        J = J.rename(columns={"p": "c_p", "very_strong": "c_very_strong", "strong": "c_strong", "dir_ok": "c_dir_ok"})
+        J["date"] = pd.to_datetime(J.date)
+        J = J[J.date >= cut].copy()
+        J["c_pc"], J["x_pc"] = np.nan, np.nan
+        OCd, OXd = pd.to_datetime(OC.date), pd.to_datetime(OX.date)
+        for q in sorted(J.q.unique()):
+            known = pd.Period(q).start_time - pd.Timedelta(days=65)
+            hc = OC[(OC.grp == "a").values & (OCd < known).values]
+            hx = OX[(OXd < known).values]
+            m = (J.q == q).values
+            J.loc[m, "c_pc"] = _cal_apply(_cal_fit(hc.p.values, hc.y.values), J.c_p.values[m]) if len(hc) >= CAL_MIN else J.c_p.values[m]
+            J.loc[m, "x_pc"] = calib_vol_apply(calib_vol_fit(hx.p.values, hx.y.values, hx.rv20.values), J.x_p.values[m], J.rv20.values[m])
+        cpass = {n_: bool((champ["tiers"].get(n_) or {}).get("passed")) for n_, _ in TIERS}
+        xpass = {n_: tiers[n_]["passed"] for n_, _ in TIERS}
+        cdir, xdir = bool((champ.get("direction") or {}).get("use")), bool(dirx.get("use"))
+        groups = {}
+        for g in GROUPS:
+            G_ = J[J.grp == g]
+            if not len(G_):
+                groups[g] = dict(use="champion", why="no setup days of this group on the check", n=0)
+                continue
+            cvs, csp = _tags(G_, "c_", cdir, cpass)
+            xvs, xsp = _tags(G_, "x_", xdir, xpass)
+            mc, mx = _metrics(G_, G_.c_pc.values, G_.c_p.values, cvs, csp), _metrics(G_, G_.x_pc.values, G_.x_p.values, xvs, xsp)
+            tests, ok = adopt(mc, mx, g)
+            vk = vol_key(G_.rv20.values)
+            byvol = {k: dict(n=int((vk == i).sum()), actual=(float(G_.y.values[vk == i].mean()) if (vk == i).any() else None),
+                             champion=(float(G_.c_pc.values[vk == i].mean()) if (vk == i).any() else None),
+                             challenger=(float(G_.x_pc.values[vk == i].mean()) if (vk == i).any() else None)) for i, k in enumerate(VOL_KEYS)}
+            groups[g] = dict(use="challenger" if ok else "champion", adopted=bool(ok), n=int(len(G_)), stocks=int(G_.sym.nunique()), champion=mc, challenger=mx,
+                             tests=tests, by_vol=byvol, label=GROUP_TXT[g])
+            print("challenger %s %s (%s): n %d, Brier %.4f -> %.4f, AUC %.3f -> %.3f, Strong+ %s/%d -> %s/%d (other %s -> %s), Very strong %s/%d -> %s/%d (other %s -> %s) => %s" % (
+                side, g, GROUP_TXT[g], len(G_), mc["brier"], mx["brier"], mc["auc"] or 0, mx["auc"] or 0,
+                _f(mc["strong"]["hit"]), mc["strong"]["n"], _f(mx["strong"]["hit"]), mx["strong"]["n"], _f(mc["strong"]["other"]), _f(mx["strong"]["other"]),
+                _f(mc["very_strong"]["hit"]), mc["very_strong"]["n"], _f(mx["very_strong"]["hit"]), mx["very_strong"]["n"], _f(mc["very_strong"]["other"]), _f(mx["very_strong"]["other"]),
+                "CHALLENGER" if ok else "champion"))
+        # the challenger used from now on: every setup day of every stock with a known outcome
+        w, mu, sd = _fit(T_, y)
+        TAs = T_[(T_.grp == "a") & T_.start]
+        pA = _pred(TAs, w, mu, sd)
+        for name, qt in TIERS:
+            tiers[name]["threshold"] = float(np.quantile(pA, qt))
+        wo, muo, sdo = _fit(T_, yo)
+        poA = _pred(TAs, wo, muo, sdo)
+        cv = calib_vol_fit(OX.p.values, OX.y.values, OX.rv20.values)
+        est = estimate_block(calib_vol_apply(cv, OXc.p.values, OXc.rv20.values), OXc.y.values.astype(float), cut)
+        res = dict(coef=[float(x) for x in w], mean=[float(x) for x in mu], std=[float(x) for x in sd], lam=LAM_SETUP, n_fit=int(len(T_)), fit_to=str(T_.date.max().date()),
+                   n_fit_by_group={g: int((T_.grp == g).sum()) for g in GROUPS}, tiers=tiers, calib=None, calib_vol=cv, vol_cuts=list(VOL_CUTS),
+                   check=dict(all=dict(n=int(len(OXc)), hit=allhit, other=float(OXc.yo.mean()))), auc=auc(OXc.y.values.astype(float), OXc.p.values),
+                   direction=dict(coef=[float(x) for x in wo], mean=[float(x) for x in muo], std=[float(x) for x in sdo], quantile=DIR_Q,
+                                  cut=float(np.quantile((pA / (pA + poA))[pA >= tiers["strong"]["threshold"]], DIR_Q)), outcome=("a fall" if side == "rise" else "a rise"), **dirx),
+                   estimate=est)
+        if paths is not None:
+            res["live"] = study_live(OX, paths, side, cut, res)
+            lv = res["live"] or {}
+            print("  challenger daily re-check %s: passed %s" % (side, lv.get("passed")))
+        champ["challenger"] = res
+        champ["groups"] = groups
+    return out
+
+
+def _f(v):
+    return "-" if v is None else "%.3f" % v
+
+
+def view(model, side, grp, switched=False):
+    """The model a row of group grp uses for this side: (model, 'champion' | 'challenger'). The challenger only where the study adopted it
+    for that group and the live record has not switched the group back (switched)."""
+    m = (model or {}).get("setup_" + side) or {}
+    g = (m.get("groups") or {}).get(grp) or {}
+    if g.get("use") == "challenger" and m.get("challenger") and not switched:
+        v = dict(model)
+        v["setup_" + side] = dict(m["challenger"], groups=m.get("groups"))
+        return v, "challenger"
+    return model, "champion"
+
+
+def challenger_view(model, side):
+    """The challenger for this side whatever the choice (for the side-by-side record), or None."""
+    m = (model or {}).get("setup_" + side) or {}
+    if not m.get("challenger"):
+        return None
+    v = dict(model)
+    v["setup_" + side] = dict(m["challenger"], groups=m.get("groups"))
+    return v
+
+
+_GSETS = {}
+
+
+def group_of(model, sym, holding=False, top=False):
+    """a: a study stock (or a Table C / D candidate, which come from the same top-70 lists); c: a holding outside the study list; b: other."""
+    gs = (model or {}).get("groups_syms") or {}
+    key = id(gs)
+    if key not in _GSETS:
+        _GSETS[key] = {g: set(gs.get(g) or []) for g in GROUPS}
+    if top or sym in _GSETS[key]["a"]:
+        return "a"
+    return "c" if holding else "b"

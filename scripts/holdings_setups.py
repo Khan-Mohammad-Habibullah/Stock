@@ -197,6 +197,65 @@ def outcome(df, snap):
                 end_chg=fmt(cl[-1] / c0 - 1), sessions=len(cl), complete=bool(ds[-1] >= snap["deadline"]))
 
 
+CC_MIN = 20    # judged setups in a group before the side-by-side record can switch it back to the champion
+CC_LAG = 2     # the record counts only rows logged within 2 trading days of their setup day (as the other live records)
+
+
+def cc_state(LOGD, EDGE, local):
+    """The side-by-side live record of champion and challenger (log entries cc_rise / cc_fall: one per listed row and setup day, with both
+    models' setup-day chance and tag and which one was shown, judged at the deadline), by side and group. A group that uses the challenger
+    goes back to the champion when, after CC_MIN judged setups in it, the challenger's tags reached the goal less often than the champion's
+    tags on the same rows; the switch (log entry cc_switch) holds until the next monthly study."""
+    built = (EDGE or {}).get("built")
+    rec, switched = {}, {}
+    for side in ("rise", "fall"):
+        groups = ((EDGE or {}).get("setup_" + side) or {}).get("groups") or {}
+        for g in EM.GROUPS:
+            es = [e for e in LOGD if e.get("kind") == "cc_" + side and e.get("grp") == g and e.get("lag", 99) <= CC_LAG]
+            done = [e for e in es if e.get("status") in ("hit", "missed")]
+
+            def t(who):
+                tg = [e for e in done if (e.get(who) or {}).get("tag")]
+                h = sum(e["status"] == "hit" for e in tg)
+                return dict(n=len(tg), hits=h, rate=(h / len(tg) if tg else None))
+            c_, x_ = t("champion"), t("challenger")
+            bad = bool(len(done) >= CC_MIN and c_["n"] and x_["n"] and x_["rate"] < c_["rate"])
+            key = side + "|" + g
+            sw = [e for e in LOGD if e.get("kind") == "cc_switch" and e.get("key") == key and e.get("study_built") == built]
+            if bad and (groups.get(g) or {}).get("use") == "challenger" and not sw and built:
+                e_ = dict(kind="cc_switch", key=key, side=side, grp=g, study_built=built, date=local.date().isoformat(), champion=c_, challenger=x_,
+                          judged=len(done), status="info", sym="", setup_day="", first_seen=local.date().isoformat())
+                LOGD.append(e_)
+                sw = [e_]
+            switched[key] = bool(sw)
+            rec[key] = dict(logged=len(es), judged=len(done), champion=c_, challenger=x_, shown_challenger=sum(1 for e in es if e.get("shown") == "challenger"),
+                            since=min([e["first_seen"] for e in es] or [None]), switched=bool(sw), switched_on=(sw[0]["date"] if sw else None), worse=bad)
+    return dict(rec=rec, switched=switched, built=built)
+
+
+def cc_summary(EDGE, CCX):
+    """For the notes under the setup tables: which model each group uses, the study's before-and-after numbers and the live record."""
+    if not EDGE or not EDGE.get("learn"):
+        return None
+    out = dict(study_built=EDGE.get("built"), max_lag=CC_LAG, learn={k: EDGE["learn"].get(k) for k in ("kept", "dropped", "rank_from", "rank_to", "rank_asked", "list_date", "used", "study", "by_market", "survivorship")},
+               min_judged=CC_MIN, sides={})
+    for side in ("rise", "fall"):
+        m = EDGE.get("setup_" + side) or {}
+        G = m.get("groups") or {}
+        sd = {}
+        for g in EM.GROUPS:
+            x = G.get(g) or {}
+            keep = lambda r: {k: r.get(k) for k in ("n", "base", "brier", "auc", "mean_chance", "strong", "very_strong")} if r else None
+            key = side + "|" + g
+            sd[g] = dict(label=EM.GROUP_TXT[g], study_use=x.get("use", "champion"), use=("champion" if CCX["switched"].get(key) else x.get("use", "champion")),
+                         n=x.get("n"), stocks=x.get("stocks"), champion=keep(x.get("champion")), challenger=keep(x.get("challenger")),
+                         tests=x.get("tests"), by_vol=x.get("by_vol"), record=CCX["rec"].get(key))
+        sd["challenger_direction_use"] = bool(((m.get("challenger") or {}).get("direction") or {}).get("use"))
+        sd["challenger_live_passed"] = bool(((m.get("challenger") or {}).get("live") or {}).get("passed"))
+        out["sides"][side] = sd
+    return out
+
+
 def table_status(ms, n, target):
     """Where a listed Table C (D) stock stands on the rebuild's latest close, as the page's Status column shows it without a live price:
     reached (a close at the target since the setup day), below (a close under a listed setup's invalidation level), still (a listed setup fully
@@ -330,7 +389,7 @@ def main():
                     h = pf.get(r["sym"])
                     DS["pending"][side_ + "|" + r["sym"] + "|" + r["setup_day"]] = dict(r, side=side_, seen=prev.get("built_local", "")[:10],
                         fc_snap=(dict(last_close=h["last_close"], last_date=h["last_date"], fc=h["fc"]) if h and h.get("fc") else None))
-    log_syms = sorted(({e["sym"] for e in LOGD if e.get("status") == "open"} | {v["sym"] for v in DS["pending"].values()}) - set(pos))
+    log_syms = sorted(({e["sym"] for e in LOGD if e.get("status") == "open" and e.get("src") != "table"} | {v["sym"] for v in DS["pending"].values()}) - set(pos))
 
     # ---- TradingView readings
     if a.dump:
@@ -341,7 +400,7 @@ def main():
         tv = {}
         for s in list(pos) + log_syms:
             if s in rawb:
-                u = uni[s]
+                u = uni.get(s) or dict(name=s.split(":")[1], description=pos.get(s, {}).get("name") or s, currency=pos.get(s, {}).get("cur"))   # a holding outside the market lists (test dumps)
                 tv[s] = dict(name=u["name"], description=u["description"], type="stock", exchange=s.split(":")[0], country=u.get("country"), currency=u.get("currency"),
                              close=rawb[s]["bars"][-1][4], market_cap_basic=u.get("market_cap_basic"), earnings_release_next_date=u.get("earnings_release_next_date"))
             elif pos.get(s, {}).get("market", "").endswith("ETF"):
@@ -433,24 +492,47 @@ def main():
                                 avg_p=(float(np.mean([e["p"] for e in done])) if done else None), base=base, suspended=suspended[side_],
                                 by_tag={t: dict(judged=len([e for e in done if e["tag"] == t]), hits=sum(e["status"] == "hit" for e in done if e["tag"] == t)) for t in ("very_strong", "strong")})
 
-    def edge_at(df_, i, side, now=False):
+    # ---- champion and challenger (edge_model.study_challenger): each row uses the model the monthly study adopted for its group (a = the
+    # study stocks and Table C / D candidates, b = other stocks, c = holdings outside the study list), unless the side-by-side live record
+    # switched the group back to the champion (cc_state)
+    CCX = cc_state(LOGD, EDGE, local)
+
+    def mview(side, sym, holding=True, top=False):
+        if not EDGE:
+            return EDGE, "champion", None
+        g = EM.group_of(EDGE, sym, holding=holding, top=top)
+        M_, which = EM.view(EDGE, side, g, switched=CCX["switched"].get(side + "|" + g, False))
+        return M_, which, g
+
+    def _setup_edge(M_, df_, i, side):
+        p, tag = EM.score_setup(M_, df_.iloc[[i]], side)
+        if suspended.get(side):
+            tag = None
+        out_ = dict(p=round(p, 3), tag=tag, strong=bool(tag))
+        # the direction check (edge_model.direction): where it is in use, a tier counts only if the goal's chance is clearly larger than
+        # the chance of the opposite move on the same setup day; a row in a tier that fails it shows Normal, "direction unclear"
+        dr = EM.direction(M_, df_.iloc[[i]], side)
+        if dr:
+            out_.update(opp=dr["opp"], share=dr["share"], dir_cut=dr["cut"], dir_use=dr["use"])
+            if dr["use"] and tag and not dr["ok"]:
+                out_.update(tag=None, strong=False, unclear=tag)
+        return out_
+
+    def edge_at(df_, i, side, now=False, sym=None, holding=True, top=False):
         """The table's goal only (a 20% rise for the rise table, a 20% fall for the fall table): on the setup day the chance from the
         setup-day model and its tag (Very strong / Strong, only where that tier held up on the check years); for the latest close (now=True)
-        the chance from the all-days model."""
+        the chance from the all-days model. With a challenger in the model file, cc holds both models' chance and tag and which is shown."""
         if not EDGE:
             return None
         if not now and EDGE.get("setup_" + side):
-            p, tag = EM.score_setup(EDGE, df_.iloc[[i]], side)
-            if suspended.get(side):
-                tag = None
-            out_ = dict(p=round(p, 3), tag=tag, strong=bool(tag))
-            # the direction check (edge_model.direction): where it is in use, a tier counts only if the goal's chance is clearly larger than
-            # the chance of the opposite move on the same setup day; a row in a tier that fails it shows Normal, "direction unclear"
-            dr = EM.direction(EDGE, df_.iloc[[i]], side)
-            if dr:
-                out_.update(opp=dr["opp"], share=dr["share"], dir_cut=dr["cut"], dir_use=dr["use"])
-                if dr["use"] and tag and not dr["ok"]:
-                    out_.update(tag=None, strong=False, unclear=tag)
+            M_, which, g = mview(side, sym, holding, top)
+            out_ = _setup_edge(M_, df_, i, side)
+            XV = EM.challenger_view(EDGE, side)
+            if XV is not None:
+                c_ = out_ if which == "champion" else _setup_edge(EDGE, df_, i, side)
+                x_ = out_ if which == "challenger" else _setup_edge(XV, df_, i, side)
+                ec_, ex_ = EM.estimate(EDGE, side, df_.iloc[[i]]), EM.estimate(XV, side, df_.iloc[[i]])
+                out_["cc"] = dict(grp=g, shown=which, champion=dict(p=c_["p"], tag=c_["tag"], est=(ec_ or {}).get("est")), challenger=dict(p=x_["p"], tag=x_["tag"], est=(ex_ or {}).get("est")))
             return out_
         pr, pf = EM.score(EDGE, df_.iloc[[i]])
         return dict(p=round(float(pr[0] if side == "rise" else pf[0]), 3))
@@ -473,10 +555,12 @@ def main():
                                since=min([e["date"] for e in es] or [None]) if es else None,
                                by_tag={t: dict(judged=len([e for e in done if e["tag"] == t]), hits=sum(e["status"] == "hit" for e in done if e["tag"] == t)) for t in ("very_strong", "strong")})
 
-    def edge_live(df_, sd, side, done_):
+    def edge_live(df_, sd, side, done_, sym=None, holding=True, top=False):
         """The chance now of the row's target by its deadline and the tag that still holds; None when the re-check is not in use.
-        why: 'reached' (target already met), 'deadline' (past it), 'below' (the setup-day tag no longer holds: the chance now is under its cut-off)."""
-        m_ = (EDGE or {}).get("setup_" + side) or {}
+        why: 'reached' (target already met), 'deadline' (past it), 'below' (the setup-day tag no longer holds: the chance now is under its cut-off).
+        The re-check of the model the row uses (champion or challenger, mview)."""
+        M_ = mview(side, sym, holding, top)[0]
+        m_ = (M_ or {}).get("setup_" + side) or {}
         if not (m_.get("live") or {}).get("passed"):
             return None
         k_ = len(df_) - 1 - sd
@@ -484,14 +568,14 @@ def main():
             return dict(p=None, tag=None, why="reached")
         if k_ >= SL.HORIZON:
             return dict(p=None, tag=None, why="deadline")
-        pr_ = EM.setup_raw(EDGE, df_.iloc[[sd]], side)
-        p_, tag_ = EM.score_live(EDGE, side, pr_, float(df_.c.iloc[sd]), float(df_.c.iloc[-1]), float(df_.rv20.iloc[sd]), k_)
+        pr_ = EM.setup_raw(M_, df_.iloc[[sd]], side)
+        p_, tag_ = EM.score_live(M_, side, pr_, float(df_.c.iloc[sd]), float(df_.c.iloc[-1]), float(df_.rv20.iloc[sd]), k_)
         if p_ is None:
             return None
         if live_susp.get(side):
             tag_ = None
-        t0 = EM.score_setup(EDGE, df_.iloc[[sd]], side)[1]
-        dr = EM.direction(EDGE, df_.iloc[[sd]], side)
+        t0 = EM.score_setup(M_, df_.iloc[[sd]], side)[1]
+        dr = EM.direction(M_, df_.iloc[[sd]], side)
         if dr and dr["use"] and not dr["ok"]:      # the direction check fails on the setup day: no tag, now or later
             return dict(p=round(p_, 3), tag=None, why=("direction" if t0 else None), k=int(k_))
         return dict(p=round(p_, 3), tag=tag_, why=("below" if t0 and not tag_ else None), k=int(k_))
@@ -570,7 +654,7 @@ def main():
             sd_date = datetime.date.fromisoformat(dates[sd])
             # the estimate column: the signal-strength model's calibrated chance (capped, rounded) where the monthly study found it better than
             # the earlier estimate for this goal; otherwise the earlier estimate (setups_model) as before
-            est = EM.estimate(EDGE, "rise", df.iloc[[sd]]) if EDGE else None
+            est = EM.estimate(mview("rise", s)[0], "rise", df.iloc[[sd]]) if EDGE else None
             if est is None:
                 est = SM.estimate(model, set(ks), rsd, mk, size, srate(best)) if model else None
             dq = (stats.get((best, "All")) or {}).get("days_q")
@@ -585,7 +669,7 @@ def main():
                 setups.append(dict(setup=k, rate=srate(k), n=(stats.get((k, "All")) or {}).get("n"), run_start=dates[w["run_start"]], first=dates[w["first"]], last=dates[w["last"]],
                                    days=[dates[i] for i in w["days"]], today=w["today"], conds=cond_list(SL.SETUPS, k, r_now, SDLY.cond_value),
                                    levels={kk: fmt(vv) for kk, vv in SL.levels(k, df.iloc[w["first"]]).items()}))
-            el_ = edge_live(df, sd, "rise", status == "reached")
+            el_ = edge_live(df, sd, "rise", status == "reached", sym=s)
             # "Still matching" by chance: no listed setup is fully met, but the chance now is above 55% and more than 70% of the conditions of a
             # setup met on the setup day still hold on the latest close
             msd = met_on(rsd, SL.ORDER, SL.SETUPS)
@@ -598,7 +682,7 @@ def main():
                         target=fmt(target), typ=([XC.trading_days_after(mk, sd_date, max(1, int(round(q)))).isoformat() for q in dq] if dq else None),
                         deadline=XC.trading_days_after(mk, sd_date, SL.HORIZON).isoformat(), since=fmt(r_now.c / rsd.c - 1), max_since=fmt(mx),
                         levels={kk: fmt(vv) for kk, vv in lv.items()}, status=status, vb=(vbucket(edges, rsd.rv20) if edges else None),
-                        edge=edge_at(df, sd, "rise"), edge_now=edge_at(df, n - 1, "rise", now=True), edge_live=el_)
+                        edge=edge_at(df, sd, "rise", sym=s), edge_now=edge_at(df, n - 1, "rise", now=True), edge_live=el_)
         W = runs_in_window(df, SL.ORDER, W=SL.HORIZON)     # listed until the deadline: any setup that started within the last 42 trading days
         if any(w["starts_in"] for w in W.values()):
             rows_up.append(make_up(W, min(st for w in W.values() for st in w["starts_in"])))
@@ -614,13 +698,13 @@ def main():
             best = ks[0]
             sd_date = datetime.date.fromisoformat(dates[sd])
             lvl = float(HF.fall_level(df).iloc[sd])
-            ef = EM.estimate(EDGE, "fall", df.iloc[[sd]]) if EDGE else None
+            ef = EM.estimate(mview("fall", s)[0], "fall", df.iloc[[sd]]) if EDGE else None
             if ef is None:
                 ef = HF.estimate(fmodels.get("fall"), set(ks), rsd, mk, size, rf(best))
             after = df.c.values[sd + 1:]
             mn1 = float(after[:HF.M2].min()) if len(after) else None
             status = ("fell" if mn1 and mn1 <= rsd.c * (1 - HF.FALL) else "above" if r_now.c > lvl else "still" if any(Wf[k]["today"] for k in ks) else "gone")
-            el_ = edge_live(df, sd, "fall", status == "fell")
+            el_ = edge_live(df, sd, "fall", status == "fell", sym=s)
             msd = met_on(rsd, HF.FALL_ORDER, HF.FALL_RULES)     # the same "Still matching" by chance as the rise rows, for the fall rules
             sbc = still_pick([(k, int(r_now[k + "_met"]), v[1]) for k, v in msd.items() if v[1] > 0 and v[0] == v[1]], (el_ or {}).get("p")) if status == "gone" else None
             if sbc:
@@ -633,7 +717,7 @@ def main():
                         typ=fall_dates(best, mk, sd_date),
                         est=ef, level=fmt(lvl), deadline=XC.trading_days_after(mk, sd_date, HF.M2).isoformat(),
                         since=fmt(r_now.c / rsd.c - 1), min_since=(fmt(float(after.min())) if len(after) else None), status=status,
-                        edge=edge_at(df, sd, "fall"), edge_now=edge_at(df, n - 1, "fall", now=True), edge_live=el_,
+                        edge=edge_at(df, sd, "fall", sym=s), edge_now=edge_at(df, n - 1, "fall", now=True), edge_live=el_,
                         vb=(vbucket(edges, rsd.rv20) if edges else None))
         for allowed, sink in ((passed, rows_fall), (HF.FALL_ORDER if frules else [], rows_fall_all)):
             Wf = runs_in_window(df, allowed, W=HF.M2) if allowed else {}     # listed until the deadline (42 trading days)
@@ -730,7 +814,7 @@ def main():
 
     # ---- forecasts for Table C's current candidates (same model and inputs as the holdings' forecast columns), written to their own file
     fcm_c = (hstudy or {}).get("forecast")
-    cfc, cmiss, recent, still_cand = {}, [], {}, []
+    cfc, cmiss, recent, still_cand, cc_cand = {}, [], {}, [], []
     for s, mk in sorted(cand.items()):
         if not fcm_c:
             break
@@ -769,9 +853,12 @@ def main():
                     dfe["market"] = mk
                     dfe = EM.add_market(dfe, M_edge)
                 sd_c = int(np.where(dfe.date.values == np.datetime64(pd.Timestamp(eb)))[0][0])
-                e0 = edge_at(dfe, sd_c, "rise")
+                e0 = edge_at(dfe, sd_c, "rise", sym=s, holding=False, top=True)
                 tgt_c = float(dfe.c.iloc[sd_c]) * (1 + SL.RISE)
-                ce = dict(e0 or {}, setup_day=eb, live=edge_live(dfe, sd_c, "rise", bool(len(after) and after.c.max() >= tgt_c)))
+                ce = dict(e0 or {}, setup_day=eb, live=edge_live(dfe, sd_c, "rise", bool(len(after) and after.c.max() >= tgt_c), sym=s, holding=False, top=True))
+                if (e0 or {}).get("cc") and rs[0].get("deadline"):
+                    cc_cand.append(dict(sym=s, name=rs[0].get("name"), market=mk, setup_day=eb, entry_close=float(dfe.c.iloc[sd_c]), deadline=rs[0]["deadline"], cc=e0["cc"],
+                                        lag=int(len(dfe) - 1 - sd_c)))
                 # "Still matching" by chance, as in the holdings tables: no listed setup is fully met on the latest close, the goal is not reached,
                 # the price is not under an invalidation level, the chance now is above 55% and more than 70% of a listed setup's conditions hold
                 listed = sorted([c for c in rs if c.get("complete") and c.get("setup") in now_s["met"]], key=lambda c: -(c["rate"] if c.get("rate") is not None else -1))   # as the page lists them
@@ -790,7 +877,7 @@ def main():
     if cand:
         json.dump(dict(built=now.isoformat(timespec="minutes"), built_local=local.isoformat(timespec="minutes"), setups_built=SCUR.get("built_local"),
                        cut=(fcm_c or {}).get("cut"), stocks=cfc, missing=cmiss, recent_days=recent, live_recheck=live_rec.get("rise"),
-                       edge=((lambda m_: {k: v for k, v in m_.items() if k not in ("coef", "mean", "std")})((EDGE or {}).get("setup_rise") or {}) or None)),
+                       edge=((lambda m_: {k: v for k, v in m_.items() if k not in ("coef", "mean", "std", "challenger", "groups")})((EDGE or {}).get("setup_rise") or {}) or None)),
                   open(a.cfc, "w"), separators=(",", ":"))
         print("Table C forecasts: %d of %d candidates (missing %s)" % (len(cfc), len(cand), ", ".join(cmiss) or "none"))
 
@@ -899,6 +986,36 @@ def main():
             LOGD.append(dict(kind=kind_, sym=sym_, name=name_, market=mk_, setup_day=sd_, date=dt_, still_by_chance=True, setup=sc_["setup"], met=sc_["met"],
                              tot=sc_["tot"], p=sc_["p"], first_seen=local.date().isoformat(), status="info"))
             have_sc.add((kind_, sym_, sd_, dt_))
+    # the side-by-side record: one entry per listed row (holdings tables and Table C / D) and setup day, both models' setup-day chance and tag
+    for side_, rows_ in (("rise", rows_up), ("fall", rows_fall_all)):
+        for r in rows_:
+            cc_ = (r.get("edge") or {}).get("cc")
+            if cc_ and ("cc_" + side_, r["sym"], r["setup_day"]) not in have:
+                LOGD.append(dict(kind="cc_" + side_, sym=r["sym"], name=r["name"], market=r["market"], setup_day=r["setup_day"], src="holdings", grp=cc_["grp"],
+                                 shown=cc_["shown"], champion=cc_["champion"], challenger=cc_["challenger"], entry_close=r["setup_close"],
+                                 target=fmt(r["setup_close"] * (1 + SL.RISE if side_ == "rise" else 1 - HF.FALL)), deadline=r["deadline"],
+                                 study_built=CCX["built"], first_seen=local.date().isoformat(), status="open", lag=int(r["days_since"])))
+                have.add(("cc_" + side_, r["sym"], r["setup_day"]))
+    for x in cc_cand:
+        if ("cc_rise", x["sym"], x["setup_day"]) not in have:
+            LOGD.append(dict(kind="cc_rise", sym=x["sym"], name=x["name"], market=x["market"], setup_day=x["setup_day"], src="table", grp=x["cc"]["grp"],
+                             shown=x["cc"]["shown"], champion=x["cc"]["champion"], challenger=x["cc"]["challenger"], entry_close=fmt(x["entry_close"]),
+                             target=fmt(x["entry_close"] * (1 + SL.RISE)), deadline=x["deadline"], study_built=CCX["built"], first_seen=local.date().isoformat(), status="open",
+                             lag=x["lag"]))
+            have.add(("cc_rise", x["sym"], x["setup_day"]))
+    for e in LOGD:
+        if not e["kind"].startswith("cc_") or e["kind"] == "cc_switch" or e["status"] != "open":
+            continue
+        df = frames.get(e["sym"]) if e["sym"] in frames else Fu.get(e["sym"])
+        if df is None:
+            if e["deadline"] < (local.date() - datetime.timedelta(days=10)).isoformat():
+                e.update(status="unjudged", judged=local.date().isoformat())     # no bars any more (left the stock list)
+            continue
+        w = df[(df.date > pd.Timestamp(e["setup_day"])) & (df.date <= pd.Timestamp(e["deadline"]))].c.values
+        if len(w) and (w.max() >= e["target"] if e["kind"] == "cc_rise" else w.min() <= e["target"]):
+            e.update(status="hit", judged=local.date().isoformat())
+        elif df.date.iloc[-1] >= pd.Timestamp(e["deadline"]):
+            e.update(status="missed", judged=local.date().isoformat())
     for r in rows_up:
         if ("up", r["sym"], r["setup_day"]) not in have:
             LOGD.append(dict(kind="up", sym=r["sym"], name=r["name"], market=r["market"], setup_day=r["setup_day"], setups=[x["setup"] for x in r["setups"]], best=r["best"],
@@ -915,7 +1032,7 @@ def main():
         if e["sym"] in frames and "lag" not in e:   # trading days between the setup day and the rebuild that first logged it
             df = frames[e["sym"]]
             e["lag"] = int(((df.date > pd.Timestamp(e["setup_day"])) & (df.date < pd.Timestamp(e["first_seen"]))).sum())
-        if e["status"] != "open" or e["sym"] not in frames:
+        if e["status"] != "open" or e["sym"] not in frames or e["kind"].startswith("cc_"):
             continue
         df = frames[e["sym"]]
         if e["kind"].startswith("live_"):     # a re-checked tag on one day: did a close after that day reach the target by the deadline?
@@ -970,8 +1087,9 @@ def main():
                edge=(dict(built=EDGE.get("built"), cut=EDGE.get("cut"), rise={k: EDGE["rise"][k] for k in ("auc", "auc_vol_only", "brier", "brier_vol_only", "base_check", "top")},
                           fall={k: EDGE["fall"][k] for k in ("auc", "auc_vol_only", "brier", "brier_vol_only", "base_check", "top")},
                           strong_rise=EDGE.get("strong_rise"), strong_fall=EDGE.get("strong_fall"), n_check=EDGE.get("n_check"),
-                          setup_rise={k: v for k, v in (EDGE.get("setup_rise") or {}).items() if k not in ("coef", "mean", "std")} or None,
-                          setup_fall={k: v for k, v in (EDGE.get("setup_fall") or {}).items() if k not in ("coef", "mean", "std")} or None) if EDGE else None),
+                          setup_rise={k: v for k, v in (EDGE.get("setup_rise") or {}).items() if k not in ("coef", "mean", "std", "challenger", "groups")} or None,
+                          setup_fall={k: v for k, v in (EDGE.get("setup_fall") or {}).items() if k not in ("coef", "mean", "std", "challenger", "groups")} or None) if EDGE else None),
+               challenger=cc_summary(EDGE, CCX),
                calendar={mk: XC.upcoming(mk, last_bar[mk].date(), 140) for mk in last_bar})
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     json.dump(out, open(a.out, "w"), separators=(",", ":"))

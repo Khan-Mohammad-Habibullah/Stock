@@ -249,6 +249,13 @@ def main():
     edge_file = a.edge or G.path("data/edge_model.json")
     EDGE = json.load(open(edge_file)) if os.path.exists(edge_file) else None
     use_edge = bool((((EDGE or {}).get("setup_rise") or {}).get("estimate") or {}).get("use"))
+    # champion or challenger for the candidates (group a, edge_model.view); switched back by the side-by-side record (holdings_setups.cc_state)
+    try:
+        HC = json.load(open(G.path("data/holdings_setups.json"))).get("challenger") or {}
+        cc_back = bool(HC.get("study_built") == (EDGE or {}).get("built") and ((HC.get("sides") or {}).get("rise") or {}).get("a", {}).get("use") == "champion"
+                       and (((EDGE or {}).get("setup_rise") or {}).get("groups") or {}).get("a", {}).get("use") == "challenger")
+    except Exception:
+        cc_back = False
     M_edge = None
     if use_edge:
         mk_of = {d["sym"]: mk for mk, rows in U.items() for d in rows}
@@ -266,7 +273,7 @@ def main():
             dfe["market"] = mk
             dfe = EM.add_market(dfe, M_edge)
             row = dfe[dfe.date == pd.Timestamp(day)]
-            return EM.estimate(EDGE, "rise", row) if len(row) else None
+            return EM.estimate(EM.view(EDGE, "rise", "a", switched=cc_back)[0], "rise", row) if len(row) else None   # candidates: the study stocks' model (group a)
         except Exception as e:
             print("estimate for %s failed: %s" % (sym, e))
             return None

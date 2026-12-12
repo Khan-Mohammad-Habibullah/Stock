@@ -28,6 +28,7 @@ import goals as G
 import holdings_falls as HF
 import holdings_forecast as FC
 import edge_model as EM
+import learn_list as LL
 import setups_data as SD
 import setups_lib as SL
 import setups_model as SM
@@ -144,6 +145,10 @@ def main():
     ap.add_argument("--out")
     ap.add_argument("--edge")
     ap.add_argument("--goal", default="m2", help="m2: 20%% within 42 trading days; m1: 10%% within 21")
+    ap.add_argument("--learn-cache", default=LL.CACHE, help="cached bars of the wider learning list (fetched when missing or older than 3 days)")
+    ap.add_argument("--learn-dump", help="offline: use this wider learning list file as it is")
+    ap.add_argument("--rank-to", type=int, default=LL.RANK_TO, help="the wider learning list's last rank per market (71-200)")
+    ap.add_argument("--no-learn", action="store_true", help="the champion only (no wider learning list, no challenger)")
     a = ap.parse_args()
     GL = G.use(a.goal)
     a.out, a.edge = a.out or G.path(OUT), a.edge or G.path("data/edge_model.json")
@@ -158,7 +163,19 @@ def main():
                         c=[b[4] for b in v["bars"]], v=[b[5] for b in v["bars"]]) for s, v in raw.items()}
     market_of = {d["sym"]: d["market"] for rows in U.values() for d in rows}
     size_of = {d["sym"]: d["size"] for rows in U.values() for d in rows}
+    bars = {s_: b_ for s_, b_ in bars.items() if s_ in market_of}
+    # the wider learning list (learn_list.py): the holdings outside the study list and the companies ranked 71-200 in each market, for the
+    # challenger only; the champion, the fall study, the paths and the forecast keep the study's 490 stocks
+    WL = None
+    if not a.no_learn:
+        try:
+            WL = LL.load(a.learn_dump) if a.learn_dump else LL.get(set(market_of), path=a.learn_cache, rank_to=a.rank_to)
+            WL["rows"] = [r for r in WL["rows"] if r["sym"] not in market_of and r["sym"] in WL["bars"]]
+        except Exception as e:
+            print("learning list failed (%s): the champion only this month" % e)
+            WL = None
     F = SS.build_frames(bars, market_of)                 # the existing study's frames: features, market washout, the twelve rules
+    BR = pd.concat([pd.DataFrame({"mk": market_of[s_], "date": df_.date.values, "breadth": df_.breadth.values}) for s_, df_ in F.items()]).drop_duplicates(["mk", "date"]).set_index(["mk", "date"]).breadth
     FCK = ["sym", "date", "c", "atr", "from52h", "rsi", "vs50", "vs200", "slope50", "vr", "breadth", "r21", "r63", "r126", "sigma", "rv20", "rv60", "tv_ma", "tv_osc"] + \
           ["y%d" % h for h in FC.H] + ["end%d" % h for h in FC.H]
     fc_parts, tv_last, e_parts, e_cs, e_setup, paths = [], {}, [], [], [], {}
@@ -179,16 +196,46 @@ def main():
         ks_ = [k for k in SL.ORDER + HF.FALL_ORDER if k in de]
         anyset = de[ks_].fillna(False).any(axis=1)
         stc = {k + "_st": (de[k].fillna(False).astype(bool) & ~de[k].fillna(False).astype(bool).shift(1, fill_value=False)) for k in ks_}   # the first day of a run
-        de2 = de[[c for c in ECOLS if c in de]].assign(**stc)
+        de2 = de[[c for c in ECOLS if c in de]].assign(**stc, grp="a")
         e_setup.append(de2[(de.date >= SL.STUDY_FROM).values & anyset.values].copy())     # every setup day (models) with the run starts marked (checks)
         F[s] = df[KEEP + SL.ORDER + HF.FALL_ORDER].copy()
+    # the wider learning list's stocks: the same features, rules and outcomes, with their market's washout reading from the study list
+    # (as the daily rebuild does for holdings); group b = added (ranks 71-200), c = holdings outside the study list
+    n_extra = {"b": 0, "c": 0}
+    for r_ in (WL or {}).get("rows", []):
+        s, mk_ = r_["sym"], r_["market"]
+        try:
+            v = WL["bars"][s]
+            df = SL.features(s, dict(t=v["t"], o=v["o"], h=v["h"], l=v["l"], c=v["c"], v=v["v"]))
+            df["breadth"] = BR.reindex(pd.MultiIndex.from_arrays([[mk_] * len(df), df.date.values])).values
+            df["wash"] = (df.breadth < SL.WASH_BELOW).fillna(False)
+            df = SL.apply_rules(df)
+            df = FC.add_inputs(HF.apply_fall_rules(df))
+            de, _ = EM.prepare(df, mk_)
+        except Exception as e:
+            print("learning list: %s skipped (%s)" % (s, e))
+            continue
+        g_ = "c" if r_["grp"] == "holding" else "b"
+        paths[s] = (de.date.values.astype("datetime64[ns]"), de.c.values.astype(float))
+        ks_ = [k for k in SL.ORDER + HF.FALL_ORDER if k in de]
+        anyset = de[ks_].fillna(False).any(axis=1)
+        stc = {k + "_st": (de[k].fillna(False).astype(bool) & ~de[k].fillna(False).astype(bool).shift(1, fill_value=False)) for k in ks_}
+        de2 = de[[c for c in ECOLS if c in de]].assign(**stc, grp=g_)
+        e_setup.append(de2[(de.date >= SL.STUDY_FROM).values & anyset.values].copy())
+        n_extra[g_] += 1
     M = pd.concat(e_cs, ignore_index=True).groupby(["market", "date"])[["r21", "r63"]].median()
     ED = EM.add_market(pd.concat(e_parts, ignore_index=True), M)
     del e_parts, e_cs
     edge = EM.study(ED, SL.SPLIT)
     SALL = EM.add_market(pd.concat(e_setup, ignore_index=True), M)       # every setup day (rise setups and fall rules) with the model inputs
     del e_setup
-    edge = EM.study_setups(SALL, SL.SPLIT, edge, paths=paths)
+    edge = EM.study_setups(SALL, SL.SPLIT, edge, paths=paths)            # the champion: the study stocks only (column grp == "a")
+    if WL and (n_extra["b"] or n_extra["c"]):
+        edge = EM.study_challenger(SALL, SL.SPLIT, edge, paths=paths)    # the challenger: every stock, compared group by group
+        edge["learn"] = dict(LL.summary(WL), used=n_extra, study=int(SALL[SALL.grp == "a"].sym.nunique()),
+                             survivorship="Today's lists contain only companies that still exist and are listed: companies that were delisted, merged or went bankrupt are missing from the past data of the study stocks and of the added stocks alike, which makes past success rates look better than they really were.")
+        edge["groups_syms"] = {g: sorted(SALL[SALL.grp == g].sym.unique().tolist()) for g in EM.GROUPS}
+    edge["cc_version"] = 1      # the champion / challenger study ran (with or without a usable learning list); the workflow checks for it
     del paths
     for sd_ in ("rise", "fall"):
         m_ = edge["setup_" + sd_]
@@ -288,6 +335,8 @@ def main():
         m_ = edge.get("setup_" + sd_) or {}
         if m_.get("estimate") and sd_ in EM.LAST_OOS:
             est_cmp[sd_] = compare_estimates(m_["estimate"], EM.LAST_OOS[sd_], SALL, sd_, old_models[sd_], size_of)
+            if (m_.get("challenger") or {}).get("estimate"):      # the challenger's estimate follows the champion's choice of estimate
+                m_["challenger"]["estimate"]["use"] = bool(m_["estimate"].get("use"))
     del SALL
     json.dump(rnd(edge, 6), open(a.edge, "w"), separators=(",", ":"))
 
@@ -300,7 +349,8 @@ def main():
         fall=dict(rules=rules, order=HF.FALL_ORDER, passed=[k for k in HF.FALL_ORDER if rules[k]["passed"]], base=base_fall, paths=fall_paths, models=models,
                   bar=dict(edge_min=HF.EDGE_MIN, max_share=HF.MAX_SHARE, min_cases=SL.MIN_CASES, horizon=HF.M2, fall=HF.FALL, gap=HF.FALL_GAP)),
         stock_days=int(len(P)), stocks=int(P.sym.nunique()), forecast=fcast, goal=a.goal, horizon=HF.M2, move=HF.FALL,
-        estimate={sd_: (edge.get("setup_" + sd_) or {}).get("estimate") for sd_ in ("rise", "fall")})
+        estimate={sd_: (edge.get("setup_" + sd_) or {}).get("estimate") for sd_ in ("rise", "fall")},
+        challenger=(dict(learn=edge.get("learn"), **{sd_: (edge.get("setup_" + sd_) or {}).get("groups") for sd_ in ("rise", "fall")}) if edge.get("learn") else None))
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     json.dump(rnd(out), open(a.out, "w"), separators=(",", ":"))
     for k in HF.FALL_ORDER:
