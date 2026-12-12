@@ -133,8 +133,8 @@ def yahoo_crumb():
     return _crumb
 
 
-Y_BUY = re.compile(r"^(Purchase|Acquisition in the public market|Buy)", re.I)
-Y_SELL = re.compile(r"^(Sale|Disposition in the public market)", re.I)
+Y_BUY = re.compile(r"^(Purchase|Acquisition in the public market|Buy|Bought)", re.I)
+Y_SELL = re.compile(r"^(Sale|Disposition in the public market|Sold)", re.I)
 
 
 def yahoo_tx(yt, cur, since):
@@ -477,7 +477,7 @@ def main():
                     time.sleep(0.8)
                     continue
                 except Exception as e:
-                    log.append("%s: OpenInsider failed (%s); Yahoo used" % (sym, type(e).__name__))
+                    log.append("%s: %s; Yahoo used" % (sym, ("OpenInsider lists no trades" if isinstance(e, ValueError) else "OpenInsider failed (%s)" % type(e).__name__)))
             if mk in ("US", "Canada"):
                 yt = BL.yahoo_candidates(sym)[0]
                 src = YAHOO_SRC if mk == "US" else YAHOO_CA
@@ -515,7 +515,7 @@ def main():
                             done(sym, dict(kind="trades", source=OI_SRC["name"], source_url=OI_SRC["url"] % us, ticker=us, issuer=long,
                                            via="US listing " + us, tx=tx))
                         except Exception as e:
-                            log.append("%s: OpenInsider failed (%s); Yahoo used" % (sym, type(e).__name__))
+                            log.append("%s: %s; Yahoo used" % (sym, ("OpenInsider lists no trades" if isinstance(e, ValueError) else "OpenInsider failed (%s)" % type(e).__name__)))
                             tx = yahoo_tx(us, "USD", since)
                             done(sym, dict(kind="trades", source=YAHOO_SRC["name"], source_url=YAHOO_SRC["url"] % us, ticker=us, issuer=long,
                                            via="US listing " + us, tx=tx, covers_from=yahoo_tx.covers_from))
