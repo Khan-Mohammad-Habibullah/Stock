@@ -13,5 +13,17 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Probe 2
-        run: python3 scripts/probe_insiders2.py
+      - name: Fetch insider trades (US via OpenInsider)
+        run: |
+          python3 scripts/fetch_insiders.py --out /tmp/ins.json --only NYSE:UBER,NYSE:BMNR,NASDAQ:VICR,NASDAQ:CRWV,XETR:MTE,NASDAQ:AAPL,NASDAQ:XNDU
+          python3 - <<'PY'
+          import json
+          d = json.load(open('/tmp/ins.json'))
+          print('problems', d['problems'])
+          for s, v in d['stocks'].items():
+              tx = v.get('tx') or []
+              codes = {}
+              for t in tx: codes[t.get('code') or t['text'][:20]] = codes.get(t.get('code') or t['text'][:20], 0) + 1
+              print(s, v['source'], len(tx), 'oldest', tx[-1]['d'] if tx else None, codes, v.get('sum', {}).get('12'))
+              for t in tx[:3]: print('    ', t)
+          PY

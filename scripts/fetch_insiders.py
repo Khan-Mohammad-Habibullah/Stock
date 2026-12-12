@@ -2,8 +2,8 @@
 """Insider trades of the holdings, for the holding detail panel (11 Dec 2026). Writes data/insiders.json.
 
 Sources, by where the company reports its managers' transactions:
-  * US and Canadian companies (also US companies held through Xetra): Yahoo Finance's insider transactions, taken from the
-    SEC's Form 4 filings and Canada's SEDI;
+  * US companies (also those held through Xetra): OpenInsider's copy of the SEC Form 4 filings, with each trade's Form 4 code (12 Dec
+    2026; Yahoo Finance as the fallback, which leaves about a third of the codes out); Canadian companies: Yahoo Finance (from SEDI);
   * Swedish companies: Finansinspektionen's insider register (Insynsregistret), the official list of managers' transactions;
   * German companies: BaFin's database of managers' transactions (directors' dealings);
   * Norwegian companies: Oslo Børs NewsWeb notices in the category "Managers' transaction" (titles only; the amounts are in the notice);
@@ -16,6 +16,7 @@ import argparse
 import csv
 import datetime as dt
 import gzip
+import html
 import http.cookiejar
 import io
 import json
@@ -89,11 +90,17 @@ def base_name(name):
 
 
 def summary(tx, today):
-    """Open-market purchases and sales over the last 3, 6 and 12 months."""
-    out = {}
+    """Open-market purchases and sales over the last 3, 6 and 12 months. Values are summed in the currency most of these trades are in
+    (a trade in another currency counts in the number of trades and shares but not in the value; other_cur says how many)."""
+    curs = {}
+    for t in tx:
+        if t["type"] in ("purchase", "sale") and t.get("cur"):
+            curs[t["cur"]] = curs.get(t["cur"], 0) + 1
+    cur = max(curs, key=curs.get) if curs else None
+    out = {"cur": cur}
     for m in (3, 6, 12):
         cut = (today - dt.timedelta(days=round(m * 30.44))).isoformat()
-        s = dict(p_n=0, p_sh=0.0, p_val=0.0, s_n=0, s_sh=0.0, s_val=0.0)
+        s = dict(p_n=0, p_sh=0.0, p_val=0.0, s_n=0, s_sh=0.0, s_val=0.0, other_cur=0)
         pw, sw = set(), set()
         for t in tx:
             if t["d"] < cut or t["type"] not in ("purchase", "sale"):
@@ -101,7 +108,10 @@ def summary(tx, today):
             k = "p" if t["type"] == "purchase" else "s"
             s[k + "_n"] += 1
             s[k + "_sh"] += t.get("shares") or 0
-            s[k + "_val"] += t.get("value") or 0
+            if cur and t.get("cur") and t["cur"] != cur:
+                s["other_cur"] += 1
+            else:
+                s[k + "_val"] += t.get("value") or 0
             (pw if k == "p" else sw).add(t["who"])
         s.update(p_who=len(pw), s_who=len(sw), p_sh=round(s["p_sh"]), s_sh=round(s["s_sh"]), p_val=round(s["p_val"]), s_val=round(s["s_val"]))
         out[str(m)] = s
@@ -133,7 +143,8 @@ def yahoo_tx(yt, cur, since):
     out = []
     allt = (j.get("insiderTransactions") or {}).get("transactions", [])
     first = min(((t.get("startDate") or {}).get("raw") for t in allt if (t.get("startDate") or {}).get("raw")), default=None)
-    yahoo_tx.covers_from = dt.datetime.fromtimestamp(first, dt.timezone.utc).date().isoformat() if first and len(allt) >= 90 else None
+    cf = dt.datetime.fromtimestamp(first, dt.timezone.utc).date().isoformat() if first and len(allt) >= 90 else None
+    yahoo_tx.covers_from = cf if cf and cf > since else None     # the feed's ~100 filings start inside the window: earlier months are missing
     for t in allt:
         ts = (t.get("startDate") or {}).get("raw")
         if not ts:
@@ -148,7 +159,7 @@ def yahoo_tx(yt, cur, since):
         px = num(m.group(1)) if m else (val / sh if val and sh else None)
         typ = "purchase" if Y_BUY.match(text) else "sale" if Y_SELL.match(text) else "other"
         if not text:
-            text = "Transaction (no description)"
+            text = "Other (no description in the filing feed)"
         out.append(dict(d=d, who=t.get("filerName") or "", role=t.get("filerRelation") or "", type=typ, text=text,
                         shares=round(sh) if sh else None, price=round(px, 4) if px else None,
                         value=round(val if val else (sh * px if sh and px else 0)) or None, cur=cur,
@@ -166,12 +177,63 @@ def yahoo_us_listing(name):
     return None, None
 
 
+# ---------------------------------------------------------------- OpenInsider (US): the Form 4 filings with their transaction codes
+OI_CODE = {"P": ("purchase", "Purchase"), "S": ("sale", "Sale"), "A": ("other", "Grant or award"), "D": ("other", "Disposal to the company"),
+           "G": ("other", "Gift"), "F": ("other", "Shares withheld for tax"), "M": ("other", "Option exercise or vesting of share units"),
+           "X": ("other", "Option exercise"), "C": ("other", "Conversion of a derivative"), "W": ("other", "Inheritance"),
+           "I": ("other", "Discretionary transaction"), "J": ("other", "Other acquisition or disposal")}
+OI_TITLE = [(r"\bCOB\b", "Chair of the board"), (r"\bDir\b", "Director"), (r"\bPres\b", "President"), (r"\bGC\b", "General Counsel"),
+            (r"\bCAO\b", "Chief Accounting Officer"), (r"\bVP\b", "Vice President"), (r"\bSVP\b", "Senior Vice President"),
+            (r"\bEVP\b", "Executive Vice President"), (r"^10%$", "10% owner"), (r"\b10%", "10% owner"), (r"^See Remarks$", "Officer (see the filing)")]
+
+
+def oi_title(t):
+    t = (t or "").strip()
+    for a, b in OI_TITLE:
+        t = re.sub(a, b, t)
+    return t
+
+
+def openinsider_tx(ticker, since):
+    """Every Form 4 trade filed in the last year (one row per filing and code; a filing with several trades of one code is summed at its
+    average price). Purchases and sales are the open-market codes P and S."""
+    q = "s=%s&fd=365&xp=1&xs=1&xa=1&xd=1&xg=1&xf=1&xm=1&xx=1&xc=1&xw=1&excludeDerivRelated=0&sortcol=0&cnt=1000&page=1" % urllib.parse.quote(ticker)
+    t = get("http://openinsider.com/screener?" + q, timeout=60).decode("utf-8", "replace")
+    m = re.search(r'<table[^>]*class="tinytable"[^>]*>(.*?)</table>', t, re.S)
+    if not m:
+        if "tinytable" not in t and ("No results" in t or "no results" in t):
+            return []
+        raise ValueError("no table in OpenInsider's answer")
+    cell = lambda c: html.unescape(re.sub(r"<[^>]+>", "", c)).replace("\xa0", " ").strip()
+    rows = re.findall(r"<tr[^>]*>(.*?)</tr>", m.group(1), re.S)
+    out = []
+    for r in rows[1:]:
+        tds = re.findall(r"<td[^>]*>(.*?)</td>", r, re.S)
+        if len(tds) < 12:
+            continue
+        cs = [cell(c) for c in tds]
+        d = cs[2][:10]
+        if not re.match(r"\d{4}-\d{2}-\d{2}$", d) or d < since:
+            continue
+        code = cs[6].split(" - ")[0].strip()
+        typ, label = OI_CODE.get(code, ("other", cs[6].split(" - ", 1)[-1] or "Other"))
+        if code == "S" and "OE" in cs[6]:
+            label = "Sale (shares from an option exercise)"
+        sh, px, val = num(cs[8]), num(cs[7]), num(cs[11])
+        link = re.search(r'href="(https?://www\.sec\.gov/[^"]+)"', tds[1]) or re.search(r'href="(https?://www\.sec\.gov/[^"]+)"', r)
+        out.append(dict(d=d, who=cs[4], role=oi_title(cs[5]), type=typ, text=label, code=code, shares=round(abs(sh)) if sh else None,
+                        price=px if px else None, value=round(abs(val)) if val else None, cur="USD", url=link.group(1) if link else None,
+                        **({"amended": True} if "A" in cs[0] else {})))
+    return out
+
+
 # ---------------------------------------------------------------- Finansinspektionen (Sweden)
 FI_ROLE = {"Styrelseledamot": "Board member", "Styrelseordförande": "Chair of the board", "Verkställande direktör (VD)": "CEO",
            "Vice verkställande direktör": "Deputy CEO", "Ekonomichef/finanschef/finansdirektör": "CFO", "Styrelsesuppleant": "Deputy board member",
            "Annan medlem i bolagets administrations-, lednings- eller kontrollorgan": "Other senior manager",
            "Arbetstagarrepresentant i styrelsen eller arbetstagarsuppleant": "Employee representative on the board", "Revisor": "Auditor",
-           "Annan befattning": "Other position"}
+           "Annan befattning": "Other position", "Annan ledande befattningshavare": "Other senior executive",
+           "Ekonomichef": "CFO", "Finanschef": "CFO", "VD": "CEO", "Vice VD": "Deputy CEO"}
 FI_KIND = {"Förvärv": "Acquisition", "Avyttring": "Disposal", "Teckning": "Subscription", "Tilldelning": "Allotment",
            "Lösen ökning": "Exercise (increase)", "Lösen minskning": "Exercise (decrease)", "Gåva mottagen": "Gift received",
            "Gåva lämnad": "Gift given", "Pantsättning": "Pledge", "Utdelning mottagen": "Dividend received", "Arv mottaget": "Inheritance received",
@@ -228,7 +290,12 @@ def fi_tx(name, since, today):
                                                                                  "Teckningsoption": "warrants", "Obligation": "bonds"}.get(instr, instr.lower() or "instruments"))
         if plan:
             text += ", linked to a share programme"
-        role = FI_ROLE.get((r.get("Befattning") or "").strip(), (r.get("Befattning") or "").strip())
+        bef = re.sub(r"\s+", " ", (r.get("Befattning") or "").replace("\u00a0", " ")).strip()
+        tr = lambda x: FI_ROLE.get(x) or next((v for k, v in FI_ROLE.items() if k.lower() == x.lower()), x)
+        for k, v in FI_ROLE.items():     # a title that has a comma of its own first
+            if "," in k:
+                bef = re.sub(re.escape(k), v, bef, flags=re.I)
+        role = ", ".join(dict.fromkeys(tr(x.strip()) for x in bef.split(",") if x.strip()))   # one or more titles, comma-separated
         assoc = (r.get("Närstående") or "").strip() == "Ja"
         who = (r.get("Person i ledande ställning") or "").strip()
         if assoc:
@@ -347,6 +414,7 @@ def nasdaq_notices(names, since, today):
 # ---------------------------------------------------------------- main
 FI_SRC = dict(name="Finansinspektionen’s insider register", url="https://marknadssok.fi.se/Publiceringsklient/en-GB/Search/Search?SearchFunctionType=Insyn")
 BAFIN_SRC = dict(name="BaFin’s database of managers’ transactions", url="https://portal.mvp.bafin.de/database/DealingsInfo/")
+OI_SRC = dict(name="OpenInsider (from SEC Form 4 filings)", url="http://openinsider.com/%s")
 YAHOO_SRC = dict(name="Yahoo Finance (from SEC Form 4 filings)", url="https://finance.yahoo.com/quote/%s/insider-transactions/")
 YAHOO_CA = dict(name="Yahoo Finance (from SEDI filings)", url="https://finance.yahoo.com/quote/%s/insider-transactions/")
 OSLO_SRC = dict(name="Oslo Børs NewsWeb, managers’ transaction notices", url="https://newsweb.oslobors.no/search?category=1102&issuer=%s")
@@ -391,6 +459,15 @@ def main():
     for p in pos:
         sym, mk, name, cur = p["sym"], p.get("market"), p["name"], p.get("cur")
         try:
+            if mk == "US":
+                tk = sym.split(":")[1].replace("_", ".")
+                try:
+                    tx = openinsider_tx(tk, since)
+                    done(sym, dict(kind="trades", source=OI_SRC["name"], source_url=OI_SRC["url"] % urllib.parse.quote(tk), ticker=tk, tx=tx))
+                    time.sleep(0.8)
+                    continue
+                except Exception as e:
+                    log.append("%s: OpenInsider failed (%s); Yahoo used" % (sym, type(e).__name__))
             if mk in ("US", "Canada"):
                 yt = BL.yahoo_candidates(sym)[0]
                 src = YAHOO_SRC if mk == "US" else YAHOO_CA
@@ -423,9 +500,15 @@ def main():
                 else:   # a US company held through Xetra: its US filings
                     us, long = yahoo_us_listing(name)
                     if us:
-                        tx = yahoo_tx(us, "USD", since)
-                        done(sym, dict(kind="trades", source=YAHOO_SRC["name"], source_url=YAHOO_SRC["url"] % us, ticker=us, issuer=long,
-                                       via="US listing " + us, tx=tx, covers_from=yahoo_tx.covers_from))
+                        try:
+                            tx = openinsider_tx(us, since)
+                            done(sym, dict(kind="trades", source=OI_SRC["name"], source_url=OI_SRC["url"] % us, ticker=us, issuer=long,
+                                           via="US listing " + us, tx=tx))
+                        except Exception as e:
+                            log.append("%s: OpenInsider failed (%s); Yahoo used" % (sym, type(e).__name__))
+                            tx = yahoo_tx(us, "USD", since)
+                            done(sym, dict(kind="trades", source=YAHOO_SRC["name"], source_url=YAHOO_SRC["url"] % us, ticker=us, issuer=long,
+                                           via="US listing " + us, tx=tx, covers_from=yahoo_tx.covers_from))
                     else:
                         done(sym, dict(kind="trades", source=BAFIN_SRC["name"], source_url=BAFIN_SRC["url"], issuer=None, tx=[]))
                         log.append("%s: not in BaFin's database and no US listing found" % sym)
