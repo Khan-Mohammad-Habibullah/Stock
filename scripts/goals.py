@@ -11,8 +11,8 @@ are the same for both goals; only what counts as a success changes.
 import os
 
 GOALS = {
-    "m2": dict(h=42, up=0.20, down=0.20, sfx="", up_txt="+20%", down_txt="−20%", within="within 42 trading days", span="two months"),
-    "m1": dict(h=21, up=0.10, down=0.10, sfx="_m1", up_txt="+10%", down_txt="−10%", within="within 21 trading days", span="one month"),
+    "m2": dict(h=42, up=0.20, down=0.20, rev=0.10, sfx="", up_txt="+20%", down_txt="−20%", within="within 42 trading days", span="two months"),
+    "m1": dict(h=21, up=0.10, down=0.10, rev=0.05, sfx="_m1", up_txt="+10%", down_txt="−10%", within="within 21 trading days", span="one month"),
 }
 CUR = "m2"
 
@@ -25,7 +25,7 @@ def use(goal):
     g = GOALS[goal]
     import setups_lib as SL
     import holdings_falls as HF
-    SL.HORIZON, SL.RISE = g["h"], g["up"]
+    SL.HORIZON, SL.RISE, SL.REV = g["h"], g["up"], g["rev"]   # REV: the reversal of Table A (a close this far below the setup-day close)
     HF.M2, HF.FALL, HF.FALL_GAP = g["h"], g["down"], g["h"]
     CUR = goal
     return g

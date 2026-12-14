@@ -31,16 +31,17 @@ def main():
     days = int(sys.argv[2]) if len(sys.argv) > 2 else 30
     D = json.load(gzip.open(src))
     market_of = {r["sym"]: mk for mk, rows in D["universe"].items() for r in rows}
+    sector_of = {r["sym"]: r.get("sector") for rows in D["universe"].values() for r in rows}
     bars = {s: b for s, b in D["bars"].items() if s in market_of and len(b["c"]) >= 300}
     F = {s: SL.features(s, b) for s, b in bars.items()}
-    SL.add_washout(F, market_of)
+    SL.add_washout(F, market_of, sector_of)
     for s in F:
         F[s] = HF.apply_fall_rules(SL.apply_rules(F[s]))
     # the test days: the last `days` dates that most stocks share, per market
     cases, stocks = [], {}
     for s, df in F.items():
         n = len(df)
-        st = {"mk": market_of[s], "c": [LV.rp(x) for x in df.c.values], "h": [LV.rp(x) for x in df.h.values],
+        st = {"mk": market_of[s], "sec": sector_of.get(s), "c": [LV.rp(x) for x in df.c.values], "h": [LV.rp(x) for x in df.h.values],
               "l": [LV.rp(x) for x in df.l.values], "v": [LV.r10(x) for x in df.v.astype(float).values],
               "date": [str(x)[:10] for x in df.date.values], "w": {}}
         for t in range(n - days, n):
@@ -55,7 +56,8 @@ def main():
                 cases.append([s, t, k])
         stocks[s] = st
     # what Python says on each test day
-    rise_keys, fall_keys = SL.ORDER, HF.FALL_ORDER
+    rise_keys, fall_keys = SL.LIST, HF.FALL_ORDER     # the twelve setups, their variants and the fall rules
+    nz = lambda x: None if x is None or (isinstance(x, float) and np.isnan(x)) else float(x)
     exp = {}
     for s, df in F.items():
         n = len(df)
@@ -66,7 +68,8 @@ def main():
                 e[k] = [bool(r[k]), int(r[k + "_met"])] + [bool(r["%s_%s" % (k, ck)]) for ck, _, _ in SL.SETUPS[k]["conds"]]
             for k in fall_keys:
                 e[k] = [bool(r[k]), int(r[k + "_met"])] + [bool(r["%s_%s" % (k, ck)]) for ck, _, _ in HF.FALL_RULES[k]["conds"]]
-            exp["%s|%d" % (s, t)] = {"rules": e, "breadth": None if np.isnan(r.breadth) else float(r.breadth), "date": str(r.date)[:10]}
+            exp["%s|%d" % (s, t)] = {"rules": e, "breadth": None if np.isnan(r.breadth) else float(r.breadth), "date": str(r.date)[:10],
+                                     "ctx": {"br10": nz(r.breadth10), "mkt63": nz(r.mkt63), "med252": nz(r.med252), "sec63": nz(r.sec63)}}
     order = {"rise": {k: [ck for ck, _, _ in SL.SETUPS[k]["conds"]] for k in rise_keys},
              "fall": {k: [ck for ck, _, _ in HF.FALL_RULES[k]["conds"]] for k in fall_keys}}
     tmp = tempfile.mkdtemp()
@@ -77,7 +80,7 @@ def main():
     print(json.dumps(R["summary"], indent=1))
     for m in R["mismatches"][:25]:
         print(m)
-    sys.exit(1 if R["summary"]["mismatched_cases"] or R["summary"]["breadth_mismatch"] else 0)
+    sys.exit(1 if R["summary"]["mismatched_cases"] or R["summary"]["breadth_mismatch"] or R["summary"].get("context_mismatch") else 0)
 
 
 if __name__ == "__main__":

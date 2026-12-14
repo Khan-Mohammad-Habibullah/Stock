@@ -33,7 +33,7 @@ import holdings_forecast as FC
 STO = zoneinfo.ZoneInfo("Europe/Stockholm")
 KEEP_REMOVED = 5          # rebuilds a removed name stays listed
 NEAR_MAX = 6              # one-condition-short names kept per setup and market
-SCHEMA = 4                # 4 = adds setup day, target, estimate and deadline to each candidate (3 = twelve setups incl. the market washout); an older saved file is recomputed in full, never carried over
+SCHEMA = 5                # 5 = the nine variants listed too (setups_lib.VARIANTS); 4 = adds setup day, target, estimate and deadline to each candidate (3 = twelve setups incl. the market washout); an older saved file is recomputed in full, never carried over
 STALE_DAYS = 6            # a stock whose last bar is older than its market's is left out
 
 
@@ -45,6 +45,16 @@ def cond_value(k, key, r):
     """The number behind each condition, for 'why it matches'."""
     pc = lambda x: "%+.1f%%" % (x * 100)
     g = lambda x: "%.4g" % x
+    if k in SL.VARIANTS:        # a variant: its original's conditions and one or two extra ones
+        try:
+            x = {"macd0": lambda: "MACD histogram %+.2f%% of price" % (r.macdh * 100),
+                 "hlow": lambda: "lowest low of the last 5 sessions %s, of the 5 before %s" % (g(r.l5), g(r.l5p)),
+                 "mkt_up": lambda: "%.0f%% of the market's stocks above their 50-day average, %.0f%% 10 trading days earlier" % (r.breadth * 100, r.breadth10 * 100),
+                 "sec": lambda: "sector %s over 63 days, the market's list %s" % (pc(r.sec63), pc(r.mkt63)),
+                 "rs12": lambda: "%s over 252 days, the market's median %s" % (pc(r.sr252), pc(r.med252))}.get(key)
+            return x() if x else cond_value(SL.SETUPS[k]["of"], key, r)
+        except Exception:
+            return ""
     try:
         m = {
             ("base", "brk"): "close %s, 40-day high %s (%s)" % (g(r.c), g(r.hh40), pc(r.c / r.hh40 - 1)),
@@ -139,7 +149,7 @@ def main():
             err[s] = "only %d completed bars" % len(B); continue
         bars[s] = dict(t=[b[0] // 86400 for b in B], o=[b[1] for b in B], h=[b[2] for b in B], l=[b[3] for b in B], c=[b[4] for b in B], v=[b[5] for b in B])
     F = {s: SL.features(s, b) for s, b in bars.items()}
-    SL.add_washout(F, {d["sym"]: mk for mk, rows in U.items() for d in rows})   # market washout per market and day, from completed candles
+    SL.add_washout(F, {d["sym"]: mk for mk, rows in U.items() for d in rows}, {d["sym"]: d.get("sector") for rows in U.values() for d in rows})   # market washout and the variants' market context, per market and day, from completed candles
     for s in list(F):
         df = SL.apply_rules(F[s])
         for col in ("macdh", "h"):
@@ -173,7 +183,7 @@ def main():
             s = d["sym"]; df = F[s]; r = df.iloc[-1]
             if (pd.Timestamp(last_bar[mk]) - r.date).days > STALE_DAYS:
                 continue
-            for k in SL.ORDER:
+            for k in SL.LIST:          # the twelve setups and their variants
                 total = len(SL.SETUPS[k]["conds"])
                 met = int(r[k + "_met"])
                 matching = met == total
@@ -184,7 +194,7 @@ def main():
                     eb_old = old.get("entry_bar") or df[df.date < pd.Timestamp(old["first_seen"])].date.max().strftime("%Y-%m-%d")   # the setup day (a bar date)
                     alive = int((df.date > pd.Timestamp(eb_old)).sum()) < SL.HORIZON
                 kept = alive and not matching            # listed, no longer matching, deadline not passed
-                if not matching and not kept and not (total >= 5 and met == total - 1):
+                if not matching and not kept and not (total >= 5 and met == total - 1 and k in SL.ORDER):   # one condition short: the twelve only
                     continue
                 complete = matching or kept              # "complete" = listed in the table (kept names included); "matching" = all conditions met today
                 conds = []
@@ -291,7 +301,7 @@ def main():
             by_sym.setdefault(c["sym"], []).append(c)
     for sym, ms in by_sym.items():
         ent = min(ms, key=lambda c: c["entry_bar"])
-        best = max(ms, key=lambda c: (srate(c["setup"]) if srate(c["setup"]) is not None else -1, -SL.ORDER.index(c["setup"])))
+        best = max(ms, key=lambda c: (srate(c["setup"]) if srate(c["setup"]) is not None else -1, -SL.LIST.index(c["setup"])))
         mk, eb = ent["market"], d2(ent["entry_bar"])
         dq = (rate.get((best["setup"], "All")) or {}).get("days_q")
         typ = [XC.trading_days_after(mk, eb, max(1, int(round(q)))).isoformat() for q in dq] if dq else None
@@ -360,7 +370,7 @@ def main():
         elif len(after) >= SL.HORIZON:
             e.update(status="missed", resolved_on=after.date.iloc[-1].strftime("%Y-%m-%d"), peak=fmt(top), gain=round((top / e["entry_close"] - 1) * 100, 1))
     live = {}
-    for k in SL.ORDER:
+    for k in SL.LIST:
         L = [e for e in LOG if e["setup"] == k]
         done = [e for e in L if e["status"] in ("hit", "missed")]
         h = sum(e["status"] == "hit" for e in done)

@@ -31,7 +31,7 @@ import holdings_falls as HF    # noqa: E402
 PAGE = "index.html"
 BEGIN, END = "<!-- BEGIN live setup matching (scripts/patch_live_setups.py) -->", "<!-- END live setup matching -->"
 
-NAMES = {"rise": {k: SL.SETUPS[k]["name"] for k in SL.ORDER}, "fall": {k: HF.FALL_RULES[k]["name"] for k in HF.FALL_ORDER}}
+NAMES = {"rise": {k: SL.SETUPS[k]["name"] for k in SL.LIST}, "fall": {k: HF.FALL_RULES[k]["name"] for k in HF.FALL_ORDER}}   # the variants too
 
 CSS = r'''
   <style>
@@ -110,14 +110,15 @@ MODULE = r'''
           const t = tv.get(s); if (!t || typeof t.c[0] !== 'number') return;
           let r = null; try { r = evaluate(s, S[s], t, now); } catch (e) { r = null; }
           if (!r) return;
+          r.f.sec = S[s].sec || null;     // the stock's sector (the variants' sector strength)
           recs.set(s, r);
           if (S[s].u) (groups[r.mk + '|' + r.date] = groups[r.mk + '|' + r.date] || []).push(r.f);
         });
-        const br = {};
-        Object.entries(groups).forEach(([k, list]) => { br[k] = E.breadth(list); });
+        const br = {}, cx = {};
+        Object.entries(groups).forEach(([k, list]) => { br[k] = E.breadth(list); cx[k] = E.context(list); });
         recs.forEach((r) => {
-          const b = br[r.mk + '|' + r.date];
-          const R = E.rules(r.f, b == null ? NaN : b);
+          const b = br[r.mk + '|' + r.date], c = cx[r.mk + '|' + r.date] || {};
+          const R = E.rules(r.f, b == null ? NaN : b, Object.assign({ br10: E.breadth10((LS.data.bh || {})[r.mk], (LS.data.calendar || {})[r.mk], r.date) }, c));
           r.breadth = b;
           r.match = {}; r.met = {}; r.conds = {};
           ['rise', 'fall'].forEach((side) => Object.entries(R[side]).forEach(([k, x]) => { r.match[k] = x.ok; r.met[k] = x.met; r.conds[k] = x.conds; }));

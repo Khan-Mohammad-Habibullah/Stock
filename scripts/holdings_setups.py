@@ -296,7 +296,7 @@ def table_done(CD, SCUR, cfc, frame_of, last_bar, local):
     seen = local.date().isoformat()
     cur_keys = set()
     for s_, ms in groups.items():
-        ms = sorted(ms, key=lambda c: (-(c["rate"] if c.get("rate") is not None else -1), SL.ORDER.index(c["setup"]) if c["setup"] in SL.ORDER else 99))
+        ms = sorted(ms, key=lambda c: (-(c["rate"] if c.get("rate") is not None else -1), SL.LIST.index(c["setup"]) if c["setup"] in SL.LIST else 99))
         c0 = ms[0]
         k_ = s_ + "|" + c0["stock_entry_bar"]
         cur_keys.add(k_)
@@ -466,7 +466,8 @@ def main():
             continue
         bars[s] = dict(t=[b[0] // 86400 for b in B], o=[b[1] for b in B], h=[b[2] for b in B], l=[b[3] for b in B], c=[b[4] for b in B], v=[b[5] for b in B])
     Fu = {s: SL.features(s, bars[s]) for s in uni_mk if s in bars}
-    SL.add_washout(Fu, uni_mk)
+    CTX = {}
+    SL.add_washout(Fu, uni_mk, {d["sym"]: d.get("sector") for rows in U.values() for d in rows}, ctx=CTX)   # with the variants' market context
     br = pd.concat([pd.DataFrame({"mk": uni_mk[s], "date": df.date.values, "breadth": df.breadth.values}) for s, df in Fu.items()]).drop_duplicates(["mk", "date"]).set_index(["mk", "date"]).breadth
     # the stronger rise/fall model (edge_model.py, fitted monthly): market medians of the 1- and 3-month returns for its inputs
     EDGE = json.load(open(a.edge)) if os.path.exists(a.edge) else None
@@ -602,9 +603,8 @@ def main():
                                         "no daily history from Yahoo matching TradingView's price" + (" (%s)" % e if e else "")))
             continue
         df = Fu[s].copy() if s in Fu else SL.features(s, bars[s])
-        if s not in Fu:
-            df["breadth"] = br.reindex(pd.MultiIndex.from_arrays([[mk] * len(df), df.date.values])).values
-            df["wash"] = (df.breadth < SL.WASH_BELOW).fillna(False)
+        if s not in Fu:      # a holding outside its market's list: that list's washout and market context, and its own sector
+            SL.apply_context(df, mk, t.get("sector"), CTX)
         df = SL.apply_rules(df)
         for col in ("macdh", "h"):
             df[col + "_1"] = df[col].shift(1)
@@ -649,7 +649,7 @@ def main():
         # ---- upside: the twelve setups
         def make_up(W, sd):
             rsd = df.iloc[sd]
-            ks = sorted(W, key=lambda k: (-(srate(k) if srate(k) is not None else -1), SL.ORDER.index(k)))
+            ks = sorted(W, key=lambda k: (-(srate(k) if srate(k) is not None else -1), SL.LIST.index(k)))
             best = ks[0]
             sd_date = datetime.date.fromisoformat(dates[sd])
             # the estimate column: the signal-strength model's calibrated chance (capped, rounded) where the monthly study found it better than
@@ -672,8 +672,9 @@ def main():
             el_ = edge_live(df, sd, "rise", status == "reached", sym=s)
             # "Still matching" by chance: no listed setup is fully met, but the chance now is above 55% and more than 70% of the conditions of a
             # setup met on the setup day still hold on the latest close
-            msd = met_on(rsd, SL.ORDER, SL.SETUPS)
-            sbc = still_pick([(k, int(r_now[k + "_met"]), v[1]) for k, v in msd.items() if v[1] > 0 and v[0] == v[1]], (el_ or {}).get("p")) if status == "gone" else None
+            msd = met_on(rsd, SL.LIST, SL.SETUPS)      # the conditions met on the setup day, the variants included (the page's counts)
+            # "Still matching" by chance looks at the twelve original setups only, as before (a variant is met only with its original)
+            sbc = still_pick([(k, int(r_now[k + "_met"]), v[1]) for k, v in msd.items() if k in SL.ORDER and v[1] > 0 and v[0] == v[1]], (el_ or {}).get("p")) if status == "gone" else None
             if sbc:
                 status = "still"
             return dict(common, setup_day=dates[sd], setup_close=fmt(rsd.c), days_since=int(n - 1 - sd), best=best, setups=setups, met_sd=msd,
@@ -683,7 +684,7 @@ def main():
                         deadline=XC.trading_days_after(mk, sd_date, SL.HORIZON).isoformat(), since=fmt(r_now.c / rsd.c - 1), max_since=fmt(mx),
                         levels={kk: fmt(vv) for kk, vv in lv.items()}, status=status, vb=(vbucket(edges, rsd.rv20) if edges else None),
                         edge=edge_at(df, sd, "rise", sym=s), edge_now=edge_at(df, n - 1, "rise", now=True), edge_live=el_)
-        W = runs_in_window(df, SL.ORDER, W=SL.HORIZON)     # listed until the deadline: any setup that started within the last 42 trading days
+        W = runs_in_window(df, SL.LIST, W=SL.HORIZON)     # listed until the deadline: any setup (or variant) that started within the last 42 trading days
         if any(w["starts_in"] for w in W.values()):
             rows_up.append(make_up(W, min(st for w in W.values() for st in w["starts_in"])))
 
@@ -738,7 +739,7 @@ def main():
             if not len(idx):
                 continue
             sd_c = int(idx[0])
-            Wc = runs_in_window(df, SL.ORDER if side_ == "rise" else HF.FALL_ORDER, W=n - sd_c)
+            Wc = runs_in_window(df, SL.LIST if side_ == "rise" else HF.FALL_ORDER, W=n - sd_c)
             if not Wc:
                 continue
             row = make_up(Wc, sd_c) if side_ == "rise" else make_fall(Wc, sd_c)
@@ -771,7 +772,7 @@ def main():
         if not any(r["sym"] == s for r in rows_up):
             sd_r = reentry("rise", SL.ORDER, SL.HORIZON, rows_up)
             if sd_r is not None:
-                row = make_up(runs_in_window(df, SL.ORDER, W=n - sd_r), sd_r)
+                row = make_up(runs_in_window(df, SL.LIST, W=n - sd_r), sd_r)
                 row["reentry"] = True
                 rows_up.append(row)
         for allowed, sink in ((passed, rows_fall), (HF.FALL_ORDER if frules else [], rows_fall_all)):
@@ -810,7 +811,7 @@ def main():
                 x["date"] = XC.trading_days_after(mk, ld, h).isoformat()
         held.append(dict(sym=s, name=c["name"], market=mk, cur=t.get("currency"), last_close=fmt(r_now.c), last_date=r_now.date.strftime("%Y-%m-%d"), fc=fc,
                          near_up=near(SL.ORDER, SL.SETUPS, SDLY.cond_value), near_fall=near(HF.FALL_ORDER, HF.FALL_RULES, fall_value),
-                         met_up=met_on(r_now, SL.ORDER, SL.SETUPS), met_fall=met_on(r_now, HF.FALL_ORDER, HF.FALL_RULES)))
+                         met_up=met_on(r_now, SL.LIST, SL.SETUPS), met_fall=met_on(r_now, HF.FALL_ORDER, HF.FALL_RULES)))
 
     # ---- forecasts for Table C's current candidates (same model and inputs as the holdings' forecast columns), written to their own file
     fcm_c = (hstudy or {}).get("forecast")
@@ -864,7 +865,7 @@ def main():
                 listed = sorted([c for c in rs if c.get("complete") and c.get("setup") in now_s["met"]], key=lambda c: -(c["rate"] if c.get("rate") is not None else -1))   # as the page lists them
                 inval = [float(c["invalid"]) for c in listed if c.get("invalid") is not None]
                 if listed and not any(now_s["match"].get(c["setup"]) for c in listed) and not (len(after) and after.c.max() >= tgt_c) and not any(float(last.c) < v for v in inval):
-                    sbc_c = still_pick([(c["setup"],) + tuple(now_s["met"][c["setup"]]) for c in listed], ((ce.get("live") or {}).get("p")))
+                    sbc_c = still_pick([(c["setup"],) + tuple(now_s["met"][c["setup"]]) for c in listed if c["setup"] in SL.ORDER], ((ce.get("live") or {}).get("p")))   # the twelve originals, as before
                     if sbc_c:
                         now_s.update(still_by_chance=True, still_chance=sbc_c)
                         still_cand.append(dict(sym=s, name=rs[0].get("name"), market=mk, setup_day=eb, date=ld.isoformat(), **sbc_c))
@@ -925,7 +926,7 @@ def main():
         df_ = frames[e["sym"]]
         i_ = np.where(df_.date.dt.strftime("%Y-%m-%d").values == e["setup_day"])[0]
         if len(i_):
-            e["met_sd"] = met_on(df_.iloc[int(i_[0])], *((SL.ORDER, SL.SETUPS) if e["side"] == "rise" else (HF.FALL_ORDER, HF.FALL_RULES)))
+            e["met_sd"] = met_on(df_.iloc[int(i_[0])], *((SL.LIST, SL.SETUPS) if e["side"] == "rise" else (HF.FALL_ORDER, HF.FALL_RULES)))
 
     # ---- finished rows: refresh the last snapshot of every listed row; a row that is no longer listed and whose deadline has passed is
     # judged on the closes up to its deadline and moved to the finished list with everything it showed on its last day in the table
@@ -1094,7 +1095,7 @@ def main():
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     json.dump(out, open(a.out, "w"), separators=(",", ":"))
     if a.goal == "m2" and not a.dump:
-        write_live(now, local, Fu, uni_mk, frames, covered, U, last_bar)
+        write_live(now, local, Fu, uni_mk, frames, covered, U, last_bar, ctx=CTX)
     json.dump(LOGD, open(a.log, "w"), separators=(",", ":"))
     json.dump(dict(built=now.isoformat(timespec="minutes"), built_local=local.isoformat(timespec="minutes"), done=DS["done"], pending=DS["pending"]),
               open(a.done, "w"), separators=(",", ":"))
@@ -1104,7 +1105,7 @@ def main():
         moved, len(DS["done"]), sum(1 for r in rows_up + rows_fall_all if r.get("carried"))))
 
 
-def write_live(now, local, Fu, uni_mk, frames, covered, U, last_bar, path=LIVE_OUT):
+def write_live(now, local, Fu, uni_mk, frames, covered, U, last_bar, path=LIVE_OUT, ctx=None):
     """The inputs of the page's live setup matching: for every stock of the seven markets' lists (their share above the 50-day average is
     the market washout) and every holding, a short window of completed daily bars (scripts/setups_live.py), plus each market's trading days
     around the last bar (to date the bars the page appends from TradingView) and the regular session hours."""
@@ -1121,11 +1122,20 @@ def write_live(now, local, Fu, uni_mk, frames, covered, U, last_bar, path=LIVE_O
         u = uni.get(s_) or {}
         t = (covered.get(s_) or {}).get("tv") or {}
         w.update(mk=mk, nm=u.get("description") or (covered.get(s_) or {}).get("name") or s_, cur=u.get("currency") or t.get("currency"),
-                 u=1 if s_ in uni_mk else 0)
+                 u=1 if s_ in uni_mk else 0, sec=u.get("sector") or t.get("sector"))
         stocks[s_] = w
     cal = {mk: LV.trading_days(XC, mk, d.date(), n_after=70, n_before=8) for mk, d in last_bar.items()}
+    # each market's breadth on its last 25 days (the variants' "market turning up" compares the newest day with 10 trading days earlier)
+    bh = {}
+    if ctx and "br" in ctx:
+        for mk_ in last_bar:
+            try:
+                ser = ctx["br"].xs(mk_, level=0).sort_index().iloc[-25:]
+                bh[mk_] = [[pd.Timestamp(d_).strftime("%Y-%m-%d"), (None if pd.isna(v_) else round(float(v_), 6))] for d_, v_ in ser.items()]
+            except KeyError:
+                pass
     out = dict(built=now.isoformat(timespec="minutes"), built_local=local.isoformat(timespec="minutes"), calendar=cal,
-               session={mk: list(v) for mk, v in SESSION.items()}, stocks=stocks)
+               session={mk: list(v) for mk, v in SESSION.items()}, stocks=stocks, bh=bh)
     json.dump(out, open(path, "w"), separators=(",", ":"))
     print("live setup windows: %d stocks, %.0f kB" % (len(stocks), os.path.getsize(path) / 1024))
 

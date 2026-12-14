@@ -17,6 +17,8 @@ RISE = 0.20
 MIN_CASES = 30        # a success rate is shown only from this many cases
 STUDY_FROM = "2021-11-26"   # first setup day of the five-year study (earlier bars only warm up the averages)
 SPLIT = "2024-07-01"  # thresholds were picked on setup days before this; later days are the untouched check
+REV = 0.10            # reversal: a close at least this far below the setup-day close within the window (0.05 for the one-month goal, goals.use)
+VADDED = "2026-12-15" # day the nine "confirmed" variants were added (scripts: setups_study.confirm checks them every month)
 
 # ---------------------------------------------------------------- the setups: exact rules with numbers
 # Each condition: (key, text, test(df) -> boolean Series). A setup fires on a day when every condition is true.
@@ -101,32 +103,84 @@ def _conds():
     for k in ("wash_turn", "deep_dry", "deep_vol", "wash_bounce", "os60", "os_hv", "hv_brk"):
         S[k]["group"] = "new"
         S[k]["added"] = ADDED
+    # ---- nine variants added 15 Dec 2026: an original setup plus one or two extra conditions (the originals are unchanged). Each has its
+    # own row in Table A and is listed like any other setup; the monthly study keeps it "confirmed" only while, both before and from Jul 2024,
+    # it has a higher success rate and a lower reversal rate than its original, with at least 30 cases from Jul 2024 (setups_study.confirm).
+    # The market-context columns (breadth10, sec63, mkt63, sr252, med252) come from add_washout; where a frame lacks them the condition is false.
+    col = lambda d, name: d[name] if name in d else pd.Series(np.nan, index=d.index)
+    MACD0 = ("macd0", "MACD histogram above zero", lambda d: d.macdh > 0)
+    HLOW = ("hlow", "Higher low: the lowest low of the last 5 sessions above the lowest low of the 5 sessions before them", lambda d: col(d, "l5") > col(d, "l5p"))
+    MKTUP = ("mkt_up", "Market turning up: the share of this market's stocks above their 50-day average higher than 10 trading days earlier",
+             lambda d: col(d, "breadth") > col(d, "breadth10"))
+    SEC = ("sec", "Sector strong: the average 63-day change of the stocks of its sector in this market's list above that of the whole list (3 or more stocks in the sector)",
+           lambda d: col(d, "sec63") > col(d, "mkt63"))
+    RS = ("rs12", "Strong 12-month trend: the change over the last 252 sessions above the median of this market's list", lambda d: col(d, "sr252") > col(d, "med252"))
+    for k, of, name, short, extra in (
+            ("base_sec", "base", "Base breakout + sector strong", "The base breakout in a stock whose sector beat its market over the last 63 trading days", [SEC]),
+            ("base_rs", "base", "Base breakout + strong 12-month trend", "The base breakout in a stock whose 12-month change is in the top half of its market", [RS]),
+            ("pull_rs", "pull", "Pullback to the 50-day + strong 12-month trend", "The pullback to a rising 50-day average in a stock whose 12-month change is in the top half of its market", [RS]),
+            ("squeeze_rs", "squeeze", "Squeeze breakout + strong 12-month trend", "The squeeze breakout in a stock whose 12-month change is in the top half of its market", [RS]),
+            ("os_mt", "oversold", "Oversold reversal + market turning up", "The oversold reversal while more of the market's stocks are above their 50-day average than 10 trading days earlier", [MKTUP]),
+            ("os_sec", "oversold", "Oversold reversal + sector strong", "The oversold reversal in a stock whose sector beat its market over the last 63 trading days", [SEC]),
+            ("os_hv_m", "os_hv", "Oversold reversal, volatile stock + momentum", "The volatile-stock oversold reversal with the MACD histogram above zero", [MACD0]),
+            ("os_hv_hl", "os_hv", "Oversold reversal, volatile stock + higher low", "The volatile-stock oversold reversal after a higher low within the last 10 days", [HLOW]),
+            ("os_hv_mt", "os_hv", "Oversold reversal, volatile stock + momentum + market turning up",
+             "The volatile-stock oversold reversal with the MACD histogram above zero while the market's share of stocks above their 50-day average rises", [MACD0, MKTUP])):
+        S[k] = dict(name=name, short=short, conds=list(S[of]["conds"]) + extra, group="variant", of=of, added=VADDED)
     return S
 
 
 SETUPS = _conds()
 CORE = ["base", "pull", "squeeze", "oversold", "high52"]
 NEW = ["wash_turn", "deep_dry", "deep_vol", "wash_bounce", "os60", "os_hv", "hv_brk"]
-ORDER = CORE + NEW
+ORDER = CORE + NEW                      # the twelve original setups: the models (signal strength, estimates, forecasts) use these only
+VARIANTS = ["base_sec", "base_rs", "pull_rs", "squeeze_rs", "os_mt", "os_sec", "os_hv_m", "os_hv_hl", "os_hv_mt"]
+LIST = [x for k in ORDER for x in [k] + [v for v in VARIANTS if SETUPS[v]["of"] == k]]   # every listed setup, each variant after its original
 WASH_BELOW = 0.20     # market washout: share of a market's stocks above their 50-day average below this
 WASH_MIN_STOCKS = 10  # fewer stocks than this with data on the day: washout setups cannot fire
 
 
-def add_washout(F, market_of):
-    """Adds 'breadth' (share of the market's stocks, with a 50-day average, that close above it) and 'wash' to every stock frame in F (before apply_rules).
-    Computed per market and per day from the same stock list; past and same-day data only."""
+SECTOR_MIN = 3        # a sector's 63-day change counts from this many stocks of the market's list
+
+
+def add_washout(F, market_of, sector_of=None, ctx=None):
+    """Adds 'breadth' (share of the market's stocks, with a 50-day average, that close above it) and 'wash' to every stock frame in F (before apply_rules),
+    and the market context of the variants: 'breadth10' (the market's breadth 10 of its trading days earlier), 'mkt63' and 'sec63' (the average
+    63-day change of the market's list and of the stock's sector in it, from SECTOR_MIN stocks) and 'med252' (the median 252-day change of the
+    market's list). Computed per market and per day from the same stock list; past and same-day data only. ctx (a dict) receives the tables, so
+    frames of stocks outside the list can get the same context (apply_context)."""
     parts = []
     for s, df in F.items():
-        parts.append(pd.DataFrame({"mk": market_of[s], "date": df.date.values, "a": np.where(df.sma50.notna(), (df.c > df.sma50).astype(float), np.nan)}))
+        parts.append(pd.DataFrame({"mk": market_of[s], "sec": (sector_of or {}).get(s), "date": df.date.values,
+                                   "a": np.where(df.sma50.notna(), (df.c > df.sma50).astype(float), np.nan),
+                                   "r63": df.sr63.values if "sr63" in df else np.nan, "r252": df.sr252.values if "sr252" in df else np.nan}))
     M = pd.concat(parts)
     g = M.groupby(["mk", "date"]).a
     br, n = g.mean(), g.size()
     br[n < WASH_MIN_STOCKS] = np.nan
+    br10 = br.groupby(level=0).shift(10)
+    mkt63 = M.groupby(["mk", "date"]).r63.mean()
+    med252 = M.groupby(["mk", "date"]).r252.median()
+    S_ = M[M.sec.notna()].groupby(["mk", "sec", "date"]).r63.agg(["mean", "count"])
+    sec63 = S_["mean"].where(S_["count"] >= SECTOR_MIN)
+    T = dict(br=br, br10=br10, mkt63=mkt63, med252=med252, sec63=sec63)
+    if ctx is not None:
+        ctx.update(T)
     for s, df in F.items():
-        key = pd.MultiIndex.from_arrays([[market_of[s]] * len(df), df.date.values])
-        df["breadth"] = br.reindex(key).values
-        df["wash"] = (df.breadth < WASH_BELOW).fillna(False)
+        apply_context(df, market_of[s], (sector_of or {}).get(s), T)
     return F
+
+
+def apply_context(df, mk, sector, T):
+    """The market context columns of add_washout for one stock frame (also a stock outside the market's list)."""
+    key = pd.MultiIndex.from_arrays([[mk] * len(df), df.date.values])
+    df["breadth"] = T["br"].reindex(key).values
+    df["wash"] = (df.breadth < WASH_BELOW).fillna(False)
+    df["breadth10"] = T["br10"].reindex(key).values
+    df["mkt63"] = T["mkt63"].reindex(key).values
+    df["med252"] = T["med252"].reindex(key).values
+    df["sec63"] = (T["sec63"].reindex(pd.MultiIndex.from_arrays([[mk] * len(df), [sector] * len(df), df.date.values])).values if sector else np.nan)
+    return df
 
 
 # ---------------------------------------------------------------- features (past data only)
@@ -164,6 +218,10 @@ def features(sym, b):
     df["bbw"] = 4 * sd / ma20
     df["bbw_pct"] = df.bbw.rolling(120).apply(lambda x: (x[:-1] < x[-1]).mean(), raw=True)
     df["l10"] = l.rolling(10).min()
+    df["l5"] = l.rolling(5).min()
+    df["l5p"] = df.l5.shift(5)
+    df["sr63"] = c / c.shift(63) - 1
+    df["sr252"] = c / c.shift(252) - 1
     df["hi52"] = c.rolling(252, min_periods=120).max()
     df["from52h"] = c / df.hi52 - 1
     df["gap"] = df.o / c.shift() - 1
@@ -179,15 +237,19 @@ def features(sym, b):
     hit = (fmax >= RISE)
     df["fmax"] = np.where(done | hit, fmax, np.nan)
     df["hit"] = np.where(done | hit, hit.astype(float), np.nan)
-    df.loc[df.index[-1], ["fmax", "hit"]] = np.nan
+    # reversal: a close at least REV below the setup-day close within the same window (a case can reach the goal and reverse too)
+    nmin = rev.shift(1).rolling(HORIZON, min_periods=1).min().values[::-1]
+    rv_ = (nmin / ca - 1) <= -REV
+    df["rev"] = np.where(done, rv_.astype(float), np.nan)    # known once the whole window has passed (the reversal rate counts complete windows only)
+    df.loc[df.index[-1], ["fmax", "hit", "rev"]] = np.nan
     return df
 
 
-def apply_rules(df):
-    """Adds <setup>_met (number of conditions true) and <setup> (all true) columns."""
-    for k in ORDER:
+def apply_rules(df, keys=None):
+    """Adds <setup>_met (number of conditions true) and <setup> (all true) columns, for every listed setup (LIST: the twelve and the variants)."""
+    for k in (keys or LIST):
         cs = SETUPS[k]["conds"]
-        flags = pd.concat([fn(df).fillna(False).astype(int) for _, _, fn in cs], axis=1)
+        flags = pd.concat([fn(df).fillna(False).astype(int) for _, _, fn in cs], axis=1, ignore_index=True)   # positional columns (two conditions can test the same column)
         df[k + "_met"] = flags.sum(axis=1)
         df[k] = df[k + "_met"] == len(cs)
         for (ck, _, _), col in zip(cs, flags.columns):
@@ -212,6 +274,8 @@ def levels(setup, r):
         out.update(breakout=lvl, support=lvl, invalid=lvl * 0.97, resistance=None)
     elif setup == "pull":
         out.update(support=float(r.sma50), invalid=float(r.l10), resistance=hh60 if hh60 and hh60 > c else None)
+    elif setup in VARIANTS:
+        return levels(SETUPS[setup]["of"], r)
     elif setup in ("oversold", "wash_turn", "deep_dry", "deep_vol", "wash_bounce", "os60", "os_hv"):
         out.update(support=float(r.l10), invalid=float(r.l10), resistance=float(r.sma50) if pd.notna(r.sma50) and r.sma50 > c else (hh60 if hh60 and hh60 > c else None))
     return out

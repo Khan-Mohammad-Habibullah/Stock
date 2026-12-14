@@ -29,11 +29,12 @@ MARKETS = [m["k"] for m in SD.MARKETS]
 EX_PER = 6   # most recent hits and misses kept per setup and market for Table B
 COMBO_MIN = 25   # combinations of setups (fall rules) on the same day: a rate is kept from this many cases
 COMBO_MAX = 3    # singles, pairs and trios
+UNCONF = " (not confirmed this month)"   # added to the name of a variant that failed this month's check (confirm)
 
 
-def build_frames(bars, market_of):
+def build_frames(bars, market_of, sector_of=None):
     F = {sym: SL.features(sym, b) for sym, b in bars.items()}
-    SL.add_washout(F, market_of)           # per market and day, from the same stock list
+    SL.add_washout(F, market_of, sector_of)   # per market and day, from the same stock list (with sectors: the variants' sector strength)
     return {sym: SL.apply_rules(df) for sym, df in F.items()}
 
 
@@ -53,7 +54,12 @@ def study(A, U, bars):
     base = {"All": float(P.hit.mean())}
     for mk in MARKETS:
         base[mk] = float(P[P.market == mk].hit.mean())
-    for k in SL.ORDER:
+    Pr = A[(A.date >= SL.STUDY_FROM) & A.rev.notna()]
+    base_rev = {"All": float(Pr.rev.mean())}
+    for mk in MARKETS:
+        base_rev[mk] = float(Pr[Pr.market == mk].rev.mean())
+    rr = lambda Y: (float(Y.rev.mean()) if Y.rev.notna().sum() >= SL.MIN_CASES else None)
+    for k in SL.LIST:
         sig = A[A[k] & (A.date >= SL.STUDY_FROM)]
         by = {s: list(g.index) for s, g in sig.groupby("sym", sort=False)}
         keep = SL.decluster(by)
@@ -88,12 +94,17 @@ def study(A, U, bars):
                       n_test=len(te), rate_test=(float(te.hit.mean()) if len(te) >= SL.MIN_CASES else None),
                       matched_test=(float(te.mbase.mean()) if len(te) else None),
                       edge=(float(Y.hit.mean() - Y.mbase.mean()) if n >= SL.MIN_CASES else None),   # success rate minus the same-volatility base rate
-                      weeks=weeks, busy=(float(mo.iloc[0] / n) if n else None), top_months=top, years=years)
+                      weeks=weeks, busy=(float(mo.iloc[0] / n) if n else None), top_months=top, years=years,
+                      # reversal: a close at least SL.REV below the setup-day close within the window (cases whose window is complete)
+                      n_rev=int(Y.rev.notna().sum()), revs=int(Y.rev.sum()), rev=rr(Y), base_rev=base_rev[mk],
+                      hits_train=int(tr.hit.sum()), n_rev_train=int(tr.rev.notna().sum()), revs_train=int(tr.rev.sum()), rev_train=rr(tr),
+                      hits_test=int(te.hit.sum()), n_rev_test=int(te.rev.notna().sum()), revs_test=int(te.rev.sum()), rev_test=rr(te))
             stats.append(st)
         # examples: the most recent resolved hits and misses per market (not picked for how good they look)
+        ex_n = EX_PER if k in SL.ORDER else EX_PER // 2      # the variants: half as many (their cases are mostly their original's)
         for mk in MARKETS:
             Y = X[X.market == mk].sort_values("date", ascending=False)
-            for outcome, sel in (("hit", Y[Y.hit == 1].head(EX_PER)), ("missed", Y[Y.hit == 0].head(EX_PER))):
+            for outcome, sel in (("hit", Y[Y.hit == 1].head(ex_n)), ("missed", Y[Y.hit == 0].head(ex_n))):
                 for i, r in sel.iterrows():
                     ci = closes[r.sym]
                     j = i - first_idx[r.sym]
@@ -121,7 +132,7 @@ def combos(A):
     Kept from COMBO_MIN cases, with the cases, hits, number of stocks, opposite-move rate and the months the cases came from."""
     cols = ["sym", "date", "c", "hit", "sma50", "sma200", "macdh", "ll40", "hh40", "vr", "rsi", "slope50", "atr", "vs50", "breadth"]
     parts = []
-    for _, g in A[cols + SL.ORDER].groupby("sym", sort=False):
+    for _, g in A[cols + SL.LIST].groupby("sym", sort=False):
         g = HF.apply_fall_rules(g.copy())
         g = HF.outcomes(g)
         parts.append(g[["fall"] + HF.FALL_ORDER])
@@ -135,6 +146,9 @@ def combos(A):
         out = []
         for r in range(1, COMBO_MAX + 1):
             for ks in itertools.combinations(keys, r):
+                fam = [SL.SETUPS[k].get("of", k) if k in SL.SETUPS else k for k in ks]
+                if len(set(fam)) < len(fam):
+                    continue          # a variant with its own original (or two variants of one setup): the same days as the narrower one
                 m = inP.copy()
                 for k in ks:
                     m &= flags[k]
@@ -159,11 +173,40 @@ def combos(A):
         out.sort(key=lambda x: (-x["rate"], -x["n"]))
         return out
 
-    rise = run(SL.ORDER, {k: A[k].fillna(False).astype(bool).values for k in SL.ORDER}, hit, fall)
+    rise = run(SL.LIST, {k: A[k].fillna(False).astype(bool).values for k in SL.LIST}, hit, fall)
     fallc = run(HF.FALL_ORDER, {k: Fx[k].fillna(False).astype(bool).values for k in HF.FALL_ORDER}, fall, hit)
-    names = {k: SL.SETUPS[k]["name"] for k in SL.ORDER}
+    names = {k: SL.SETUPS[k]["name"] for k in SL.LIST}
     names.update({k: HF.FALL_RULES[k]["name"] for k in HF.FALL_ORDER})
     return dict(min_cases=COMBO_MIN, max_size=COMBO_MAX, gap=SL.HORIZON, move=SL.RISE, names=names, rise=rise, fall=fallc)
+
+
+def confirm(stats):
+    """Each variant against its original, all markets together: "confirmed" only while, both before and from Jul 2024 (SL.SPLIT), it has a
+    higher success rate and a lower reversal rate than its original, with at least SL.MIN_CASES cases from Jul 2024. Rates here from any
+    number of cases (the before period always has plenty)."""
+    st = {s["setup"]: s for s in stats if s["market"] == "All"}
+    r = lambda h, n: (h / n if n else None)
+    out = {}
+    for k in SL.VARIANTS:
+        v, o = st.get(k), st.get(SL.SETUPS[k]["of"])
+        if not v or not o:
+            out[k] = dict(confirmed=False, why=["no cases"])
+            continue
+        x = dict(before=dict(variant=dict(n=v["n_train"], rate=r(v["hits_train"], v["n_train"]), rev=r(v["revs_train"], v["n_rev_train"]), n_rev=v["n_rev_train"]),
+                             original=dict(n=o["n_train"], rate=r(o["hits_train"], o["n_train"]), rev=r(o["revs_train"], o["n_rev_train"]), n_rev=o["n_rev_train"])),
+                 since=dict(variant=dict(n=v["n_test"], rate=r(v["hits_test"], v["n_test"]), rev=r(v["revs_test"], v["n_rev_test"]), n_rev=v["n_rev_test"]),
+                            original=dict(n=o["n_test"], rate=r(o["hits_test"], o["n_test"]), rev=r(o["revs_test"], o["n_rev_test"]), n_rev=o["n_rev_test"])))
+        why = []
+        for per, txt in (("before", "before Jul 2024"), ("since", "from Jul 2024")):
+            a, b = x[per]["variant"], x[per]["original"]
+            if a["rate"] is None or b["rate"] is None or not a["rate"] > b["rate"]:
+                why.append("success rate %s not higher" % txt)
+            if a["rev"] is None or b["rev"] is None or not a["rev"] < b["rev"]:
+                why.append("reversal rate %s not lower" % txt)
+        if x["since"]["variant"]["n"] < SL.MIN_CASES:
+            why.append("fewer than %d cases from Jul 2024 (%d)" % (SL.MIN_CASES, x["since"]["variant"]["n"]))
+        out[k] = dict(x, confirmed=not why, why=why, of=SL.SETUPS[k]["of"])
+    return out
 
 
 def notes(U, bars, err):
@@ -200,12 +243,22 @@ def main():
                         c=[b[4] for b in v["bars"]], v=[b[5] for b in v["bars"]]) for s, v in raw.items()}
         bar_notes = {s: dict(bars=[(v["bars"][0][0],)]) for s, v in raw.items()}
     market_of = {d["sym"]: d["market"] for rows in U.values() for d in rows}
-    F = build_frames(bars, market_of)
+    sector_of = {d["sym"]: d.get("sector") for rows in U.values() for d in rows}
+    F = build_frames(bars, market_of, sector_of)
     A = SL.run_study(F)
     stats, examples, base, cases = study(A, U, bars)
     uni_size = {d["sym"]: d["size"] for rows in U.values() for d in rows}
-    model = SM.fit_and_check(A, cases, uni_size, pd.Timestamp(SL.SPLIT))
+    model = SM.fit_and_check(A, {k: cases[k] for k in SL.ORDER}, uni_size, pd.Timestamp(SL.SPLIT))   # the earlier estimate: the twelve originals only, as before
     cmb = combos(A)
+    chk = confirm(stats)
+    for k in SL.VARIANTS:     # the combination colors' names say it too
+        if not chk[k]["confirmed"] and k in cmb["names"]:
+            cmb["names"][k] += UNCONF
+    for k, x in chk.items():
+        print("variant %-10s %s  before %s/%s vs %s/%s  since %s/%s vs %s/%s (n %d)%s" % (k, "CONFIRMED" if x["confirmed"] else "not confirmed",
+              *[("%.0f%%" % (v * 100) if v is not None else "-") for v in (x["before"]["variant"]["rate"], x["before"]["variant"]["rev"], x["before"]["original"]["rate"], x["before"]["original"]["rev"],
+                                                                     x["since"]["variant"]["rate"], x["since"]["variant"]["rev"], x["since"]["original"]["rate"], x["since"]["original"]["rev"])],
+              x["since"]["variant"]["n"], "" if x["confirmed"] else ": " + "; ".join(x["why"])) if "before" in x else "variant %s: %s" % (k, x["why"]))
     last = A.date.max()
     out = dict(
         built=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="minutes"),
@@ -213,8 +266,9 @@ def main():
         goal=a.goal, horizon=SL.HORIZON, rise=SL.RISE, min_cases=SL.MIN_CASES,
         stocks=dict(total=sum(len(v) for v in U.values()), with_data=len(bars), per_market={k: len(v) for k, v in U.items()}),
         stock_days=int(A[(A.date >= SL.STUDY_FROM) & A.hit.notna()].shape[0]),
-        setups={k: dict(name=SL.SETUPS[k]["name"], short=SL.SETUPS[k]["short"], conditions=[c[1] for c in SL.SETUPS[k]["conds"]], group=SL.SETUPS[k].get("group", "core"), added=SL.SETUPS[k].get("added")) for k in SL.ORDER},
-        order=SL.ORDER, base=base, model=model, stats=stats, examples=examples, left_out=notes(U, bar_notes, err), combos=cmb)
+        setups={k: dict(name=SL.SETUPS[k]["name"] + (UNCONF if k in SL.VARIANTS and not chk[k]["confirmed"] else ""), name_plain=SL.SETUPS[k]["name"], short=SL.SETUPS[k]["short"], conditions=[c[1] for c in SL.SETUPS[k]["conds"]], group=SL.SETUPS[k].get("group", "core"), added=SL.SETUPS[k].get("added"),
+                        **(dict(of=SL.SETUPS[k]["of"], confirmed=chk[k]["confirmed"], check=chk[k]) if k in SL.VARIANTS else {})) for k in SL.LIST},
+        order=SL.LIST, original=SL.ORDER, variants=SL.VARIANTS, rev=SL.REV, base=base, model=model, stats=stats, examples=examples, left_out=notes(U, bar_notes, err), combos=cmb)
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     json.dump(out, open(a.out, "w"), separators=(",", ":"))
     # Table C always uses the latest study's success rates: update them in the current candidate file without touching its names

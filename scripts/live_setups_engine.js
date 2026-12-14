@@ -1,4 +1,4 @@
-// Live setup matching: the board's twelve rise setups and six fall rules evaluated on TradingView's latest daily bars.
+// Live setup matching: the board's twelve rise setups, their nine variants and six fall rules evaluated on TradingView's latest daily bars.
 // The same formulas as scripts/setups_lib.py (features, SETUPS) and scripts/holdings_falls.py (FALL_RULES), applied to a stored window of
 // completed bars (scripts/setups_live.py) with TradingView's newer bars appended. Embedded in index.html by scripts/patch_live_setups.py;
 // tested against the Python rules by scripts/test_live_setups.py.
@@ -75,6 +75,9 @@
     f.hi52 = n52 >= 120 ? maxBack(C, 0, n52) : NaN;
     f.from52h = c / f.hi52 - 1;
     f.l10 = minBack(L, 0, 10);
+    f.l5 = minBack(L, 0, 5); f.l5p = minBack(L, 5, 5);                       // the variants' higher low (setups_lib: l5, l5p)
+    f.sr63 = C.length > 63 ? c / at(C, 63) - 1 : NaN;                         // 63- and 252-session changes (the variants' market context)
+    f.sr252 = C.length > 252 ? c / at(C, 252) - 1 : NaN;
     f.fail = !!(fb && fb.since >= 1 && fb.since <= 5 && c < fb.lvl);
     f.fb = fb;
     return f;
@@ -85,6 +88,9 @@
   const D60 = ['deep60', (d) => d.from52h <= -0.60], D40 = ['deep40', (d) => d.from52h <= -0.40];
   const MACD = ['macd', (d) => d.macdh > d.macdhPrev], UP = ['up', (d) => d.c > d.hPrev], RSI = ['rsi', (d) => btw(d.rsi, 30, 50)];
   const ATR5 = ['atr5', (d) => d.atr >= 0.05], WASH = ['wash', (d) => d.wash === true];
+  // the variants' extra conditions (setups_lib.VARIANTS): a comparison with a missing number is false, as in pandas
+  const MACD0 = ['macd0', (d) => d.macdh > 0], HLOW = ['hlow', (d) => d.l5 > d.l5p], MKTUP = ['mkt_up', (d) => d.breadth > d.breadth10];
+  const SEC = ['sec', (d) => d.sec63 > d.mkt63], RS = ['rs12', (d) => d.sr252 > d.med252];
   const RISE = {
     base: [['brk', (d) => d.c > d.hh40], ['tight', (d) => (d.hh40 - d.ll40) / d.hh40 <= 0.20], ['vol', (d) => d.vr >= 1.5], ['t200', (d) => d.c > d.sma200], ['x50', (d) => d.sma50 > d.sma200], ['atr', (d) => d.atr >= 0.02]],
     pull: [['rise50', (d) => d.slope50 > 0.02], ['t200', (d) => d.c > d.sma200], ['near50', (d) => btw(d.vs50, -0.05, 0.01)], ['rsi', (d) => btw(d.rsi, 35, 55)], ['hi', (d) => d.from52h > -0.25], ['atr', (d) => d.atr >= 0.02]],
@@ -99,6 +105,12 @@
     os_hv: [D40, RSI, MACD, UP, ATR5],
     hv_brk: [ATR5, ['brk', (d) => d.c > d.hh40], ['vol', (d) => d.vr >= 1.5]],
   };
+  // the nine variants: the original's conditions, then the extra ones (keys and order as setups_lib)
+  Object.assign(RISE, {
+    base_sec: RISE.base.concat([SEC]), base_rs: RISE.base.concat([RS]), pull_rs: RISE.pull.concat([RS]), squeeze_rs: RISE.squeeze.concat([RS]),
+    os_mt: RISE.oversold.concat([MKTUP]), os_sec: RISE.oversold.concat([SEC]),
+    os_hv_m: RISE.os_hv.concat([MACD0]), os_hv_hl: RISE.os_hv.concat([HLOW]), os_hv_mt: RISE.os_hv.concat([MACD0, MKTUP]),
+  });
   const FALL = {
     f_trend: [['t50', (d) => d.c < d.sma50], ['t200', (d) => d.c < d.sma200], ['macd', (d) => d.macdh < d.macdhPrev]],
     f_break: [['low40', (d) => d.c < d.ll40], ['vol', (d) => d.vr >= 1.5]],
@@ -123,8 +135,33 @@
     const ok = list.filter((f) => isFinite(f.sma50));
     return ok.length ? ok.filter((f) => f.c > f.sma50).length / ok.length : NaN;
   }
-  function rules(f, br) {
-    const d = Object.assign({}, f, { breadth: br, wash: isFinite(br) ? br < WASH_BELOW : false });
+  // the market context of the variants on one day, from every stock of the market's list (as setups_lib.add_washout): the list's average
+  // 63-day change, each sector's (from SECTOR_MIN stocks) and the median 252-day change. list: features with .sec (the stock's sector)
+  const SECTOR_MIN = 3;
+  function context(list) {
+    const fin = (x) => typeof x === 'number' && isFinite(x);
+    const r63 = list.map((f) => f.sr63).filter(fin), r252 = list.map((f) => f.sr252).filter(fin).sort((a, b) => a - b);
+    const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : NaN);
+    const med = r252.length ? (r252.length % 2 ? r252[(r252.length - 1) / 2] : (r252[r252.length / 2 - 1] + r252[r252.length / 2]) / 2) : NaN;
+    const by = {};
+    list.forEach((f) => { if (f.sec && fin(f.sr63)) (by[f.sec] = by[f.sec] || []).push(f.sr63); });
+    const sec = {};
+    Object.entries(by).forEach(([k, a]) => { sec[k] = a.length >= SECTOR_MIN ? mean(a) : NaN; });
+    return { mkt63: mean(r63), med252: med, sec };
+  }
+  // the market's breadth 10 of its trading days before `date`: hist = [[date, breadth], ...] from the last rebuild (oldest first), cal = the
+  // market's trading days (dates after the stored ones are counted with it)
+  function breadth10(hist, cal, date) {
+    if (!hist || !hist.length) return NaN;
+    let i = hist.findIndex((x) => x[0] === date);
+    if (i < 0) { const last = hist[hist.length - 1][0]; if (date < last) return NaN; i = hist.length - 1 + (cal || []).filter((d) => d > last && d <= date).length; }
+    const j = i - 10;
+    return j >= 0 && j < hist.length && hist[j][1] != null ? hist[j][1] : NaN;
+  }
+  function rules(f, br, ctx) {
+    const c = ctx || {};
+    const d = Object.assign({}, f, { breadth: br, wash: isFinite(br) ? br < WASH_BELOW : false, breadth10: c.br10, mkt63: c.mkt63, med252: c.med252,
+      sec63: c.sec && f.sec ? c.sec[f.sec] : NaN });
     return { rise: judge(RISE, d), fall: judge(FALL, d) };
   }
 
@@ -159,7 +196,7 @@
     return { j, bars, scale };
   }
 
-  const api = { build, rules, judge, breadth, align, RISE, FALL, WASH_BELOW };
+  const api = { build, rules, judge, breadth, context, breadth10, align, RISE, FALL, WASH_BELOW };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.LiveSetupsEngine = api;
 })(typeof window !== 'undefined' ? window : this);
