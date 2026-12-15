@@ -893,7 +893,7 @@ def main():
         m_, n_ = table_done(CD, SCUR, cfc, frame_of, {mk: d.strftime("%Y-%m-%d") for mk, d in last_bar.items()}, local)
         json.dump(dict(built=now.isoformat(timespec="minutes"), built_local=local.isoformat(timespec="minutes"), setups_built=SCUR.get("built_local"),
                        goal=a.goal, move=SL.RISE, horizon=SL.HORIZON, done=CD["done"], pending=CD["pending"]), open(a.cdone, "w"), separators=(",", ":"))
-        print("Table %s finished rows: %d moved today, %d in all; %d listed stocks snapshotted" % ("C" if a.goal == "m2" else "D", m_, len(CD["done"]), n_))
+        print("Table %s finished rows: %d moved today, %d in all; %d listed stocks snapshotted" % ({"m2": "C", "m1": "D", "w2": "E", "w1": "F", "w1s": "G"}.get(a.goal, a.goal), m_, len(CD["done"]), n_))
 
     # ---- tagged holdings that move together (60-day daily returns, correlation 0.6 or more) count as one bet: they are shown as linked
     def cur_tag(r):

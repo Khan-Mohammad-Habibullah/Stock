@@ -74,7 +74,7 @@ BLOCK = BEGIN + r'''
 // ---------- the setup variants: a note under Table A and Table D's history table (scripts/patch_variants.py) ----------
 (function () {
   'use strict';
-  const SLOTS = [{ after: 'su-a-note', file: 'data/setups_study.json', goal: '+20%', rev: '10%', days: 42 }, { after: 'sd-a-note', file: 'data/setups_study_m1.json', goal: '+10%', rev: '5%', days: 21 }];
+  const SLOTS = [{ after: 'su-a-note', file: 'data/setups_study.json', goal: '+20%', rev: '10%', days: 42 }, { after: 'sd-a-note', file: 'data/setups_study_m1.json', goal: '+10%', rev: '5%', days: 21 }, { after: 'se-a-note', file: 'data/setups_study_w2.json', goal: '+10%', rev: '5%', days: 10 }, { after: 'sf-a-note', file: 'data/setups_study_w1.json', goal: '+10%', rev: '5%', days: 5 }, { after: 'sg-a-note', file: 'data/setups_study_w1s.json', goal: '+5%', rev: '2.5%', days: 5 }];
   async function fill(x) {
     const host = document.getElementById(x.after); if (!host) return;
     let p = document.getElementById(x.after + '-var');

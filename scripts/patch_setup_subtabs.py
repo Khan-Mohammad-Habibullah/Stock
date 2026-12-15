@@ -31,6 +31,9 @@ BLOCK = BEGIN + r'''
     const GROUPS = [
       { pre: 'hsx', store: 'hs.inner.setups2', name: 'the two-month setup tables', labels: ['Rise setups (+20%)', 'Fall patterns (−20%)', 'Finished setups'] },
       { pre: 'hsm', store: 'hs.inner.setups1', name: 'the one-month setup tables', labels: ['Rise setups (+10%)', 'Fall patterns (−10%)', 'Finished setups'] },
+      { pre: 'hw2', store: 'hs.inner.setupsw2', name: 'the two-week ±10% setup tables', labels: ['Rise setups (+10%)', 'Fall patterns (−10%)', 'Finished setups'] },
+      { pre: 'hw1', store: 'hs.inner.setupsw1', name: 'the one-week ±10% setup tables', labels: ['Rise setups (+10%)', 'Fall patterns (−10%)', 'Finished setups'] },
+      { pre: 'hw1s', store: 'hs.inner.setupsw1s', name: 'the one-week ±5% setup tables', labels: ['Rise setups (+5%)', 'Fall patterns (−5%)', 'Finished setups'] },
     ];
     const KEYS = ['up', 'fall', 'dn'];
     GROUPS.forEach((g) => {

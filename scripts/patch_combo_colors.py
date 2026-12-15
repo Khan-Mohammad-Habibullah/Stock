@@ -190,7 +190,8 @@ EDITS = [
     # the name's color (count 2: the 2-month and 1-month copies of nameTd)
     ([LINE, LINE + PAINT_V1], LINE + PAINT_V2, 2),
     # the "Matching now" boxes of the holdings tabs: colored by the current combination
-    ([BOXC], BOXC + """          if (sc.who === 'holdings' && window.COMBX) COMBX.paint(p.firstChild, null, sc.side, ((sc.id.indexOf('lv-hx') === 0 ? window.__hsx : window.__hsm) || {}).su, null, s);   // scripts/patch_combo_colors.py
+    ([BOXC, BOXC + """          if (sc.who === 'holdings' && window.COMBX) COMBX.paint(p.firstChild, null, sc.side, ((sc.id.indexOf('lv-hx') === 0 ? window.__hsx : window.__hsm) || {}).su, null, s);   // scripts/patch_combo_colors.py
+"""], BOXC + """          if (sc.who === 'holdings' && window.COMBX) COMBX.paint(p.firstChild, null, sc.side, (window[sc.tab || (sc.id.indexOf('lv-hx') === 0 ? '__hsx' : '__hsm')] || {}).su, null, s);   // scripts/patch_combo_colors.py
 """, 1),
 ]
 for pre in ("hsx", "hsm"):

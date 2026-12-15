@@ -268,7 +268,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dump")
     ap.add_argument("--out")
-    ap.add_argument("--goal", default="m2", help="m2: +20%% within 42 trading days (Tables A-C); m1: +10%% within 21 (Table D)")
+    ap.add_argument("--goal", default="m2", help="m2: +20%% within 42 trading days (Tables A-C); m1: +10%% within 21 (Table D); w2: +10%% within 10 (Table E); w1: +10%% within 5 (Table F); w1s: +5%% within 5 (Table G)")
     ap.add_argument("--marks-only", action="store_true", help="only add this month's \"no edge\" marks to the existing study file (no rerun)")
     a = ap.parse_args()
     G.use(a.goal)

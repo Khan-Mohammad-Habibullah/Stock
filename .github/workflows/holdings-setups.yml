@@ -16,6 +16,8 @@ name: Update holdings setup tables
 # The one-month tables ("Rise setups in your holdings (+10% within one month)", "Fall patterns in your holdings (−10% within one month)" and
 # their finished rows) and Table D's forecast columns and finished setups come from the same scripts with --goal m1: every file with _m1 in its name. A failure
 # there never holds back the original tables.
+# The short goals (added 15 Dec 2026): ±10% within 10 trading days (w2), ±10% within 5 (w1) and ±5% within 5 (w1s), with Tables E, F and G,
+# run in the second job ("short"), one step per goal, after the first job: files with _w2, _w1 and _w1s in their names.
 on:
   schedule:
     - cron: "20 4 * * 2-6"
@@ -42,9 +44,9 @@ on:
         type: boolean
         default: false
       goals:
-        description: "Which tables: m2 = +20% / −20% within 42 trading days, m1 = +10% / −10% within 21"
+        description: "Which tables: m2 = +20% / −20% within 42 trading days, m1 = +10% / −10% within 21, w2 = ±10% within 10, w1 = ±10% within 5, w1s = ±5% within 5"
         type: string
-        default: "m2 m1"
+        default: "m2 m1 w2 w1 w1s"
 
 permissions:
   contents: write
@@ -57,6 +59,11 @@ jobs:
   rebuild:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    outputs:
+      skip: ${{ steps.mode.outputs.skip }}
+      force: ${{ steps.mode.outputs.force }}
+      goals: ${{ steps.mode.outputs.goals }}
+      study_req: ${{ steps.mode.outputs.study_req }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -69,11 +76,12 @@ jobs:
             if [ "${{ github.event.workflow_run.conclusion }}" != "success" ]; then echo "The candidate rebuild did not succeed; skipping."; skip=yes
             elif python3 -c "
           import json, os, sys
-          for c, f in (('data/setups.json', 'data/setups_forecast.json'), ('data/setups_m1.json', 'data/setups_forecast_m1.json')):
+          for c, f in (('data/setups.json', 'data/setups_forecast.json'), ('data/setups_m1.json', 'data/setups_forecast_m1.json'), ('data/setups_w2.json', 'data/setups_forecast_w2.json'),
+                       ('data/setups_w1.json', 'data/setups_forecast_w1.json'), ('data/setups_w1s.json', 'data/setups_forecast_w1s.json')):
               if not os.path.exists(c): continue
               a = json.load(open(c)).get('built_local'); b = json.load(open(f)).get('setups_built') if os.path.exists(f) else None
               if a != b: sys.exit(1)
-          " 2>/dev/null; then echo "The forecasts of Tables C and D are already for these candidate lists; skipping."; skip=yes
+          " 2>/dev/null; then echo "The forecasts of Tables C to G are already for these candidate lists; skipping."; skip=yes
             else force=yes; fi
           fi
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.study }}" = "true" ]; then study=yes; fi
@@ -88,10 +96,11 @@ jobs:
           python3 -c "import json,sys; m=json.load(open('data/edge_model.json')); sys.exit(0 if m.get('cc_version') and all({'live', 'estimate', 'direction'} <= set(m.get('setup_' + s) or {}) for s in ('rise', 'fall')) else 1)" 2>/dev/null || study=yes
           if [ "$study" = yes ] || [ ! -f data/holdings_study_m1.json ] || [ ! -f data/edge_model_m1.json ]; then study_m1=yes; fi
           python3 -c "import json,sys; m=json.load(open('data/edge_model_m1.json')); sys.exit(0 if m.get('cc_version') and all({'estimate', 'direction'} <= set(m.get('setup_' + s) or {}) for s in ('rise', 'fall')) else 1)" 2>/dev/null || study_m1=yes
-          goals="${{ inputs.goals }}"; [ -n "$goals" ] || goals="m2 m1"
+          study_req=no; [ "$study" = yes ] && study_req=yes      # the monthly study is due: the short goals' too (job "short")
+          goals="${{ inputs.goals }}"; [ -n "$goals" ] || goals="m2 m1 w2 w1 w1s"
           case " $goals " in *" m2 "*) ;; *) study=no ;; esac
           case " $goals " in *" m1 "*) ;; *) study_m1=no ;; esac
-          echo "goals=$goals" >> "$GITHUB_OUTPUT"; echo "study_m1=$study_m1" >> "$GITHUB_OUTPUT"
+          echo "goals=$goals" >> "$GITHUB_OUTPUT"; echo "study_m1=$study_m1" >> "$GITHUB_OUTPUT"; echo "study_req=$study_req" >> "$GITHUB_OUTPUT"
           echo "study=$study" >> "$GITHUB_OUTPUT"; echo "skip=$skip" >> "$GITHUB_OUTPUT"; echo "force=$force" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-python@v5
         if: steps.mode.outputs.skip == 'no'
@@ -145,6 +154,87 @@ jobs:
             exit 0
           fi
           git commit -q -m "Rebuild holdings setup tables ($(date -u +%F))"
+          for i in 1 2 3 4 5; do
+            git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0
+            sleep 10
+          done
+          exit 1
+
+  # ---- the short goals, one step per goal (a failure in one never stops the others); runs after the first job, with its own time limit
+  short:
+    needs: rebuild
+    if: always() && needs.rebuild.outputs.skip == 'no'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy pandas
+      - uses: actions/cache@v4
+        with:
+          path: cache/learn_bars.json.gz
+          key: learn-bars-${{ github.run_id }}-short
+          restore-keys: learn-bars-
+      - name: "Goal w2 (±10% within 10 trading days): monthly study when due, then the tables and Table E's forecast and finished setups"
+        continue-on-error: true
+        run: |
+          goals="${{ needs.rebuild.outputs.goals }}"; [ -n "$goals" ] || goals="m2 m1 w2 w1 w1s"
+          case " $goals " in *" w2 "*) ;; *) echo "not asked for"; exit 0 ;; esac
+          [ -f data/setups_study_w2.json ] || { echo "The monthly setups study for this goal has not run yet; skipping."; exit 0; }
+          s=$(date +%s); st=no; f=""
+          [ "${{ needs.rebuild.outputs.study_req }}" = yes ] && st=yes
+          [ -f data/holdings_study_w2.json ] || st=yes
+          python3 -c "import json,sys; m=json.load(open('data/edge_model_w2.json')); sys.exit(0 if m.get('cc_version') and all({'estimate', 'direction'} <= set(m.get('setup_' + s) or {}) for s in ('rise', 'fall')) else 1)" 2>/dev/null || st=yes
+          if [ "$st" = yes ]; then python3 scripts/holdings_study.py --goal w2; f="--force"; echo "study w2: $(( $(date +%s) - s )) s"; fi
+          python3 -c "import json,sys; sys.exit(0 if {'variants', 'no_edge'} <= set(json.load(open('data/holdings_study_w2.json')).get('fall', {})) else 1)" || python3 scripts/holdings_study.py --goal w2 --variants-only
+          [ "${{ needs.rebuild.outputs.force }}" = yes ] && f="--force"
+          python3 scripts/holdings_setups.py --goal w2 $f
+          echo "goal w2 in all: $(( $(date +%s) - s )) s"
+      - name: "Goal w1 (±10% within 5 trading days): monthly study when due, then the tables and Table F's forecast and finished setups"
+        continue-on-error: true
+        run: |
+          goals="${{ needs.rebuild.outputs.goals }}"; [ -n "$goals" ] || goals="m2 m1 w2 w1 w1s"
+          case " $goals " in *" w1 "*) ;; *) echo "not asked for"; exit 0 ;; esac
+          [ -f data/setups_study_w1.json ] || { echo "The monthly setups study for this goal has not run yet; skipping."; exit 0; }
+          s=$(date +%s); st=no; f=""
+          [ "${{ needs.rebuild.outputs.study_req }}" = yes ] && st=yes
+          [ -f data/holdings_study_w1.json ] || st=yes
+          python3 -c "import json,sys; m=json.load(open('data/edge_model_w1.json')); sys.exit(0 if m.get('cc_version') and all({'estimate', 'direction'} <= set(m.get('setup_' + s) or {}) for s in ('rise', 'fall')) else 1)" 2>/dev/null || st=yes
+          if [ "$st" = yes ]; then python3 scripts/holdings_study.py --goal w1; f="--force"; echo "study w1: $(( $(date +%s) - s )) s"; fi
+          python3 -c "import json,sys; sys.exit(0 if {'variants', 'no_edge'} <= set(json.load(open('data/holdings_study_w1.json')).get('fall', {})) else 1)" || python3 scripts/holdings_study.py --goal w1 --variants-only
+          [ "${{ needs.rebuild.outputs.force }}" = yes ] && f="--force"
+          python3 scripts/holdings_setups.py --goal w1 $f
+          echo "goal w1 in all: $(( $(date +%s) - s )) s"
+      - name: "Goal w1s (±5% within 5 trading days): monthly study when due, then the tables and Table G's forecast and finished setups"
+        continue-on-error: true
+        run: |
+          goals="${{ needs.rebuild.outputs.goals }}"; [ -n "$goals" ] || goals="m2 m1 w2 w1 w1s"
+          case " $goals " in *" w1s "*) ;; *) echo "not asked for"; exit 0 ;; esac
+          [ -f data/setups_study_w1s.json ] || { echo "The monthly setups study for this goal has not run yet; skipping."; exit 0; }
+          s=$(date +%s); st=no; f=""
+          [ "${{ needs.rebuild.outputs.study_req }}" = yes ] && st=yes
+          [ -f data/holdings_study_w1s.json ] || st=yes
+          python3 -c "import json,sys; m=json.load(open('data/edge_model_w1s.json')); sys.exit(0 if m.get('cc_version') and all({'estimate', 'direction'} <= set(m.get('setup_' + s) or {}) for s in ('rise', 'fall')) else 1)" 2>/dev/null || st=yes
+          if [ "$st" = yes ]; then python3 scripts/holdings_study.py --goal w1s; f="--force"; echo "study w1s: $(( $(date +%s) - s )) s"; fi
+          python3 -c "import json,sys; sys.exit(0 if {'variants', 'no_edge'} <= set(json.load(open('data/holdings_study_w1s.json')).get('fall', {})) else 1)" || python3 scripts/holdings_study.py --goal w1s --variants-only
+          [ "${{ needs.rebuild.outputs.force }}" = yes ] && f="--force"
+          python3 scripts/holdings_setups.py --goal w1s $f
+          echo "goal w1s in all: $(( $(date +%s) - s )) s"
+      - name: Commit and push
+        run: |
+          git config user.name "holdings-setups-bot"
+          git config user.email "actions@users.noreply.github.com"
+          for g in w2 w1 w1s; do
+            for f in data/holdings_setups_$g.json data/holdings_log_$g.json data/holdings_setups_done_$g.json data/holdings_study_$g.json data/setups_forecast_$g.json data/edge_model_$g.json data/setups_done_$g.json; do
+              [ -f "$f" ] && git add "$f"
+            done
+          done
+          if git diff --cached --quiet; then echo "Nothing changed."; exit 0; fi
+          git commit -q -m "Rebuild short-goal holdings setup tables ($(date -u +%F))"
           for i in 1 2 3 4 5; do
             git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0
             sleep 10

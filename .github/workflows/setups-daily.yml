@@ -1,7 +1,8 @@
 name: Update setups before 20% rises (daily)
 
 # Rebuilds the list of current candidates (Table C of "Setups before 20% rises" on the Strategy tab, and Table D, the same setups judged on
-# +10% within 21 trading days: data/setups_m1.json) from completed daily candles,
+# +10% within 21 trading days: data/setups_m1.json; and Tables E, F and G, the same setups judged on +10% within 10 trading days, +10% within 5
+# and +5% within 5: data/setups_w2.json, data/setups_w1.json, data/setups_w1s.json, each in its own step) from completed daily candles,
 # once per trading day at 06:00 Stockholm time, Tuesday to Saturday, after all seven markets have closed.
 # 06:00 Stockholm is 05:00 UTC in winter and 04:00 UTC in summer, so there are runs at both and the script skips the one that
 # is too early (before 06:00 local) or that comes after the day's rebuild; a later fallback covers a dropped run.
@@ -18,9 +19,9 @@ on:
   workflow_dispatch:
     inputs:
       goals:
-        description: "Which tables: m2 = Table C (+20% within 42 trading days), m1 = Table D (+10% within 21)"
+        description: "Which tables: m2 = Table C (+20% within 42 trading days), m1 = Table D (+10% within 21), w2 = Table E (+10% within 10), w1 = Table F (+10% within 5), w1s = Table G (+5% within 5)"
         type: string
-        default: "m2 m1"
+        default: "m2 m1 w2 w1 w1s"
 
 permissions:
   contents: write
@@ -41,15 +42,34 @@ jobs:
       - run: pip install numpy pandas
       - name: Rebuild the candidates
         run: |
-          goals="${{ inputs.goals }}"; [ -n "$goals" ] || goals="m2 m1"
+          goals="${{ inputs.goals }}"; [ -n "$goals" ] || goals="m2 m1 w2 w1 w1s"
           case " $goals " in *" m2 "*) python3 scripts/setups_daily.py ;; esac
           # Table D on its own: a failure there never holds back Table C
           case " $goals " in *" m1 "*) python3 scripts/setups_daily.py --goal m1 || echo "::warning::Table D (one-month candidates) failed" ;; esac
+      # Table E on its own step: a failure there never holds back the other tables
+      - name: Rebuild Table E (+10% within 10 trading days)
+        continue-on-error: true
+        run: |
+          goals="${{ inputs.goals }}"; [ -n "$goals" ] || goals="m2 m1 w2 w1 w1s"
+          case " $goals " in *" w2 "*) s=$(date +%s); python3 scripts/setups_daily.py --goal w2; echo "Table E: $(( $(date +%s) - s )) s" ;; esac
+      # Table F on its own step: a failure there never holds back the other tables
+      - name: Rebuild Table F (+10% within 5 trading days)
+        continue-on-error: true
+        run: |
+          goals="${{ inputs.goals }}"; [ -n "$goals" ] || goals="m2 m1 w2 w1 w1s"
+          case " $goals " in *" w1 "*) s=$(date +%s); python3 scripts/setups_daily.py --goal w1; echo "Table F: $(( $(date +%s) - s )) s" ;; esac
+      # Table G on its own step: a failure there never holds back the other tables
+      - name: Rebuild Table G (+5% within 5 trading days)
+        continue-on-error: true
+        run: |
+          goals="${{ inputs.goals }}"; [ -n "$goals" ] || goals="m2 m1 w2 w1 w1s"
+          case " $goals " in *" w1s "*) s=$(date +%s); python3 scripts/setups_daily.py --goal w1s; echo "Table G: $(( $(date +%s) - s )) s" ;; esac
       - name: Commit and push
         run: |
           git config user.name "setups-bot"
           git config user.email "actions@users.noreply.github.com"
-          for f in data/setups.json data/setups_log.json data/setups_m1.json data/setups_log_m1.json; do [ -f "$f" ] && git add "$f"; done
+          for f in data/setups.json data/setups_log.json data/setups_m1.json data/setups_log_m1.json \
+                   data/setups_w2.json data/setups_log_w2.json data/setups_w1.json data/setups_log_w1.json data/setups_w1s.json data/setups_log_w1s.json; do [ -f "$f" ] && git add "$f"; done
           if git diff --cached --quiet; then
             echo "Nothing changed."
             exit 0

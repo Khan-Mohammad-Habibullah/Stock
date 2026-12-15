@@ -263,7 +263,7 @@ def main():
     ap.add_argument("--dump")
     ap.add_argument("--out")
     ap.add_argument("--edge")
-    ap.add_argument("--goal", default="m2", help="m2: 20%% within 42 trading days; m1: 10%% within 21")
+    ap.add_argument("--goal", default="m2", help="m2: 20%% within 42 trading days; m1: 10%% within 21; w2: 10%% within 10; w1: 10%% within 5; w1s: 5%% within 5")
     ap.add_argument("--learn-cache", default=LL.CACHE, help="cached bars of the wider learning list (fetched when missing or older than 3 days)")
     ap.add_argument("--learn-dump", help="offline: use this wider learning list file as it is")
     ap.add_argument("--rank-to", type=int, default=LL.RANK_TO, help="the wider learning list's last rank per market (71-200)")

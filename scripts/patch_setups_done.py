@@ -296,6 +296,9 @@ BLOCK = BEGIN + r'''
   const go = () => {
     make({ pre: 'sux', su: '__su', file: 'data/setups_done.json', goal: 20, days: 42, name: 'Table C', startId: 'su-c-note', endId: 'su-rm', store: 'st.inner.setups2', candLabel: 'Current candidates (Table C)', shownId: 'su-c-shown' });
     make({ pre: 'sdx', su: '__sd', file: 'data/setups_done_m1.json', goal: 10, days: 21, name: 'Table D', startId: 'sd-c-note', endId: 'sd-rm', store: 'st.inner.setups1', candLabel: 'Current candidates (Table D)', shownId: 'sd-c-shown' });
+    make({ pre: 'sex', su: '__se', file: 'data/setups_done_w2.json', goal: 10, days: 10, name: 'Table E', startId: 'se-c-note', endId: 'se-rm', store: 'st.inner.setupsw2', candLabel: 'Current candidates (Table E)', shownId: 'se-c-shown' });
+    make({ pre: 'sfx', su: '__sf', file: 'data/setups_done_w1.json', goal: 10, days: 5, name: 'Table F', startId: 'sf-c-note', endId: 'sf-rm', store: 'st.inner.setupsw1', candLabel: 'Current candidates (Table F)', shownId: 'sf-c-shown' });
+    make({ pre: 'sgx', su: '__sg', file: 'data/setups_done_w1s.json', goal: 5, days: 5, name: 'Table G', startId: 'sg-c-note', endId: 'sg-rm', store: 'st.inner.setupsw1s', candLabel: 'Current candidates (Table G)', shownId: 'sg-c-shown' });
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go); else go();
 })();

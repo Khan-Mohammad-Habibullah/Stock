@@ -28,10 +28,15 @@ BLOCK = BEGIN + r'''
   const SLOTS = [
     { after: 'hsx-up-edge', goal: 'm2', side: 'rise', where: 'holdings' }, { after: 'hsx-fall-edge', goal: 'm2', side: 'fall', where: 'holdings' },
     { after: 'hsm-up-edge', goal: 'm1', side: 'rise', where: 'holdings' }, { after: 'hsm-fall-edge', goal: 'm1', side: 'fall', where: 'holdings' },
+    { after: 'hw2-up-edge', goal: 'w2', side: 'rise', where: 'holdings' }, { after: 'hw2-fall-edge', goal: 'w2', side: 'fall', where: 'holdings' },
+    { after: 'hw1-up-edge', goal: 'w1', side: 'rise', where: 'holdings' }, { after: 'hw1-fall-edge', goal: 'w1', side: 'fall', where: 'holdings' },
+    { after: 'hw1s-up-edge', goal: 'w1s', side: 'rise', where: 'holdings' }, { after: 'hw1s-fall-edge', goal: 'w1s', side: 'fall', where: 'holdings' },
     { after: 'su-c-sig', goal: 'm2', side: 'rise', where: 'table', name: 'Table C' }, { after: 'sd-c-sig', goal: 'm1', side: 'rise', where: 'table', name: 'Table D' },
+    { after: 'se-c-sig', goal: 'w2', side: 'rise', where: 'table', name: 'Table E' }, { after: 'sf-c-sig', goal: 'w1', side: 'rise', where: 'table', name: 'Table F' }, { after: 'sg-c-sig', goal: 'w1s', side: 'rise', where: 'table', name: 'Table G' },
   ];
-  const GOAL = { m2: { rise: '+20%', fall: '20% fall', days: 42 }, m1: { rise: '+10%', fall: '10% fall', days: 21 } };
-  const FILE = { m2: 'data/holdings_setups.json', m1: 'data/holdings_setups_m1.json' };
+  const GOAL = { m2: { rise: '+20%', fall: '20% fall', days: 42 }, m1: { rise: '+10%', fall: '10% fall', days: 21 },
+    w2: { rise: '+10%', fall: '10% fall', days: 10 }, w1: { rise: '+10%', fall: '10% fall', days: 5 }, w1s: { rise: '+5%', fall: '5% fall', days: 5 } };
+  const FILE = { m2: 'data/holdings_setups.json', m1: 'data/holdings_setups_m1.json', w2: 'data/holdings_setups_w2.json', w1: 'data/holdings_setups_w1.json', w1s: 'data/holdings_setups_w1s.json' };
   const LABEL = { a: 'the study stocks', b: 'the added stocks (ranks 71–200)', c: 'holdings outside the study list' };
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
   const D = {};
@@ -93,7 +98,7 @@ BLOCK = BEGIN + r'''
     p.replaceChildren(head, det);
   }
   async function load() {
-    await Promise.all(['m2', 'm1'].map(async (g) => {
+    await Promise.all(Object.keys(FILE).map(async (g) => {
       try { const r = await fetch(FILE[g] + '?t=' + Math.floor(Date.now() / 60000), { cache: 'no-cache' }); if (r.ok) D[g] = await r.json(); } catch (e) { /* keep the last data */ }
     }));
     SLOTS.forEach(fill);

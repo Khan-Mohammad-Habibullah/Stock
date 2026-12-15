@@ -114,7 +114,7 @@ def main():
     ap.add_argument("--study")
     ap.add_argument("--log")
     ap.add_argument("--edge", help="the signal-strength model (default data/edge_model.json, _m1 for the one-month goal)")
-    ap.add_argument("--goal", default="m2", help="m2: +20%% within 42 trading days (Table C); m1: +10%% within 21 (Table D)")
+    ap.add_argument("--goal", default="m2", help="m2: +20%% within 42 trading days (Table C); m1: +10%% within 21 (Table D); w2: +10%% within 10 (Table E); w1: +10%% within 5 (Table F); w1s: +5%% within 5 (Table G)")
     a = ap.parse_args()
     GL = G.use(a.goal)
     a.out, a.study, a.log = a.out or G.path("data/setups.json"), a.study or G.path("data/setups_study.json"), a.log or G.path("data/setups_log.json")

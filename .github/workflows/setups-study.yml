@@ -2,16 +2,18 @@ name: Rerun the setups study (monthly)
 
 # Reruns the historical study behind Tables A and B of "Setups before 20% rises" on the first weekend of each month
 # (Saturday the 1st-7th, or Sunday the 1st when the Saturday fell in the previous month). Table C's success rates follow the latest study.
-# The same study judged on +10% within 21 trading days (data/setups_study_m1.json) is behind Table D and the one-month holdings tables.
+# The same study judged on +10% within 21 trading days (data/setups_study_m1.json) is behind Table D and the one-month holdings tables; judged on
+# +10% within 10 and 5 trading days and +5% within 5 (data/setups_study_w2.json, _w1, _w1s), behind Tables E, F and G and the short-goal
+# holdings tables, each in its own step so a failure in one goal does not stop the others.
 on:
   schedule:
     - cron: "0 7 * * 6,0"
   workflow_dispatch:
     inputs:
       goals:
-        description: "Which studies: m2 = +20% within 42 trading days (Tables A-C), m1 = +10% within 21 (Table D)"
+        description: "Which studies: m2 = +20% within 42 trading days (Tables A-C), m1 = +10% within 21 (Table D), w2 = +10% within 10 (Table E), w1 = +10% within 5 (Table F), w1s = +5% within 5 (Table G)"
         type: string
-        default: "m2 m1"
+        default: "m2 m1 w2 w1 w1s"
       marks_only:
         description: "Only add this month's \"no edge\" marks to the existing study files (no rerun of the study)"
         type: boolean
@@ -50,16 +52,38 @@ jobs:
       - name: Run the study
         if: steps.gate.outputs.run == 'yes'
         run: |
-          goals="${{ inputs.goals }}"; [ -n "$goals" ] || goals="m2 m1"
+          goals="${{ inputs.goals }}"; [ -n "$goals" ] || goals="m2 m1 w2 w1 w1s"
           m=""; [ "${{ inputs.marks_only }}" = "true" ] && m="--marks-only"
           case " $goals " in *" m2 "*) python3 scripts/setups_study.py $m ;; esac
           case " $goals " in *" m1 "*) python3 scripts/setups_study.py --goal m1 $m || echo "::warning::the one-month study failed" ;; esac
+      - name: Run the study for Table E (+10% within 10 trading days)
+        if: steps.gate.outputs.run == 'yes'
+        continue-on-error: true
+        run: |
+          goals="${{ inputs.goals }}"; [ -n "$goals" ] || goals="m2 m1 w2 w1 w1s"
+          m=""; [ "${{ inputs.marks_only }}" = "true" ] && m="--marks-only"
+          case " $goals " in *" w2 "*) s=$(date +%s); python3 scripts/setups_study.py --goal w2 $m; echo "study w2: $(( $(date +%s) - s )) s" ;; esac
+      - name: Run the study for Table F (+10% within 5 trading days)
+        if: steps.gate.outputs.run == 'yes'
+        continue-on-error: true
+        run: |
+          goals="${{ inputs.goals }}"; [ -n "$goals" ] || goals="m2 m1 w2 w1 w1s"
+          m=""; [ "${{ inputs.marks_only }}" = "true" ] && m="--marks-only"
+          case " $goals " in *" w1 "*) s=$(date +%s); python3 scripts/setups_study.py --goal w1 $m; echo "study w1: $(( $(date +%s) - s )) s" ;; esac
+      - name: Run the study for Table G (+5% within 5 trading days)
+        if: steps.gate.outputs.run == 'yes'
+        continue-on-error: true
+        run: |
+          goals="${{ inputs.goals }}"; [ -n "$goals" ] || goals="m2 m1 w2 w1 w1s"
+          m=""; [ "${{ inputs.marks_only }}" = "true" ] && m="--marks-only"
+          case " $goals " in *" w1s "*) s=$(date +%s); python3 scripts/setups_study.py --goal w1s $m; echo "study w1s: $(( $(date +%s) - s )) s" ;; esac
       - name: Commit and push
         if: steps.gate.outputs.run == 'yes'
         run: |
           git config user.name "setups-bot"
           git config user.email "actions@users.noreply.github.com"
-          for f in data/setups_study.json data/setups.json data/setups_study_m1.json data/setups_m1.json; do [ -f "$f" ] && git add "$f"; done
+          for f in data/setups_study.json data/setups.json data/setups_study_m1.json data/setups_m1.json data/setups_study_w2.json data/setups_w2.json \
+                   data/setups_study_w1.json data/setups_w1.json data/setups_study_w1s.json data/setups_w1s.json; do [ -f "$f" ] && git add "$f"; done
           if git diff --cached --quiet; then
             echo "Nothing changed."
             exit 0
