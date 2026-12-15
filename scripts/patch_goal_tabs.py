@@ -6,7 +6,8 @@ Each new goal gets a copy of the one-month tabs, with its own ids, data files (*
     one-month holdings setup tables: rise, fall and finished tables, signal strength, estimates, no-edge groups, variants, colors, Still
     matching, live records; element ids hw2-, hw1-, hw1s- instead of hsm-);
   * Strategy: "Setups: +10% in 2 weeks", "Setups: +10% in 1 week", "Setups: +5% in 1 week" after "Setups: +10% in 1 month" (a copy of
-    Table D's section: the setups and how they did, current candidates Table E, F and G with their no-edge group; ids se-, sf-, sg-).
+    Table D's section: the setups and how they did, current candidates Table E, F and G with their no-edge group; ids se-, sf-, sg-),
+    plus historical examples for the goal (Table B of the two-month tab, from the goal's study; the one-month section has none).
 The copies are made from the one-month blocks as the other patches leave them, so they carry every feature those blocks have. Run this
 patch LAST, and run it with --remove FIRST in the patch sequence: the other patches expect only the two original goals on the page (they
 count the one-month blocks' texts), so the copies are taken out before them and made again after them. The shared parts (live matching,
@@ -95,6 +96,54 @@ def css(x):
             "  </style>\n") % dict(p=p, s=s)
 
 
+def examples_html(x):
+    """Historical examples for goal x (Table B of the two-month tab, for this goal): after "How each setup did"."""
+    return ('    <details class="scr-how %(s)s-rates" id="%(s)s-ex-box">\n'
+            '      <summary>Historical examples for +%(pct)s within %(a)s: recent past setup days that reached it and that did not (all markets or the market picked below)</summary>\n'
+            '      <p class="hs-note" id="%(s)s-b-note"></p>\n'
+            '      <div class="tbl-wrap"><table class="hold scr" id="%(s)s-b"><thead></thead><tbody></tbody></table></div>\n'
+            '    </details>\n') % dict(s=x["sp"], pct=x["pct"], a=x["a_span"])
+
+
+def examples_js(x):
+    """The script of examples_html(x), inside the copied Table D script (its helpers and state). Drawn only while the box is open,
+    and again only when the market or the study changes (the table is redrawn every minute for the live prices)."""
+    return ("""    // ---- historical examples for this goal (scripts/patch_goal_tabs.py): the study's most recent hits and misses per setup and market
+    const exRows = () => (SU.study && SU.study.examples ? SU.study.examples.filter((e) => inMkt(e.market, SU.mC)).map((e) => Object.assign(e, { _k: e.setup + e.sym + e.date })) : []);
+    SU.B = SU.B || { k: 'date', dir: -1, open: null };
+    const drawB = table('%(s)s-b', SU.B, [
+      { k: 'name', label: 'Stock', val: (e) => e.name, cell: (e) => nameTd(e.sym, e.name) },
+      { k: 'market', label: 'Market', cls: 'sec', val: (e) => e.market, cell: (e) => e.market },
+      { k: 'setup', label: 'Setup', cls: 'sm', val: (e) => setupName(e.setup), cell: (e) => setupName(e.setup) },
+      { k: 'date', label: 'Setup date', dir: -1, val: (e) => e.date, cell: (e) => dTxt(e.date) },
+      { k: 'price', label: 'Price at setup', cls: 'num sec', val: (e) => e.price, cell: (e) => pxTxt(e.price, e.cur) },
+      { k: 'peak', label: 'Peak price (within %(d)d trading days)', cls: 'num sec', val: (e) => e.peak, cell: (e) => pxTxt(e.peak, e.cur) },
+      { k: 'gain', label: 'Gain to peak', cls: 'num', dir: -1, val: (e) => e.gain, cell: (e) => sgn(e.gain) },
+      { k: 'days', label: 'Days to +%(pct)s', cls: 'num sec', val: (e) => e.days, cell: (e) => (e.days == null ? '—' : String(e.days)) },
+      { k: 'why', label: 'Before the move', cls: 'why sec', val: (e) => e.why, cell: (e) => { const c = td(e.why.length > 120 ? e.why.slice(0, 117) + '…' : e.why, 'why sec'); c.title = e.why; return c; } },
+      { k: 'earn', label: 'Earnings in the %(d)d trading days', cls: 'sec', val: (e) => (e.earnings ? 1 : 0), cell: (e) => (e.earnings == null ? '—' : e.earnings ? 'Likely yes' : 'No sign'), tip: 'Inferred: a day with a price gap of 4%% or more on at least 2.5 times the usual volume. Past earnings dates are not in the data.' },
+      { k: 'out', label: 'Outcome (+%(pct)s within %(d)d trading days)', val: (e) => e.outcome, cell: (e) => chipTd(e.outcome === 'hit' ? 'Reached' : 'Missed', e.outcome === 'hit' ? 'b2' : 'e1') },
+    ], exRows, (e) => {
+      const w = document.createElement('div');
+      w.append(para(setupName(e.setup) + ' · ' + e.market + ' · setup day ' + dTxt(e.date) + ' at ' + pxTxt(e.price, e.cur) + (e.breakout ? ' · level crossed ' + pxTxt(e.breakout, e.cur) : '') + ' · highest close in the next %(d)d trading days ' + pxTxt(e.peak, e.cur) + ' (' + sgn(e.gain) + '), largest dip on the way ' + sgn(e.drop) + ' · goal +%(pct)s within %(d)d trading days: ' + (e.outcome === 'hit' ? 'reached' : 'missed') + '.'));
+      const ul = document.createElement('ul'); ul.className = 'su-list'; e.why.split('; ').forEach((t) => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
+      w.appendChild(ul); return w;
+    }, (e) => e._k, () => (SU.study ? 'No examples match.' : 'Loading…'));
+    let exKey = null;
+    function drawEx() {
+      const box = $('%(s)s-ex-box'); if (!box || !box.open || !SU.study) return;
+      const k = SU.mC + '|' + (SU.study.built || ''); if (k === exKey) return; exKey = k;
+      $('%(s)s-b-note').textContent = 'For each setup and market, the six most recent past setup days that reached +%(pct)s within %(d)d trading days and the six most recent that did not (three of each for a variant), from this goal’s monthly study; not picked for how good they look. Click a row for what the chart looked like going in, using only data up to the setup day.';
+      drawB();
+    }
+    $('%(s)s-ex-box').addEventListener('toggle', drawEx);
+""") % dict(s=x["sp"], pct=x["pct"], d=x["days"])
+
+
+EX_CALL = "      drawRates(); const nc = drawC(); drawR();\n"
+EX_FN = "    function drawAll() {\n"
+
+
 def remove(s):
     s = re.sub(r"<!-- BEGIN goal tabs: ([\w-]+) \(scripts/patch_goal_tabs\.py\) -->\n.*?<!-- END goal tabs: \1 -->\n", "", s, flags=re.S)
     s = re.sub(r"  // BEGIN goal tabs: ([\w-]+) \(scripts/patch_goal_tabs\.py\)\n.*?  // END goal tabs: \1\n", "", s, flags=re.S)
@@ -143,10 +192,18 @@ def main():
         hpane.append(MB % x["g"] + '  <div class="subpane" id="sub-%s" role="tabpanel" aria-labelledby="st-%s" hidden>\n' % (x["sub"], x["sub"]) + css(x)
                      + '  <section class="hs-card hs-setups" id="hsetups-%s">\n' % x["g"] + h + "\n  </section>\n  </div>\n" + ME % x["g"])
         d = goalify(DH, x, "s").replace(goalify(D_BEGIN, x, "s"), "<!-- %s: a copy of Table D's section -->" % x["tab"]).replace(goalify(D_END, x, "s"), "<!-- end of %s -->" % x["tab"])
+        ra = d.find('id="%s-rates"' % x["sp"])
+        rz = d.find("    </details>\n", ra)
+        if ra < 0 or rz < 0:
+            sys.exit("goal tabs: cannot find the rates box of %s" % x["tab"])
+        d = d[:rz + len("    </details>\n")] + examples_html(x) + d[rz + len("    </details>\n"):]
         spane.append(MB % x["g"] + '  <div class="subpane" id="sub-strategy-%s" role="tabpanel" aria-labelledby="st-strategy-%s" hidden>\n' % (x["sub"], x["sub"])
                      + d + "\n  </div>\n" + ME % x["g"])
         j = goalify(DJ, x, "s").replace(goalify(J_BEGIN, x, "s"), "  // %s: a copy of Table D's script (scripts/patch_goal_tabs.py)\n" % x["tab"]) \
             .replace(goalify(J_END, x, "s"), "  // end of %s\n" % x["tab"])
+        if j.count(EX_FN) != 1 or j.count(EX_CALL) != 1:
+            sys.exit("goal tabs: cannot find where %s's script draws its tables" % x["tab"])
+        j = j.replace(EX_FN, examples_js(x) + EX_FN).replace(EX_CALL, EX_CALL.replace("drawR();", "drawR(); drawEx();"))
         sjs.append(JB % x["g"] + j + JE % x["g"])
     s = s.replace(hb, hb + MB % "holdings-buttons" + "".join(hbtn) + ME % "holdings-buttons", 1)
     s = s.replace(sb, sb + MB % "strategy-buttons" + "".join(sbtn) + ME % "strategy-buttons", 1)

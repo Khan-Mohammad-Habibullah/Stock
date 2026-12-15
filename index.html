@@ -4972,6 +4972,11 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       <p class="hs-note" id="se-a-note"></p>
       <div class="tbl-wrap"><table class="hold scr" id="se-a"><thead></thead><tbody></tbody></table></div>
     </details>
+    <details class="scr-how se-rates" id="se-ex-box">
+      <summary>Historical examples for +10% within two weeks: recent past setup days that reached it and that did not (all markets or the market picked below)</summary>
+      <p class="hs-note" id="se-b-note"></p>
+      <div class="tbl-wrap"><table class="hold scr" id="se-b"><thead></thead><tbody></tbody></table></div>
+    </details>
 
     <p class="su-band">Today &middot; current candidates &middot; the list is rebuilt once a trading day, Tuesday to Saturday at 06:00 Stockholm time</p>
     <h3>Table E &ndash; Current candidates for +10% within two weeks, as of the latest close</h3>
@@ -5023,6 +5028,11 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       <p class="hs-note" id="sf-a-note"></p>
       <div class="tbl-wrap"><table class="hold scr" id="sf-a"><thead></thead><tbody></tbody></table></div>
     </details>
+    <details class="scr-how sf-rates" id="sf-ex-box">
+      <summary>Historical examples for +10% within a week: recent past setup days that reached it and that did not (all markets or the market picked below)</summary>
+      <p class="hs-note" id="sf-b-note"></p>
+      <div class="tbl-wrap"><table class="hold scr" id="sf-b"><thead></thead><tbody></tbody></table></div>
+    </details>
 
     <p class="su-band">Today &middot; current candidates &middot; the list is rebuilt once a trading day, Tuesday to Saturday at 06:00 Stockholm time</p>
     <h3>Table F &ndash; Current candidates for +10% within one week, as of the latest close</h3>
@@ -5073,6 +5083,11 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       <summary>How each setup did for +5% within a week (history, all markets or the market picked below)</summary>
       <p class="hs-note" id="sg-a-note"></p>
       <div class="tbl-wrap"><table class="hold scr" id="sg-a"><thead></thead><tbody></tbody></table></div>
+    </details>
+    <details class="scr-how sg-rates" id="sg-ex-box">
+      <summary>Historical examples for +5% within a week: recent past setup days that reached it and that did not (all markets or the market picked below)</summary>
+      <p class="hs-note" id="sg-b-note"></p>
+      <div class="tbl-wrap"><table class="hold scr" id="sg-b"><thead></thead><tbody></tbody></table></div>
     </details>
 
     <p class="su-band">Today &middot; current candidates &middot; the list is rebuilt once a trading day, Tuesday to Saturday at 06:00 Stockholm time</p>
@@ -9352,9 +9367,38 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         el.textContent = txt;
       } else if (SU.err) { const el = $('se-status'); el.className = 'hs-note su-warn'; el.textContent = '⚠ ' + SU.err; }
     }
+    // ---- historical examples for this goal (scripts/patch_goal_tabs.py): the study's most recent hits and misses per setup and market
+    const exRows = () => (SU.study && SU.study.examples ? SU.study.examples.filter((e) => inMkt(e.market, SU.mC)).map((e) => Object.assign(e, { _k: e.setup + e.sym + e.date })) : []);
+    SU.B = SU.B || { k: 'date', dir: -1, open: null };
+    const drawB = table('se-b', SU.B, [
+      { k: 'name', label: 'Stock', val: (e) => e.name, cell: (e) => nameTd(e.sym, e.name) },
+      { k: 'market', label: 'Market', cls: 'sec', val: (e) => e.market, cell: (e) => e.market },
+      { k: 'setup', label: 'Setup', cls: 'sm', val: (e) => setupName(e.setup), cell: (e) => setupName(e.setup) },
+      { k: 'date', label: 'Setup date', dir: -1, val: (e) => e.date, cell: (e) => dTxt(e.date) },
+      { k: 'price', label: 'Price at setup', cls: 'num sec', val: (e) => e.price, cell: (e) => pxTxt(e.price, e.cur) },
+      { k: 'peak', label: 'Peak price (within 10 trading days)', cls: 'num sec', val: (e) => e.peak, cell: (e) => pxTxt(e.peak, e.cur) },
+      { k: 'gain', label: 'Gain to peak', cls: 'num', dir: -1, val: (e) => e.gain, cell: (e) => sgn(e.gain) },
+      { k: 'days', label: 'Days to +10%', cls: 'num sec', val: (e) => e.days, cell: (e) => (e.days == null ? '—' : String(e.days)) },
+      { k: 'why', label: 'Before the move', cls: 'why sec', val: (e) => e.why, cell: (e) => { const c = td(e.why.length > 120 ? e.why.slice(0, 117) + '…' : e.why, 'why sec'); c.title = e.why; return c; } },
+      { k: 'earn', label: 'Earnings in the 10 trading days', cls: 'sec', val: (e) => (e.earnings ? 1 : 0), cell: (e) => (e.earnings == null ? '—' : e.earnings ? 'Likely yes' : 'No sign'), tip: 'Inferred: a day with a price gap of 4% or more on at least 2.5 times the usual volume. Past earnings dates are not in the data.' },
+      { k: 'out', label: 'Outcome (+10% within 10 trading days)', val: (e) => e.outcome, cell: (e) => chipTd(e.outcome === 'hit' ? 'Reached' : 'Missed', e.outcome === 'hit' ? 'b2' : 'e1') },
+    ], exRows, (e) => {
+      const w = document.createElement('div');
+      w.append(para(setupName(e.setup) + ' · ' + e.market + ' · setup day ' + dTxt(e.date) + ' at ' + pxTxt(e.price, e.cur) + (e.breakout ? ' · level crossed ' + pxTxt(e.breakout, e.cur) : '') + ' · highest close in the next 10 trading days ' + pxTxt(e.peak, e.cur) + ' (' + sgn(e.gain) + '), largest dip on the way ' + sgn(e.drop) + ' · goal +10% within 10 trading days: ' + (e.outcome === 'hit' ? 'reached' : 'missed') + '.'));
+      const ul = document.createElement('ul'); ul.className = 'su-list'; e.why.split('; ').forEach((t) => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
+      w.appendChild(ul); return w;
+    }, (e) => e._k, () => (SU.study ? 'No examples match.' : 'Loading…'));
+    let exKey = null;
+    function drawEx() {
+      const box = $('se-ex-box'); if (!box || !box.open || !SU.study) return;
+      const k = SU.mC + '|' + (SU.study.built || ''); if (k === exKey) return; exKey = k;
+      $('se-b-note').textContent = 'For each setup and market, the six most recent past setup days that reached +10% within 10 trading days and the six most recent that did not (three of each for a variant), from this goal’s monthly study; not picked for how good they look. Click a row for what the chart looked like going in, using only data up to the setup day.';
+      drawB();
+    }
+    $('se-ex-box').addEventListener('toggle', drawEx);
     function drawAll() {
       document.querySelectorAll('#se-tabs-c button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === SU.mC)));
-      drawRates(); const nc = drawC(); drawR();
+      drawRates(); const nc = drawC(); drawR(); drawEx();
       $('se-c-shown').textContent = SU.cur ? nc + ' candidates shown' + (SU.neN ? ' · ' + SU.neN + ' with no edge in the group below the table' : '') : '';
     }
     ['All'].concat(MARKETS).forEach((m) => {
@@ -9803,9 +9847,38 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         el.textContent = txt;
       } else if (SU.err) { const el = $('sf-status'); el.className = 'hs-note su-warn'; el.textContent = '⚠ ' + SU.err; }
     }
+    // ---- historical examples for this goal (scripts/patch_goal_tabs.py): the study's most recent hits and misses per setup and market
+    const exRows = () => (SU.study && SU.study.examples ? SU.study.examples.filter((e) => inMkt(e.market, SU.mC)).map((e) => Object.assign(e, { _k: e.setup + e.sym + e.date })) : []);
+    SU.B = SU.B || { k: 'date', dir: -1, open: null };
+    const drawB = table('sf-b', SU.B, [
+      { k: 'name', label: 'Stock', val: (e) => e.name, cell: (e) => nameTd(e.sym, e.name) },
+      { k: 'market', label: 'Market', cls: 'sec', val: (e) => e.market, cell: (e) => e.market },
+      { k: 'setup', label: 'Setup', cls: 'sm', val: (e) => setupName(e.setup), cell: (e) => setupName(e.setup) },
+      { k: 'date', label: 'Setup date', dir: -1, val: (e) => e.date, cell: (e) => dTxt(e.date) },
+      { k: 'price', label: 'Price at setup', cls: 'num sec', val: (e) => e.price, cell: (e) => pxTxt(e.price, e.cur) },
+      { k: 'peak', label: 'Peak price (within 5 trading days)', cls: 'num sec', val: (e) => e.peak, cell: (e) => pxTxt(e.peak, e.cur) },
+      { k: 'gain', label: 'Gain to peak', cls: 'num', dir: -1, val: (e) => e.gain, cell: (e) => sgn(e.gain) },
+      { k: 'days', label: 'Days to +10%', cls: 'num sec', val: (e) => e.days, cell: (e) => (e.days == null ? '—' : String(e.days)) },
+      { k: 'why', label: 'Before the move', cls: 'why sec', val: (e) => e.why, cell: (e) => { const c = td(e.why.length > 120 ? e.why.slice(0, 117) + '…' : e.why, 'why sec'); c.title = e.why; return c; } },
+      { k: 'earn', label: 'Earnings in the 5 trading days', cls: 'sec', val: (e) => (e.earnings ? 1 : 0), cell: (e) => (e.earnings == null ? '—' : e.earnings ? 'Likely yes' : 'No sign'), tip: 'Inferred: a day with a price gap of 4% or more on at least 2.5 times the usual volume. Past earnings dates are not in the data.' },
+      { k: 'out', label: 'Outcome (+10% within 5 trading days)', val: (e) => e.outcome, cell: (e) => chipTd(e.outcome === 'hit' ? 'Reached' : 'Missed', e.outcome === 'hit' ? 'b2' : 'e1') },
+    ], exRows, (e) => {
+      const w = document.createElement('div');
+      w.append(para(setupName(e.setup) + ' · ' + e.market + ' · setup day ' + dTxt(e.date) + ' at ' + pxTxt(e.price, e.cur) + (e.breakout ? ' · level crossed ' + pxTxt(e.breakout, e.cur) : '') + ' · highest close in the next 5 trading days ' + pxTxt(e.peak, e.cur) + ' (' + sgn(e.gain) + '), largest dip on the way ' + sgn(e.drop) + ' · goal +10% within 5 trading days: ' + (e.outcome === 'hit' ? 'reached' : 'missed') + '.'));
+      const ul = document.createElement('ul'); ul.className = 'su-list'; e.why.split('; ').forEach((t) => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
+      w.appendChild(ul); return w;
+    }, (e) => e._k, () => (SU.study ? 'No examples match.' : 'Loading…'));
+    let exKey = null;
+    function drawEx() {
+      const box = $('sf-ex-box'); if (!box || !box.open || !SU.study) return;
+      const k = SU.mC + '|' + (SU.study.built || ''); if (k === exKey) return; exKey = k;
+      $('sf-b-note').textContent = 'For each setup and market, the six most recent past setup days that reached +10% within 5 trading days and the six most recent that did not (three of each for a variant), from this goal’s monthly study; not picked for how good they look. Click a row for what the chart looked like going in, using only data up to the setup day.';
+      drawB();
+    }
+    $('sf-ex-box').addEventListener('toggle', drawEx);
     function drawAll() {
       document.querySelectorAll('#sf-tabs-c button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === SU.mC)));
-      drawRates(); const nc = drawC(); drawR();
+      drawRates(); const nc = drawC(); drawR(); drawEx();
       $('sf-c-shown').textContent = SU.cur ? nc + ' candidates shown' + (SU.neN ? ' · ' + SU.neN + ' with no edge in the group below the table' : '') : '';
     }
     ['All'].concat(MARKETS).forEach((m) => {
@@ -10254,9 +10327,38 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         el.textContent = txt;
       } else if (SU.err) { const el = $('sg-status'); el.className = 'hs-note su-warn'; el.textContent = '⚠ ' + SU.err; }
     }
+    // ---- historical examples for this goal (scripts/patch_goal_tabs.py): the study's most recent hits and misses per setup and market
+    const exRows = () => (SU.study && SU.study.examples ? SU.study.examples.filter((e) => inMkt(e.market, SU.mC)).map((e) => Object.assign(e, { _k: e.setup + e.sym + e.date })) : []);
+    SU.B = SU.B || { k: 'date', dir: -1, open: null };
+    const drawB = table('sg-b', SU.B, [
+      { k: 'name', label: 'Stock', val: (e) => e.name, cell: (e) => nameTd(e.sym, e.name) },
+      { k: 'market', label: 'Market', cls: 'sec', val: (e) => e.market, cell: (e) => e.market },
+      { k: 'setup', label: 'Setup', cls: 'sm', val: (e) => setupName(e.setup), cell: (e) => setupName(e.setup) },
+      { k: 'date', label: 'Setup date', dir: -1, val: (e) => e.date, cell: (e) => dTxt(e.date) },
+      { k: 'price', label: 'Price at setup', cls: 'num sec', val: (e) => e.price, cell: (e) => pxTxt(e.price, e.cur) },
+      { k: 'peak', label: 'Peak price (within 5 trading days)', cls: 'num sec', val: (e) => e.peak, cell: (e) => pxTxt(e.peak, e.cur) },
+      { k: 'gain', label: 'Gain to peak', cls: 'num', dir: -1, val: (e) => e.gain, cell: (e) => sgn(e.gain) },
+      { k: 'days', label: 'Days to +5%', cls: 'num sec', val: (e) => e.days, cell: (e) => (e.days == null ? '—' : String(e.days)) },
+      { k: 'why', label: 'Before the move', cls: 'why sec', val: (e) => e.why, cell: (e) => { const c = td(e.why.length > 120 ? e.why.slice(0, 117) + '…' : e.why, 'why sec'); c.title = e.why; return c; } },
+      { k: 'earn', label: 'Earnings in the 5 trading days', cls: 'sec', val: (e) => (e.earnings ? 1 : 0), cell: (e) => (e.earnings == null ? '—' : e.earnings ? 'Likely yes' : 'No sign'), tip: 'Inferred: a day with a price gap of 4% or more on at least 2.5 times the usual volume. Past earnings dates are not in the data.' },
+      { k: 'out', label: 'Outcome (+5% within 5 trading days)', val: (e) => e.outcome, cell: (e) => chipTd(e.outcome === 'hit' ? 'Reached' : 'Missed', e.outcome === 'hit' ? 'b2' : 'e1') },
+    ], exRows, (e) => {
+      const w = document.createElement('div');
+      w.append(para(setupName(e.setup) + ' · ' + e.market + ' · setup day ' + dTxt(e.date) + ' at ' + pxTxt(e.price, e.cur) + (e.breakout ? ' · level crossed ' + pxTxt(e.breakout, e.cur) : '') + ' · highest close in the next 5 trading days ' + pxTxt(e.peak, e.cur) + ' (' + sgn(e.gain) + '), largest dip on the way ' + sgn(e.drop) + ' · goal +5% within 5 trading days: ' + (e.outcome === 'hit' ? 'reached' : 'missed') + '.'));
+      const ul = document.createElement('ul'); ul.className = 'su-list'; e.why.split('; ').forEach((t) => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
+      w.appendChild(ul); return w;
+    }, (e) => e._k, () => (SU.study ? 'No examples match.' : 'Loading…'));
+    let exKey = null;
+    function drawEx() {
+      const box = $('sg-ex-box'); if (!box || !box.open || !SU.study) return;
+      const k = SU.mC + '|' + (SU.study.built || ''); if (k === exKey) return; exKey = k;
+      $('sg-b-note').textContent = 'For each setup and market, the six most recent past setup days that reached +5% within 5 trading days and the six most recent that did not (three of each for a variant), from this goal’s monthly study; not picked for how good they look. Click a row for what the chart looked like going in, using only data up to the setup day.';
+      drawB();
+    }
+    $('sg-ex-box').addEventListener('toggle', drawEx);
     function drawAll() {
       document.querySelectorAll('#sg-tabs-c button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === SU.mC)));
-      drawRates(); const nc = drawC(); drawR();
+      drawRates(); const nc = drawC(); drawR(); drawEx();
       $('sg-c-shown').textContent = SU.cur ? nc + ' candidates shown' + (SU.neN ? ' · ' + SU.neN + ' with no edge in the group below the table' : '') : '';
     }
     ['All'].concat(MARKETS).forEach((m) => {
