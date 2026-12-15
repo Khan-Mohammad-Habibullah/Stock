@@ -31,7 +31,7 @@ import holdings_falls as HF    # noqa: E402
 PAGE = "index.html"
 BEGIN, END = "<!-- BEGIN live setup matching (scripts/patch_live_setups.py) -->", "<!-- END live setup matching -->"
 
-NAMES = {"rise": {k: SL.SETUPS[k]["name"] for k in SL.LIST}, "fall": {k: HF.FALL_RULES[k]["name"] for k in HF.FALL_ORDER}}   # the variants too
+NAMES = {"rise": {k: SL.SETUPS[k]["name"] for k in SL.LIST}, "fall": {k: HF.FALL_RULES[k]["name"] for k in HF.FALL_LIST}}   # the variants too
 
 CSS = r'''
   <style>

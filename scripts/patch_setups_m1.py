@@ -52,6 +52,11 @@ HTML = H_BEGIN + '''
       <span class="count" id="sd-c-shown"></span>
     </div>
     <div class="tbl-wrap"><table class="hold scr" id="sd-c"><thead></thead><tbody></tbody></table></div>
+    <details class="su-ne-box" id="sd-c-ne-box" hidden>
+      <summary id="sd-c-ne-sum">Setups with no edge over stocks of the same volatility</summary>
+      <p class="hs-note" id="sd-c-ne-note"></p>
+      <div class="tbl-wrap"><table class="hold scr" id="sd-c-ne"><thead></thead><tbody></tbody></table></div>
+    </details>
     <p class="hs-note" id="sd-c-live"></p>
     <p class="hs-note" id="sd-c-sig"></p>
     <p class="hs-note" id="sd-c-fc"></p>
@@ -65,7 +70,7 @@ HTML = H_BEGIN + '''
 TAIL = r'''
     // ---- how each setup did for this goal (data/setups_study_m1.json)
     const drawRates = table('sd-a', SU.A, [
-      { k: 'ord', label: 'Setup (rule)', val: (r) => r.ord, cell: (r) => { const c = document.createElement('td'); c.className = 'why'; const b = document.createElement('strong'); b.textContent = (varOf(r.k) ? '↳ ' : isNewGroup(r.k) ? NEW_KEYS[r.k] + ') ' : '') + (varOf(r.k) ? plainName(r.k) : setupName(r.k)); const p = document.createElement('div'); p.className = 'hs-note'; p.textContent = SU.study.setups[r.k].short; c.append(b); varChip(r.k, c); c.append(p); return c; } },
+      { k: 'ord', label: 'Setup (rule)', val: (r) => r.ord, cell: (r) => { const c = document.createElement('td'); c.className = 'why'; const b = document.createElement('strong'); b.textContent = (varOf(r.k) ? '↳ ' : isNewGroup(r.k) ? NEW_KEYS[r.k] + ') ' : '') + (varOf(r.k) ? plainName(r.k) : setupName(r.k)); const p = document.createElement('div'); p.className = 'hs-note'; p.textContent = SU.study.setups[r.k].short; c.append(b); varChip(r.k, c); noEdgeChip(r.k, c); c.append(p); return c; } },
       { k: 'n', label: 'Times it appeared', cls: 'num', dir: -1, val: (r) => r.st && r.st.n, cell: (r) => String(r.st ? r.st.n : '—'), tip: 'Setup days over the five years, counting at most one per stock every 21 trading days. Days whose 21-day outcome is not yet known are left out.' },
       { k: 'rate', label: 'Success rate (+10% within 21 trading days)', cls: 'num', dir: -1, val: (r) => r.st && r.st.rate, cell: (r) => rateTxt(r.st), tip: 'Share of those days after which the highest close of the next 21 trading days was at least 10% above the setup-day close. Shown only from 30 cases.' },
       { k: 'rev', label: 'Reversal rate', cls: 'num', val: (r) => r.st && r.st.rev, cell: (r) => revTxt(r.st), tip: 'Share of those days after which a close fell at least 5% below the setup-day close within the 21 trading days (cases whose 21 days have all passed). A case can reach +10% and reverse too. Shown only from 30 cases.' },
@@ -109,7 +114,7 @@ TAIL = r'''
     function drawAll() {
       document.querySelectorAll('#sd-tabs-c button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === SU.mC)));
       drawRates(); const nc = drawC(); drawR();
-      $('sd-c-shown').textContent = SU.cur ? nc + ' candidates shown' : '';
+      $('sd-c-shown').textContent = SU.cur ? nc + ' candidates shown' + (SU.neN ? ' · ' + SU.neN + ' with no edge in the group below the table' : '') : '';
     }
     ['All'].concat(MARKETS).forEach((m) => {
       const b = document.createElement('button'); b.type = 'button'; b.dataset.m = m; b.textContent = m === 'All' ? 'All markets' : m;

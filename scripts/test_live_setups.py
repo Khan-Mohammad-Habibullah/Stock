@@ -36,7 +36,7 @@ def main():
     F = {s: SL.features(s, b) for s, b in bars.items()}
     SL.add_washout(F, market_of, sector_of)
     for s in F:
-        F[s] = HF.apply_fall_rules(SL.apply_rules(F[s]))
+        F[s] = HF.apply_fall_rules(SL.apply_rules(F[s]), HF.FALL_LIST)
     # the test days: the last `days` dates that most stocks share, per market
     cases, stocks = [], {}
     for s, df in F.items():
@@ -56,7 +56,7 @@ def main():
                 cases.append([s, t, k])
         stocks[s] = st
     # what Python says on each test day
-    rise_keys, fall_keys = SL.LIST, HF.FALL_ORDER     # the twelve setups, their variants and the fall rules
+    rise_keys, fall_keys = SL.LIST, HF.FALL_LIST      # the twelve setups, their variants, the fall rules and the fall variant
     nz = lambda x: None if x is None or (isinstance(x, float) and np.isnan(x)) else float(x)
     exp = {}
     for s, df in F.items():

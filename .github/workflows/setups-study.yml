@@ -12,6 +12,10 @@ on:
         description: "Which studies: m2 = +20% within 42 trading days (Tables A-C), m1 = +10% within 21 (Table D)"
         type: string
         default: "m2 m1"
+      marks_only:
+        description: "Only add this month's \"no edge\" marks to the existing study files (no rerun of the study)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -47,8 +51,9 @@ jobs:
         if: steps.gate.outputs.run == 'yes'
         run: |
           goals="${{ inputs.goals }}"; [ -n "$goals" ] || goals="m2 m1"
-          case " $goals " in *" m2 "*) python3 scripts/setups_study.py ;; esac
-          case " $goals " in *" m1 "*) python3 scripts/setups_study.py --goal m1 || echo "::warning::the one-month study failed" ;; esac
+          m=""; [ "${{ inputs.marks_only }}" = "true" ] && m="--marks-only"
+          case " $goals " in *" m2 "*) python3 scripts/setups_study.py $m ;; esac
+          case " $goals " in *" m1 "*) python3 scripts/setups_study.py --goal m1 $m || echo "::warning::the one-month study failed" ;; esac
       - name: Commit and push
         if: steps.gate.outputs.run == 'yes'
         run: |
@@ -59,7 +64,8 @@ jobs:
             echo "Nothing changed."
             exit 0
           fi
-          git commit -q -m "Rerun setups study ($(date -u +%F))"
+          if [ "${{ inputs.marks_only }}" = "true" ]; then msg="Add no-edge marks to the setups study"; else msg="Rerun setups study"; fi
+          git commit -q -m "$msg ($(date -u +%F))"
           for i in 1 2 3 4 5; do
             git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0
             sleep 10

@@ -92,7 +92,7 @@ def study(A, U, bars):
                       days_q=([float(np.percentile(w.days.dropna(), q)) for q in (25, 50, 75)] if w.days.notna().sum() >= 10 else None),   # trading days to the first close at +20%: 25th, 50th, 75th percentile
                       n_train=len(tr), rate_train=(float(tr.hit.mean()) if len(tr) >= SL.MIN_CASES else None),
                       n_test=len(te), rate_test=(float(te.hit.mean()) if len(te) >= SL.MIN_CASES else None),
-                      matched_test=(float(te.mbase.mean()) if len(te) else None),
+                      matched_test=(float(te.mbase.mean()) if len(te) else None), matched_train=(float(tr.mbase.mean()) if len(tr) else None),
                       edge=(float(Y.hit.mean() - Y.mbase.mean()) if n >= SL.MIN_CASES else None),   # success rate minus the same-volatility base rate
                       weeks=weeks, busy=(float(mo.iloc[0] / n) if n else None), top_months=top, years=years,
                       # reversal: a close at least SL.REV below the setup-day close within the window (cases whose window is complete)
@@ -209,6 +209,47 @@ def confirm(stats):
     return out
 
 
+def no_edge(stats, prev=None):
+    """"No edge": a setup (or variant) whose success rate is below the base rate at the same volatility both before and from Jul 2024 (SPLIT),
+    all markets, for this goal. Rechecked every month: a setup marked last month stays marked until it beats that base rate in both periods
+    (mixed periods keep last month's mark; none before the first check). prev: {setup: the last study's mark}. Rates from the raw counts."""
+    st = {x["setup"]: x for x in stats if x["market"] == "All"}
+    out = {}
+    for k in SL.LIST:
+        x = st.get(k)
+        if not x:
+            continue
+        mt = x.get("matched_train")
+        if mt is None and x.get("n_train") and x.get("matched") is not None and x.get("matched_test") is not None:   # an older file: from the all-years and check-years means
+            mt = (x["matched"] * x["n"] - x["matched_test"] * x["n_test"]) / x["n_train"]
+        b = dict(rate=(x["hits_train"] / x["n_train"] if x.get("n_train") else None), base=mt, n=x.get("n_train"))
+        a = dict(rate=(x["hits_test"] / x["n_test"] if x.get("n_test") else None), base=x.get("matched_test"), n=x.get("n_test"))
+        al = dict(rate=(x["hits"] / x["n"] if x.get("n") else None), base=x.get("matched"), n=x.get("n"))
+        ok = all(v["rate"] is not None and v["base"] is not None for v in (b, a))
+        below = ok and b["rate"] < b["base"] and a["rate"] < a["base"]
+        above = ok and b["rate"] > b["base"] and a["rate"] > a["base"]
+        was = bool((prev or {}).get(k))
+        mark = True if below else False if above else was
+        out[k] = dict(no_edge=mark, before=b, since=a, all=al, was=was,
+                      why=("below its same-volatility base rate before and from Jul 2024" if below else "above its same-volatility base rate before and from Jul 2024" if above
+                           else ("below in one period only: kept from last month" if was else "below in one period only") if ok else "too few cases"))
+    return out
+
+
+def marks_only(a):
+    """--marks-only: add this month's "no edge" marks to the existing study file from its own counts, without rerunning the study (the rates,
+    the model, the combinations and the variants' check stay as the last study left them)."""
+    D = json.load(open(a.out))
+    prev = {k: v.get("no_edge") for k, v in D["setups"].items()}
+    ne = no_edge(D["stats"], prev)
+    for k, v in ne.items():
+        D["setups"][k].update(no_edge=v["no_edge"], edge_check=v)
+    D["no_edge"] = [k for k in D["order"] if (D["setups"].get(k) or {}).get("no_edge")]
+    D["no_edge_built"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="minutes")
+    json.dump(D, open(a.out, "w"), separators=(",", ":"))
+    print("no edge (%s):" % a.goal, ", ".join("%s %s" % (k, ne[k]["why"]) for k in D["no_edge"]) or "none")
+
+
 def notes(U, bars, err):
     out = []
     for mk, rows in U.items():
@@ -228,9 +269,16 @@ def main():
     ap.add_argument("--dump")
     ap.add_argument("--out")
     ap.add_argument("--goal", default="m2", help="m2: +20%% within 42 trading days (Tables A-C); m1: +10%% within 21 (Table D)")
+    ap.add_argument("--marks-only", action="store_true", help="only add this month's \"no edge\" marks to the existing study file (no rerun)")
     a = ap.parse_args()
     G.use(a.goal)
     a.out = a.out or G.path(OUT)
+    if a.marks_only:
+        return marks_only(a)
+    try:      # last month's "no edge" marks (a setup stays marked until it beats its same-volatility base rate in both periods)
+        prev_ne = {k: v.get("no_edge") for k, v in json.load(open(a.out if os.path.exists(a.out) else G.path(OUT)))["setups"].items()}
+    except Exception:
+        prev_ne = {}
     if a.dump:
         D = SD.load(a.dump)
         U, err = D["universe"], D["errors"]
@@ -259,6 +307,8 @@ def main():
               *[("%.0f%%" % (v * 100) if v is not None else "-") for v in (x["before"]["variant"]["rate"], x["before"]["variant"]["rev"], x["before"]["original"]["rate"], x["before"]["original"]["rev"],
                                                                      x["since"]["variant"]["rate"], x["since"]["variant"]["rev"], x["since"]["original"]["rate"], x["since"]["original"]["rev"])],
               x["since"]["variant"]["n"], "" if x["confirmed"] else ": " + "; ".join(x["why"])) if "before" in x else "variant %s: %s" % (k, x["why"]))
+    ne = no_edge(stats, prev_ne)
+    print("no edge:", ", ".join("%s (%s)" % (k, v["why"]) for k, v in ne.items() if v["no_edge"]) or "none")
     last = A.date.max()
     out = dict(
         built=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="minutes"),
@@ -267,8 +317,9 @@ def main():
         stocks=dict(total=sum(len(v) for v in U.values()), with_data=len(bars), per_market={k: len(v) for k, v in U.items()}),
         stock_days=int(A[(A.date >= SL.STUDY_FROM) & A.hit.notna()].shape[0]),
         setups={k: dict(name=SL.SETUPS[k]["name"] + (UNCONF if k in SL.VARIANTS and not chk[k]["confirmed"] else ""), name_plain=SL.SETUPS[k]["name"], short=SL.SETUPS[k]["short"], conditions=[c[1] for c in SL.SETUPS[k]["conds"]], group=SL.SETUPS[k].get("group", "core"), added=SL.SETUPS[k].get("added"),
-                        **(dict(of=SL.SETUPS[k]["of"], confirmed=chk[k]["confirmed"], check=chk[k]) if k in SL.VARIANTS else {})) for k in SL.LIST},
-        order=SL.LIST, original=SL.ORDER, variants=SL.VARIANTS, rev=SL.REV, base=base, model=model, stats=stats, examples=examples, left_out=notes(U, bar_notes, err), combos=cmb)
+                        **(dict(of=SL.SETUPS[k]["of"], confirmed=chk[k]["confirmed"], check=chk[k]) if k in SL.VARIANTS else {}),
+                        **(dict(no_edge=ne[k]["no_edge"], edge_check=ne[k]) if k in ne else {})) for k in SL.LIST},
+        no_edge=[k for k in SL.LIST if (ne.get(k) or {}).get("no_edge")], order=SL.LIST, original=SL.ORDER, variants=SL.VARIANTS, rev=SL.REV, base=base, model=model, stats=stats, examples=examples, left_out=notes(U, bar_notes, err), combos=cmb)
     os.makedirs(os.path.dirname(a.out), exist_ok=True)
     json.dump(out, open(a.out, "w"), separators=(",", ":"))
     # Table C always uses the latest study's success rates: update them in the current candidate file without touching its names

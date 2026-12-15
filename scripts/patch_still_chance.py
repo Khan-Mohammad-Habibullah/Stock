@@ -11,7 +11,11 @@ Under the chip a small grey note ("5 of 6 conditions, chance now 58%"); the tool
 The daily rebuild (holdings_setups.py) applies the same rule (status "still", still_by_chance and still_chance on the row; for Tables C/D
 in the candidate's "now" block) and logs each such row and day (kinds still_rise, still_fall, still_cand). Running it again changes nothing.
 """
+import json
 import sys
+
+import holdings_falls as HF
+import setups_lib as SL
 
 PATH = "index.html"
 MARK = "<!-- BEGIN still matching by chance (patch_still_chance.py) -->"
@@ -29,13 +33,16 @@ HELPERS = MARK + """
   const P = 0.55;
   const pc = (v) => Math.round(v * 100) + '%';
   const key = (sc) => sc.k || sc.setup;
+  const VARS = new Set(""" + json.dumps(SL.VARIANTS + HF.FALL_VARIANTS) + """);   // the variants (setups_lib.VARIANTS, holdings_falls.FALL_VARIANTS)
   window.STILLX = {
     P,
-    // list: [[key, met now, total]]; p: the chance now. The setup with the highest share met, if more than 70% (ties: more met)
+    // list: [[key, met now, total]]; p: the chance now. The setup with the highest share met, if more than 70% (ties: more met). The twelve
+    // original setups and six fall rules only, as in the rebuild (a variant is met only with its original)
     pick: (list, p) => {
       if (p == null || !(p > P)) return null;
       let b = null;
       list.forEach(([k, m, t]) => {
+        if (VARS.has(k)) return;
         if (t > 0 && m * 10 > t * 7 && (!b || m * b.tot > b.met * t || (m * b.tot === b.met * t && m > b.met))) b = { k, met: m, tot: t };
       });
       return b ? Object.assign(b, { p }) : null;

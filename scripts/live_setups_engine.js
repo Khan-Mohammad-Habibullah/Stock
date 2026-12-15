@@ -119,6 +119,8 @@
     f_stretch: [['atr5', (d) => d.atr >= 0.05], ['ext', (d) => d.vs50 > 0.25]],
     f_wash: [['wash', (d) => d.breadth < WASH_BELOW]],
   };
+  // the fall variant (holdings_falls.FALL_VARIANTS): its original's conditions and the market turning down (NaN compares false, as in pandas)
+  FALL.f_stretch_dn = FALL.f_stretch.concat([['mkt_dn', (d) => d.breadth < d.breadth10]]);
   function judge(set, d) {
     const out = {};
     Object.entries(set).forEach(([k, cs]) => {

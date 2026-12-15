@@ -54,12 +54,28 @@ FALL_RULES = {
     "f_wash": dict(name="Market washout", short="fewer than 20% of the market's stocks above their 50-day average",
                    conds=[("wash", "Market washout: fewer than 20% of the market's stocks close above their own 50-day average", lambda d: d.breadth < SL.WASH_BELOW)]),
 }
-FALL_ORDER = list(FALL_RULES)
+FALL_ORDER = ["f_trend", "f_break", "f_failed", "f_weak", "f_stretch", "f_wash"]   # the six original rules: the models (signal strength, estimates,
+                                                                                # forecasts), the pass test and the combination colors use these only
+# ---- a fall variant added 15 Dec 2026: an original rule plus one extra condition (the six rules are unchanged). Listed in the holdings fall
+# tables like any other rule; the monthly study (holdings_study.fall_variants) keeps it "confirmed" only while, both before and from Jul 2024,
+# it has a higher fall rate and a lower reversal rate (a close FREV above the setup-day close within the window) than its original, with at
+# least 30 cases from Jul 2024. 'breadth10' comes from setups_lib.add_washout / apply_context; where a frame lacks it the condition is false.
+FREV = 0.10                     # reversal of a fall case: a close at least 10% above the setup-day close within the window (5% for one month, goals.use)
+FVADDED = "2026-12-15"
+_col = lambda d, name: d[name] if name in d else pd.Series(np.nan, index=d.index)
+FALL_RULES["f_stretch_dn"] = dict(
+    name="Stretched volatile stock + market turning down", short="the stretched volatile stock while fewer of the market's stocks are above their 50-day average than 10 trading days earlier",
+    conds=list(FALL_RULES["f_stretch"]["conds"]) + [("mkt_dn", "Market turning down: the share of this market's stocks above their 50-day average lower than 10 trading days earlier",
+                                                     lambda d: _col(d, "breadth") < _col(d, "breadth10"))],
+    of="f_stretch", group="variant", added=FVADDED)
+FALL_VARIANTS = ["f_stretch_dn"]
+FALL_LIST = [x for k in FALL_ORDER for x in [k] + [v for v in FALL_VARIANTS if FALL_RULES[v]["of"] == k]]   # every listed rule, each variant after its original
 
 
-def apply_fall_rules(df):
-    """Adds f_*_met, f_* and f_*_<cond> columns (needs the features of setups_lib plus 'breadth')."""
-    for k in FALL_ORDER:
+def apply_fall_rules(df, keys=None):
+    """Adds f_*_met, f_* and f_*_<cond> columns (needs the features of setups_lib plus 'breadth'). keys: the six rules by default; FALL_LIST
+    for the holdings tables (the variant too)."""
+    for k in (keys or FALL_ORDER):
         cs = FALL_RULES[k]["conds"]
         flags = pd.concat([fn(df).fillna(False).astype(bool).astype(int) for _, _, fn in cs], axis=1)
         df[k + "_met"] = flags.sum(axis=1).values
@@ -86,6 +102,11 @@ def outcomes(df):
     v = np.where(done | hit, hit.astype(float), np.nan)
     v[-1] = np.nan
     df["fall"] = v
+    # reversal of a fall case: a close at least FREV above the setup-day close within the same window (known once the window has passed)
+    mx = rev.shift(1).rolling(M2, min_periods=1).max().values[::-1] / c - 1
+    fr = np.where(done, (mx >= FREV).astype(float), np.nan)
+    fr[-1] = np.nan
+    df["frev"] = fr
     # trading days from the setup day to the first close that is 20% or more lower (within 42 days); NaN when it never happens
     from numpy.lib.stride_tricks import sliding_window_view
     pad = np.concatenate([c[1:], np.full(M2, np.nan)])

@@ -173,7 +173,8 @@ def fall_value(k, ck, r):
                 "low40": "close %.4g, lowest close of previous 40 sessions %.4g" % (r.c, r.ll40), "vol": "volume %.1f× average" % r.vr,
                 "fail": "close %.4g, 40-day high %.4g" % (r.c, r.hh40), "rsi": "RSI %.0f" % r.rsi, "slope": "50-day %s over 10 sessions" % pc(r.slope50),
                 "atr5": "daily range %.1f%%" % (r.atr * 100), "ext": "%s vs 50-day" % pc(r.vs50),
-                "wash": "%.0f%% of the market's stocks above their 50-day average" % (r.breadth * 100)}.get(ck, "")
+                "wash": "%.0f%% of the market's stocks above their 50-day average" % (r.breadth * 100),
+                "mkt_dn": "%.0f%% of the market's stocks above their 50-day average, %.0f%% 10 trading days earlier" % (r.breadth * 100, r.breadth10 * 100)}.get(ck, "")
     except Exception:
         return ""
 
@@ -592,6 +593,9 @@ def main():
     passed = (hstudy or {}).get("fall", {}).get("passed", [])
     fmodels = (hstudy or {}).get("fall", {}).get("models", {})
     frules = (hstudy or {}).get("fall", {}).get("rules", {})
+    # the fall variant (holdings_falls.FALL_VARIANTS): listed with its original rule; in the table of rules that passed the test when its original did
+    passed_l = list(passed) + [v for v in HF.FALL_VARIANTS if HF.FALL_RULES[v]["of"] in passed and v in frules]
+    all_l = [k for k in HF.FALL_LIST if k in HF.FALL_ORDER or k in frules]
     edges = (hstudy or {}).get("vb_edges")
     frames, evaluated, deferred = {}, 0, []
     for s, c in covered.items():
@@ -608,7 +612,7 @@ def main():
         df = SL.apply_rules(df)
         for col in ("macdh", "h"):
             df[col + "_1"] = df[col].shift(1)
-        df = HF.apply_fall_rules(df)
+        df = HF.apply_fall_rules(df, HF.FALL_LIST)     # the six rules and the fall variant
         df = FC.add_inputs(df)
         if EDGE:
             df = EF.stock_features(df)
@@ -695,8 +699,8 @@ def main():
         fall_dates = lambda k, mk_, d0: ([XC.trading_days_after(mk_, d0, max(1, int(round(q)))).isoformat() for q in dq_] if (dq_ := frules.get(k, {}).get("days_q")) else None)
         def make_fall(Wf, sd):
             rsd = df.iloc[sd]
-            ks = sorted(Wf, key=lambda k: (-(k in passed), -(rf(k) or -1), HF.FALL_ORDER.index(k)))
-            best = ks[0]
+            ks = sorted(Wf, key=lambda k: (-(k in passed_l), -(rf(k) or -1), HF.FALL_LIST.index(k)))
+            best = next((k for k in ks if k in HF.FALL_ORDER), ks[0])   # the six rules decide the estimate and the typical dates, as before (a variant comes with its original)
             sd_date = datetime.date.fromisoformat(dates[sd])
             lvl = float(HF.fall_level(df).iloc[sd])
             ef = EM.estimate(mview("fall", s)[0], "fall", df.iloc[[sd]]) if EDGE else None
@@ -706,13 +710,13 @@ def main():
             mn1 = float(after[:HF.M2].min()) if len(after) else None
             status = ("fell" if mn1 and mn1 <= rsd.c * (1 - HF.FALL) else "above" if r_now.c > lvl else "still" if any(Wf[k]["today"] for k in ks) else "gone")
             el_ = edge_live(df, sd, "fall", status == "fell", sym=s)
-            msd = met_on(rsd, HF.FALL_ORDER, HF.FALL_RULES)     # the same "Still matching" by chance as the rise rows, for the fall rules
-            sbc = still_pick([(k, int(r_now[k + "_met"]), v[1]) for k, v in msd.items() if v[1] > 0 and v[0] == v[1]], (el_ or {}).get("p")) if status == "gone" else None
+            msd = met_on(rsd, HF.FALL_LIST, HF.FALL_RULES)     # the same "Still matching" by chance as the rise rows, for the fall rules (the variant's counts too)
+            sbc = still_pick([(k, int(r_now[k + "_met"]), v[1]) for k, v in msd.items() if k in HF.FALL_ORDER and v[1] > 0 and v[0] == v[1]], (el_ or {}).get("p")) if status == "gone" else None
             if sbc:
                 status = "still"
-            return dict(common, setup_day=dates[sd], setup_close=fmt(rsd.c), days_since=int(n - 1 - sd), best=best, any_passed=any(k in passed for k in ks),
+            return dict(common, setup_day=dates[sd], setup_close=fmt(rsd.c), days_since=int(n - 1 - sd), best=best, any_passed=any(k in passed_l for k in ks),
                         met_sd=msd, **(dict(still_by_chance=True, still_chance=sbc) if sbc else {}),
-                        rules=[dict(rule=k, passed=k in passed, rate=rf(k), n=fres(k).get("n"),
+                        rules=[dict(rule=k, passed=k in passed_l, rate=rf(k), n=fres(k).get("n"),
                                     run_start=dates[Wf[k]["run_start"]], days=[dates[i] for i in Wf[k]["days"]], today=Wf[k]["today"],
                                     conds=cond_list(HF.FALL_RULES, k, r_now, fall_value)) for k in ks],
                         typ=fall_dates(best, mk, sd_date),
@@ -720,7 +724,7 @@ def main():
                         since=fmt(r_now.c / rsd.c - 1), min_since=(fmt(float(after.min())) if len(after) else None), status=status,
                         edge=edge_at(df, sd, "fall", sym=s), edge_now=edge_at(df, n - 1, "fall", now=True), edge_live=el_,
                         vb=(vbucket(edges, rsd.rv20) if edges else None))
-        for allowed, sink in ((passed, rows_fall), (HF.FALL_ORDER if frules else [], rows_fall_all)):
+        for allowed, sink in ((passed_l, rows_fall), (all_l if frules else [], rows_fall_all)):
             Wf = runs_in_window(df, allowed, W=HF.M2) if allowed else {}     # listed until the deadline (42 trading days)
             if not any(w["starts_in"] for w in Wf.values()):
                 continue
@@ -739,7 +743,7 @@ def main():
             if not len(idx):
                 continue
             sd_c = int(idx[0])
-            Wc = runs_in_window(df, SL.LIST if side_ == "rise" else HF.FALL_ORDER, W=n - sd_c)
+            Wc = runs_in_window(df, SL.LIST if side_ == "rise" else all_l, W=n - sd_c)
             if not Wc:
                 continue
             row = make_up(Wc, sd_c) if side_ == "rise" else make_fall(Wc, sd_c)
@@ -775,7 +779,7 @@ def main():
                 row = make_up(runs_in_window(df, SL.LIST, W=n - sd_r), sd_r)
                 row["reentry"] = True
                 rows_up.append(row)
-        for allowed, sink in ((passed, rows_fall), (HF.FALL_ORDER if frules else [], rows_fall_all)):
+        for allowed, sink in ((passed_l, rows_fall), (all_l if frules else [], rows_fall_all)):
             if allowed and not any(r["sym"] == s for r in sink):
                 sd_r = reentry("fall", allowed, HF.M2, rows_fall_all)
                 Wr = runs_in_window(df, allowed, W=n - sd_r) if sd_r is not None else {}
@@ -811,7 +815,7 @@ def main():
                 x["date"] = XC.trading_days_after(mk, ld, h).isoformat()
         held.append(dict(sym=s, name=c["name"], market=mk, cur=t.get("currency"), last_close=fmt(r_now.c), last_date=r_now.date.strftime("%Y-%m-%d"), fc=fc,
                          near_up=near(SL.ORDER, SL.SETUPS, SDLY.cond_value), near_fall=near(HF.FALL_ORDER, HF.FALL_RULES, fall_value),
-                         met_up=met_on(r_now, SL.LIST, SL.SETUPS), met_fall=met_on(r_now, HF.FALL_ORDER, HF.FALL_RULES)))
+                         met_up=met_on(r_now, SL.LIST, SL.SETUPS), met_fall=met_on(r_now, HF.FALL_LIST, HF.FALL_RULES)))
 
     # ---- forecasts for Table C's current candidates (same model and inputs as the holdings' forecast columns), written to their own file
     fcm_c = (hstudy or {}).get("forecast")
@@ -926,7 +930,7 @@ def main():
         df_ = frames[e["sym"]]
         i_ = np.where(df_.date.dt.strftime("%Y-%m-%d").values == e["setup_day"])[0]
         if len(i_):
-            e["met_sd"] = met_on(df_.iloc[int(i_[0])], *((SL.LIST, SL.SETUPS) if e["side"] == "rise" else (HF.FALL_ORDER, HF.FALL_RULES)))
+            e["met_sd"] = met_on(df_.iloc[int(i_[0])], *((SL.LIST, SL.SETUPS) if e["side"] == "rise" else (HF.FALL_LIST, HF.FALL_RULES)))
 
     # ---- finished rows: refresh the last snapshot of every listed row; a row that is no longer listed and whose deadline has passed is
     # judged on the closes up to its deadline and moved to the finished list with everything it showed on its last day in the table
@@ -1027,7 +1031,7 @@ def main():
         if ("fall", r["sym"], r["setup_day"]) not in have:
             LOGD.append(dict(kind="fall", sym=r["sym"], name=r["name"], market=r["market"], setup_day=r["setup_day"], rules=[x["rule"] for x in r["rules"]], best=r["best"],
                              entry_close=r["setup_close"], est=(r["est"]["est"] if r["est"] else None), est_kind=(r["est"]["kind"] if r["est"] else None),
-                             hist=r["rules"][0]["rate"], first_seen=local.date().isoformat(), status="open",
+                             hist=next((x["rate"] for x in r["rules"] if x["rule"] == r["best"]), r["rules"][0]["rate"]), first_seen=local.date().isoformat(), status="open",
                              dir_share=(r.get("edge") or {}).get("share"), dir_check=(r.get("edge") or {}).get("dir_use")))
     for e in LOGD:
         if e["sym"] in frames and "lag" not in e:   # trading days between the setup day and the rebuild that first logged it

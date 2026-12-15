@@ -33,7 +33,7 @@ import holdings_forecast as FC
 STO = zoneinfo.ZoneInfo("Europe/Stockholm")
 KEEP_REMOVED = 5          # rebuilds a removed name stays listed
 NEAR_MAX = 6              # one-condition-short names kept per setup and market
-SCHEMA = 5                # 5 = the nine variants listed too (setups_lib.VARIANTS); 4 = adds setup day, target, estimate and deadline to each candidate (3 = twelve setups incl. the market washout); an older saved file is recomputed in full, never carried over
+SCHEMA = 6                # 6 = a variant is also listed on its original's row when its extra conditions held on that row's setup day; 5 = the nine variants listed too (setups_lib.VARIANTS); 4 = adds setup day, target, estimate and deadline to each candidate (3 = twelve setups incl. the market washout); an older saved file is recomputed in full, never carried over
 STALE_DAYS = 6            # a stock whose last bar is older than its market's is left out
 
 
@@ -183,6 +183,7 @@ def main():
             s = d["sym"]; df = F[s]; r = df.iloc[-1]
             if (pd.Timestamp(last_bar[mk]) - r.date).days > STALE_DAYS:
                 continue
+            listed = {}                # this stock's listed rows so far, by setup (an original comes before its variants in SL.LIST)
             for k in SL.LIST:          # the twelve setups and their variants
                 total = len(SL.SETUPS[k]["conds"])
                 met = int(r[k + "_met"])
@@ -193,7 +194,14 @@ def main():
                 if old and old.get("complete"):
                     eb_old = old.get("entry_bar") or df[df.date < pd.Timestamp(old["first_seen"])].date.max().strftime("%Y-%m-%d")   # the setup day (a bar date)
                     alive = int((df.date > pd.Timestamp(eb_old)).sum()) < SL.HORIZON
-                kept = alive and not matching            # listed, no longer matching, deadline not passed
+                # a variant on its original's listed row: every condition of the variant (the original's and the extra ones) held on that row's
+                # setup day, not necessarily today. It is listed with the same setup day, close, levels, target and deadline as the original row
+                o = listed.get(SL.SETUPS[k].get("of")) if k in SL.VARIANTS else None
+                on_row = False
+                if o is not None and not (old and old.get("complete") and alive):
+                    i_sd = np.flatnonzero((df.date == pd.Timestamp(o["entry_bar"])).values)
+                    on_row = bool(len(i_sd)) and bool(df[k].iloc[int(i_sd[0])])
+                kept = (alive or on_row) and not matching    # listed, no longer matching, deadline not passed
                 if not matching and not kept and not (total >= 5 and met == total - 1 and k in SL.ORDER):   # one condition short: the twelve only
                     continue
                 complete = matching or kept              # "complete" = listed in the table (kept names included); "matching" = all conditions met today
@@ -202,16 +210,20 @@ def main():
                     ok = bool(r["%s_%s" % (k, ck)])
                     conds.append(dict(t=text, ok=ok, v=cond_value(k, ck, r) if True else ""))
                 lv = SL.levels(k, r)
-                if kept:   # keep the levels of the listed case (they describe the setup, not today's reading)
+                if on_row:   # the original row's levels (a variant uses its original's levels)
+                    lv = {x: o.get(x) for x in ("breakout", "support", "resistance", "invalid")}
+                elif kept:   # keep the levels of the listed case (they describe the setup, not today's reading)
                     lv = {x: old.get(x) for x in ("breakout", "support", "resistance", "invalid")}
                 # this stock's last earlier signal of the same setup, before the current run of consecutive days
                 flag = df[k].values
                 j = len(flag) - 1
+                if on_row:   # the run around the original row's setup day
+                    j = int(i_sd[0])
                 while j >= 0 and flag[j] and complete:
                     j -= 1
                 prior = np.where(flag[: j + 1 if complete else len(flag) - 1])[0]
                 last_prev = None
-                if kept:
+                if kept and not on_row:
                     prior = []
                     last_prev = old.get("last_prev")
                 if len(prior):
@@ -228,6 +240,12 @@ def main():
                 first_seen = old["first_seen"] if reuse else today_s
                 entry_close = old["entry_close"] if reuse else fmt(r.c)
                 entry_bar = eb if reuse else r.date.strftime("%Y-%m-%d")
+                # "back": a variant row added for a setup day before the latest close (listed after the fact, so it is not in the live record and
+                # does not change the stock's estimate, best setup or typical dates)
+                back = bool(reuse and old.get("back"))
+                if on_row:
+                    first_seen, entry_close, entry_bar = o["first_seen"], o["entry_close"], o["entry_bar"]
+                    back = entry_bar < r.date.strftime("%Y-%m-%d")
                 new_c.append(dict(
                     sym=s, name=d["description"] or d["name"], market=mk, size=d["size"], rank=d["rank"], cur=d["currency"], setup=k,
                     met=met, total=total, complete=complete, matching=matching, bar_date=r.date.strftime("%Y-%m-%d"), close=fmt(r.c),
@@ -237,7 +255,10 @@ def main():
                     rate=(rate.get((k, "All")) or {}).get("rate"), rate_mkt=(rate.get((k, mk)) or {}).get("rate"),
                     base=(rate.get((k, "All")) or {}).get("matched"), n_hist=(rate.get((k, "All")) or {}).get("n"),
                     last_prev=last_prev, earnings_next=nxt_d,
-                    first_seen=first_seen, entry_close=entry_close, entry_bar=entry_bar, new=bool(prev) and complete and first_seen == today_s))
+                    first_seen=first_seen, entry_close=entry_close, entry_bar=entry_bar, new=bool(prev) and complete and first_seen == today_s,
+                    **(dict(back=True) if back else {})))
+                if complete:
+                    listed[k] = new_c[-1]
     # near misses: keep the closest few per setup and market
     out_c = []
     for mk in U:
@@ -299,7 +320,8 @@ def main():
         redo = use_edge and c["sym"] in F and (c.get("est") or {}).get("kind") not in (None, "edge")
         if c["complete"] and (c["market"] not in carried or redo):
             by_sym.setdefault(c["sym"], []).append(c)
-    for sym, ms in by_sym.items():
+    for sym, ms_all in by_sym.items():
+        ms = [c for c in ms_all if not c.get("back")] or ms_all     # the variant rows listed after the fact share the stock's values but do not set them
         ent = min(ms, key=lambda c: c["entry_bar"])
         best = max(ms, key=lambda c: (srate(c["setup"]) if srate(c["setup"]) is not None else -1, -SL.LIST.index(c["setup"])))
         mk, eb = ent["market"], d2(ent["entry_bar"])
@@ -310,7 +332,7 @@ def main():
         if est is None and len(row) and model:
             est = SM.estimate(model, {c["setup"] for c in ms}, row.iloc[0], mk, ent["size"], srate(best["setup"]))
         info = (rate.get((best["setup"], "All")) or {})
-        for c in ms:
+        for c in ms_all:
             c.update(stock_entry_bar=ent["entry_bar"], stock_entry_close=ent["entry_close"], target=fmt(ent["entry_close"] * (1 + SL.RISE)),
                      best_setup=best["setup"], typ=typ, deadline=XC.trading_days_after(mk, eb, SL.HORIZON).isoformat(),
                      est=(dict(est, n=info.get("n"), setup=best["setup"]) if est else None))
@@ -344,7 +366,7 @@ def main():
     LOG = json.load(open(a.log)) if os.path.exists(a.log) else []
     logged = {(e["sym"], e["setup"]): e for e in LOG}   # latest entry per pair
     for c in fin:
-        if not c["complete"]:
+        if not c["complete"] or c.get("back"):
             continue
         e = logged.get((c["sym"], c["setup"]))
         if e is not None:

@@ -113,6 +113,15 @@ jobs:
       - name: Monthly study for the one-month tables
         if: steps.mode.outputs.skip == 'no' && steps.mode.outputs.study_m1 == 'yes'
         run: python3 scripts/holdings_study.py --goal m1 || echo "::warning::the one-month study failed"
+      # a study file written before the fall variant existed: add its check once (no rerun of the study or its models)
+      - name: Fall variant check for a study file without it
+        if: steps.mode.outputs.skip == 'no'
+        run: |
+          for g in m2 m1; do
+            f=data/holdings_study.json; [ "$g" = m1 ] && f=data/holdings_study_m1.json
+            [ -f "$f" ] || continue
+            python3 -c "import json,sys; sys.exit(0 if 'variants' in json.load(open('$f')).get('fall', {}) else 1)" || python3 scripts/holdings_study.py --goal $g --variants-only || echo "::warning::the fall variant check ($g) failed"
+          done
       - name: Daily rebuild of the two tables
         if: steps.mode.outputs.skip == 'no'
         run: |

@@ -27,6 +27,7 @@ def use(goal):
     import holdings_falls as HF
     SL.HORIZON, SL.RISE, SL.REV = g["h"], g["up"], g["rev"]   # REV: the reversal of Table A (a close this far below the setup-day close)
     HF.M2, HF.FALL, HF.FALL_GAP = g["h"], g["down"], g["h"]
+    HF.FREV = g["rev"]       # the fall variant's reversal: a close this far ABOVE the setup-day close within the window
     CUR = goal
     return g
 

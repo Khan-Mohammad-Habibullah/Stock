@@ -90,6 +90,81 @@ def rate_part(X, col, bcol):
                 matched=(float(R[bcol].mean()) if n else None), edge=(float(R[col].mean() - R[bcol].mean()) if n else None))
 
 
+UNCONF = " (not confirmed this month)"   # added to the name of a fall variant that failed this month's check (as setups_study.UNCONF)
+
+
+def fall_variants(A, cut, rules):
+    """Each fall variant (holdings_falls.FALL_VARIANTS) against its original rule, counted as the fall study counts: one case per stock and rule
+    every FALL_GAP trading days, all markets, with the same-volatility base rate. "Confirmed" only while, both before and from Jul 2024 (SPLIT),
+    it has a higher fall rate and a lower reversal rate (a close at least FREV above the setup-day close within the window, cases whose window
+    has passed) than its original, with at least MIN_CASES cases from Jul 2024. Returns {variant: entry for fall.rules}; the six rules' own
+    entries, the pass test and the models are not touched."""
+    P = A[A.date >= SL.STUDY_FROM]
+    out = {}
+    for k in HF.FALL_VARIANTS:
+        of = HF.FALL_RULES[k]["of"]
+        blk, Xk = {}, None
+        for kk in (k, of):
+            sig = P[P[kk].fillna(False).astype(bool)]
+            keep = SL.decluster({s_: list(g.index) for s_, g in sig.groupby("sym", sort=False)}, gap=HF.FALL_GAP)
+            X = A.loc[keep]
+            if kk == k:
+                Xk = X
+            res = {}
+            for per, Y in (("all", X), ("build", X[X.date < cut]), ("check", X[X.date >= cut])):
+                r = rate_part(Y, "fall", "b_fall")
+                R = Y[Y.frev.notna()]
+                r.update(n_rev=int(len(R)), revs=int(R.frev.sum()) if len(R) else 0, rev=(float(R.frev.mean()) if len(R) else None))
+                res[per] = r
+            blk[kk] = res
+        v, o = blk[k], blk[of]
+        why = []
+        for per, txt in (("build", "before Jul 2024"), ("check", "from Jul 2024")):
+            a_, b_ = v[per], o[per]
+            if a_["rate"] is None or b_["rate"] is None or not a_["rate"] > b_["rate"]:
+                why.append("fall rate %s not higher" % txt)
+            if a_["rev"] is None or b_["rev"] is None or not a_["rev"] < b_["rev"]:
+                why.append("reversal rate %s not lower" % txt)
+        if v["check"]["n"] < SL.MIN_CASES:
+            why.append("fewer than %d cases from Jul 2024 (%d)" % (SL.MIN_CASES, v["check"]["n"]))
+        dv = Xk.loc[Xk.fall == 1, "dfall"].dropna().values
+        po = (rules.get(of) or {})
+        name = HF.FALL_RULES[k]["name"]
+        out[k] = dict(name=name + ("" if not why else UNCONF), name_plain=name, short=HF.FALL_RULES[k]["short"],
+                      conditions=[t for _, t, _ in HF.FALL_RULES[k]["conds"]], of=of, group="variant", added=HF.FALL_RULES[k].get("added"),
+                      results={per: dict(fall=v[per]) for per in v}, original={per: o[per] for per in o}, rev=HF.FREV,
+                      confirmed=not why, why=why, pending=int(Xk.fall.isna().sum()),
+                      # the pass test is the six rules': the variant is used where its original is
+                      passed=bool(po.get("passed")), why_not=(["as its original rule (%s): %s" % (po.get("name") or of, "; ".join(po.get("why_not") or []))] if po and not po.get("passed") else []),
+                      days_q=([float(np.percentile(dv, q)) for q in (25, 50, 75)] if len(dv) >= SL.MIN_CASES else None))
+        print("fall variant %-12s %s  before %s/%s vs %s/%s  since %s/%s vs %s/%s (n %d)%s" % (k, "CONFIRMED" if not why else "not confirmed",
+              *[("%.1f%%" % (x * 100) if x is not None else "-") for x in (v["build"]["rate"], v["build"]["rev"], o["build"]["rate"], o["build"]["rev"],
+                                                                          v["check"]["rate"], v["check"]["rev"], o["check"]["rate"], o["check"]["rev"])],
+              v["check"]["n"], "" if not why else ": " + "; ".join(why)))
+    return out
+
+
+def variants_only(a, bars, market_of):
+    """--variants-only: add this month's fall-variant check to the existing study file (holdings_study.json / _m1) without rerunning the study:
+    the six rules, the pass test, the models and the forecast stay as the last monthly study left them."""
+    out = json.load(open(a.out))
+    F = SS.build_frames(bars, market_of)
+    for s_ in list(F):
+        df = HF.outcomes(HF.apply_fall_rules(F[s_], HF.FALL_LIST))
+        F[s_] = df[KEEP + ["frev"] + SL.ORDER + HF.FALL_LIST].copy()
+    A = SL.run_study(F)
+    A["market"] = A.sym.map(market_of)
+    P = A[A.date >= SL.STUDY_FROM]
+    b = P[P.fall.notna()].groupby("vb").fall.mean()
+    A["b_fall"] = A.vb.map(b)
+    fv = fall_variants(A, pd.Timestamp(SL.SPLIT), out["fall"]["rules"])
+    out["fall"]["rules"].update(fv)
+    out["fall"].update(list=HF.FALL_LIST, variants=HF.FALL_VARIANTS, variants_built=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="minutes"),
+                       variants_data_to=str(A.date.max().date()))
+    json.dump(rnd(out), open(a.out, "w"), separators=(",", ":"))
+    print("fall variants written to", a.out)
+
+
 def fifths_actual(score, y, seed=0):
     """Actual rate of the bottom and the top fifth by score (ties broken at random with a fixed seed, so rule averages split fairly)."""
     sc = np.asarray(score, float) + np.random.default_rng(seed).uniform(0, 1e-9, len(score))
@@ -149,6 +224,7 @@ def main():
     ap.add_argument("--learn-dump", help="offline: use this wider learning list file as it is")
     ap.add_argument("--rank-to", type=int, default=LL.RANK_TO, help="the wider learning list's last rank per market (71-200)")
     ap.add_argument("--no-learn", action="store_true", help="the champion only (no wider learning list, no challenger)")
+    ap.add_argument("--variants-only", action="store_true", help="only add this month's check of the fall variants to the existing study file (no rerun of the study or the models)")
     a = ap.parse_args()
     GL = G.use(a.goal)
     a.out, a.edge = a.out or G.path(OUT), a.edge or G.path("data/edge_model.json")
@@ -164,6 +240,8 @@ def main():
     market_of = {d["sym"]: d["market"] for rows in U.values() for d in rows}
     size_of = {d["sym"]: d["size"] for rows in U.values() for d in rows}
     bars = {s_: b_ for s_, b_ in bars.items() if s_ in market_of}
+    if a.variants_only:
+        return variants_only(a, bars, market_of)
     # the wider learning list (learn_list.py): the holdings outside the study list and the companies ranked 71-200 in each market, for the
     # challenger only; the champion, the fall study, the paths and the forecast keep the study's 490 stocks
     WL = None
@@ -198,7 +276,8 @@ def main():
         stc = {k + "_st": (de[k].fillna(False).astype(bool) & ~de[k].fillna(False).astype(bool).shift(1, fill_value=False)) for k in ks_}   # the first day of a run
         de2 = de[[c for c in ECOLS if c in de]].assign(**stc, grp="a")
         e_setup.append(de2[(de.date >= SL.STUDY_FROM).values & anyset.values].copy())     # every setup day (models) with the run starts marked (checks)
-        F[s] = df[KEEP + SL.ORDER + HF.FALL_ORDER].copy()
+        df = HF.apply_fall_rules(df, HF.FALL_VARIANTS)      # the fall variant's flags (after the models' inputs above, which use the six rules only)
+        F[s] = df[KEEP + ["frev"] + SL.ORDER + HF.FALL_LIST].copy()
     # the wider learning list's stocks: the same features, rules and outcomes, with their market's washout reading from the study list
     # (as the daily rebuild does for holdings); group b = added (ranks 71-200), c = holdings outside the study list
     n_extra = {"b": 0, "c": 0}
@@ -317,6 +396,8 @@ def main():
                         results=res, concentration=conc, pending=int(X.fall.isna().sum()), passed=not why, why_not=why, days_q=dq)
         fall_paths[k] = paths_block(X, cut)
 
+    fvar = fall_variants(A, cut, rules)       # the fall variant against its original (the six rules' cases and models below are unchanged)
+
     # ---- 3. estimated rates for a fall: every declustered resolved case of the six rules (one row per stock-day, all its rule flags)
     idx = sorted(set().union(*[set(X.index) for X in cases.values()]))
     R = A.loc[idx]
@@ -339,6 +420,7 @@ def main():
                 m_["challenger"]["estimate"]["use"] = bool(m_["estimate"].get("use"))
     del SALL
     json.dump(rnd(edge, 6), open(a.edge, "w"), separators=(",", ":"))
+    rules.update(fvar)
 
     last = A.date.max()
     out = dict(
@@ -346,7 +428,7 @@ def main():
         period=dict(from_=SL.STUDY_FROM, split=SL.SPLIT, data_to=str(last.date())),
         months=HF.MONTHS, vb_edges=[float(x) for x in edges],
         up_paths=up, base_paths=base_paths,
-        fall=dict(rules=rules, order=HF.FALL_ORDER, passed=[k for k in HF.FALL_ORDER if rules[k]["passed"]], base=base_fall, paths=fall_paths, models=models,
+        fall=dict(rules=rules, order=HF.FALL_ORDER, list=HF.FALL_LIST, variants=HF.FALL_VARIANTS, passed=[k for k in HF.FALL_ORDER if rules[k]["passed"]], base=base_fall, paths=fall_paths, models=models,
                   bar=dict(edge_min=HF.EDGE_MIN, max_share=HF.MAX_SHARE, min_cases=SL.MIN_CASES, horizon=HF.M2, fall=HF.FALL, gap=HF.FALL_GAP)),
         stock_days=int(len(P)), stocks=int(P.sym.nunique()), forecast=fcast, goal=a.goal, horizon=HF.M2, move=HF.FALL,
         estimate={sd_: (edge.get("setup_" + sd_) or {}).get("estimate") for sd_ in ("rise", "fall")},

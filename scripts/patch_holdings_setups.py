@@ -41,6 +41,8 @@ BLOCK = BEGIN + r'''
     #hsx-dn table td.sm { white-space: normal; min-width: 8.5rem; }
     #hsx-dn table td.hsx-mo { white-space: nowrap; min-width: 6.5rem; }
     #hsx-up details summary, #hsx-fall details summary { cursor: pointer; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+    #hsx-fall-test tr.hsx-fvar td:first-child { padding-left: 1.4em; }
+    #hsx-fall-test tr.hsx-unconf td { opacity: .55; }
   </style>
   <div class="hsx-block" id="hsx-up">
     <h3 class="h3">Rise setups in your holdings (+20% within 42 trading days)</h3>
@@ -664,7 +666,19 @@ BLOCK = BEGIN + r'''
         const t = el('table', 'hold'); const hr = el('tr');
         ['Rule', 'Used here?', 'All of these on the same day', 'Fall of 20% within 2 months: build years', 'Fall of 20% within 2 months: check years', 'Fall of 20% within 2 months: all years'].forEach((x) => { const h = el('th', null, x); h.style.whiteSpace = 'normal'; h.style.verticalAlign = 'bottom'; hr.appendChild(h); });
         const th = el('thead'); th.appendChild(hr); t.appendChild(th); const tb = el('tbody');
-        st.fall.order.forEach((k) => { const x = R[k].results; const tr = el('tr'); [R[k].name, R[k].passed ? 'Passed' : 'No: ' + R[k].why_not.join('; '), R[k].conditions.join('; '), f(x.build.fall), f(x.check.fall), f(x.all.fall)].forEach((v, i) => { const c = el('td', null, v); c.style.whiteSpace = 'normal'; c.style.minWidth = i === 1 || i === 2 ? '16rem' : '9rem'; tr.appendChild(c); }); tb.appendChild(tr); });
+        // the fall variant (holdings_falls.FALL_VARIANTS) under its original rule, with its reversal rate (a close this far above the setup-day close
+        // within the window) and this month's check against the original; greyed while not confirmed
+        const rv = (v, o) => (v && v.rev != null ? ' · reversal ' + pct(v.rev, 1) + (o ? ' (original: fall ' + (o.rate == null ? '—' : pct(o.rate, 1)) + ', reversal ' + (o.rev == null ? '—' : pct(o.rev, 1)) + ')' : '') : '');
+        (st.fall.list || st.fall.order).filter((k) => R[k]).forEach((k) => {
+          const x = R[k].results; const tr = el('tr'); const vr = !!R[k].of; const o = R[k].original || {};
+          const cells = vr ? ['↳ ' + (R[k].name_plain || R[k].name) + (R[k].confirmed ? ' · Confirmed' : ' · not confirmed this month'),
+            (R[k].confirmed ? 'Confirmed this month' : 'Not confirmed this month: ' + (R[k].why || []).join('; ')) + '. ' + (R[k].passed ? 'Used like its original rule, which passed the test.' : 'Its original rule did not pass the test, so it is marked like it.') + ' Listed in the fall table like any other rule.',
+            R[k].conditions.join('; '), f(x.build.fall) + rv(x.build.fall, o.build), f(x.check.fall) + rv(x.check.fall, o.check), f(x.all.fall) + rv(x.all.fall, o.all)]
+            : [R[k].name, R[k].passed ? 'Passed' : 'No: ' + R[k].why_not.join('; '), R[k].conditions.join('; '), f(x.build.fall), f(x.check.fall), f(x.all.fall)];
+          cells.forEach((v, i) => { const c = el('td', null, v); c.style.whiteSpace = 'normal'; c.style.minWidth = i === 1 || i === 2 ? '16rem' : '9rem'; tr.appendChild(c); });
+          if (vr) { tr.className = 'hsx-fvar' + (R[k].confirmed ? '' : ' hsx-unconf'); tr.title = 'A variant: ' + (R[k].name_plain || R[k].name) + ' is the original rule with one more condition. Every month the study keeps it Confirmed only while, both before and from Jul 2024, it has a higher fall rate and a lower reversal rate (a close ' + pct(R[k].rev || 0) + ' or more above the setup-day close within the window) than its original, with at least 30 cases from Jul 2024.'; }
+          tb.appendChild(tr);
+        });
         t.appendChild(tb);
         const det = el('details'); if (!passed.length) det.open = true;
         det.appendChild(el('summary', null, 'The fall study: every rule tested (' + st.fall.order.length + ')'));

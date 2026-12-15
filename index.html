@@ -240,6 +240,12 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
   #setups table.su-mini th { color: var(--color-fg-muted); }
   #setups .su-ml { display: block; margin: 2px 0; }
   #su-c td.su-mo { white-space: nowrap; min-width: 6.5rem; }
+  /* the collapsed group of "no edge" rows under Tables C and D (scripts/patch_no_edge.py) */
+  :is(#su-c-ne, #sd-c-ne) > tbody > tr > td { vertical-align: top; }
+  :is(#su-c-ne, #sd-c-ne) td.su-mo { white-space: nowrap; min-width: 6.5rem; }
+  .su-ne-box { margin: 10px 0 4px; }
+  .su-ne-box > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+  .su-ne-box > .hs-note { margin: 4px 0 8px; }
   #setups ul.su-list { margin: 4px 0 0; padding-left: 1.2em; }
   .scr-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
   .scr-tabs button { font: inherit; font-size: var(--cds-font-size-caption); padding: 5px 12px; border: 1px solid var(--color-border-line); border-radius: 999px; background: var(--color-bg); color: var(--color-fg); cursor: pointer; }
@@ -665,6 +671,8 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     #hsx-dn table td.sm { white-space: normal; min-width: 8.5rem; }
     #hsx-dn table td.hsx-mo { white-space: nowrap; min-width: 6.5rem; }
     #hsx-up details summary, #hsx-fall details summary { cursor: pointer; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+    #hsx-fall-test tr.hsx-fvar td:first-child { padding-left: 1.4em; }
+    #hsx-fall-test tr.hsx-unconf td { opacity: .55; }
   </style>
   <div class="hsx-block" id="hsx-up">
     <h3 class="h3">Rise setups in your holdings (+20% within 42 trading days)</h3>
@@ -1313,7 +1321,19 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         const t = el('table', 'hold'); const hr = el('tr');
         ['Rule', 'Used here?', 'All of these on the same day', 'Fall of 20% within 2 months: build years', 'Fall of 20% within 2 months: check years', 'Fall of 20% within 2 months: all years'].forEach((x) => { const h = el('th', null, x); h.style.whiteSpace = 'normal'; h.style.verticalAlign = 'bottom'; hr.appendChild(h); });
         const th = el('thead'); th.appendChild(hr); t.appendChild(th); const tb = el('tbody');
-        st.fall.order.forEach((k) => { const x = R[k].results; const tr = el('tr'); [R[k].name, R[k].passed ? 'Passed' : 'No: ' + R[k].why_not.join('; '), R[k].conditions.join('; '), f(x.build.fall), f(x.check.fall), f(x.all.fall)].forEach((v, i) => { const c = el('td', null, v); c.style.whiteSpace = 'normal'; c.style.minWidth = i === 1 || i === 2 ? '16rem' : '9rem'; tr.appendChild(c); }); tb.appendChild(tr); });
+        // the fall variant (holdings_falls.FALL_VARIANTS) under its original rule, with its reversal rate (a close this far above the setup-day close
+        // within the window) and this month's check against the original; greyed while not confirmed
+        const rv = (v, o) => (v && v.rev != null ? ' · reversal ' + pct(v.rev, 1) + (o ? ' (original: fall ' + (o.rate == null ? '—' : pct(o.rate, 1)) + ', reversal ' + (o.rev == null ? '—' : pct(o.rev, 1)) + ')' : '') : '');
+        (st.fall.list || st.fall.order).filter((k) => R[k]).forEach((k) => {
+          const x = R[k].results; const tr = el('tr'); const vr = !!R[k].of; const o = R[k].original || {};
+          const cells = vr ? ['↳ ' + (R[k].name_plain || R[k].name) + (R[k].confirmed ? ' · Confirmed' : ' · not confirmed this month'),
+            (R[k].confirmed ? 'Confirmed this month' : 'Not confirmed this month: ' + (R[k].why || []).join('; ')) + '. ' + (R[k].passed ? 'Used like its original rule, which passed the test.' : 'Its original rule did not pass the test, so it is marked like it.') + ' Listed in the fall table like any other rule.',
+            R[k].conditions.join('; '), f(x.build.fall) + rv(x.build.fall, o.build), f(x.check.fall) + rv(x.check.fall, o.check), f(x.all.fall) + rv(x.all.fall, o.all)]
+            : [R[k].name, R[k].passed ? 'Passed' : 'No: ' + R[k].why_not.join('; '), R[k].conditions.join('; '), f(x.build.fall), f(x.check.fall), f(x.all.fall)];
+          cells.forEach((v, i) => { const c = el('td', null, v); c.style.whiteSpace = 'normal'; c.style.minWidth = i === 1 || i === 2 ? '16rem' : '9rem'; tr.appendChild(c); });
+          if (vr) { tr.className = 'hsx-fvar' + (R[k].confirmed ? '' : ' hsx-unconf'); tr.title = 'A variant: ' + (R[k].name_plain || R[k].name) + ' is the original rule with one more condition. Every month the study keeps it Confirmed only while, both before and from Jul 2024, it has a higher fall rate and a lower reversal rate (a close ' + pct(R[k].rev || 0) + ' or more above the setup-day close within the window) than its original, with at least 30 cases from Jul 2024.'; }
+          tb.appendChild(tr);
+        });
         t.appendChild(tb);
         const det = el('details'); if (!passed.length) det.open = true;
         det.appendChild(el('summary', null, 'The fall study: every rule tested (' + st.fall.order.length + ')'));
@@ -1398,6 +1418,8 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     #hsm-dn table td.sm { white-space: normal; min-width: 8.5rem; }
     #hsm-dn table td.hsm-mo { white-space: nowrap; min-width: 6.5rem; }
     #hsm-up details summary, #hsm-fall details summary { cursor: pointer; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+    #hsm-fall-test tr.hsm-fvar td:first-child { padding-left: 1.4em; }
+    #hsm-fall-test tr.hsm-unconf td { opacity: .55; }
   </style>
   <p class="hs-note hsm-intro">The same two tables for a smaller, quicker move: a close at least 10% above (rise) or below (fall) the setup-day close within one month (21 trading days). The setups and the fall rules are the same as in “Setups: ±20% in 2 months”; their historical rates, the estimates, the signal strength, the target, the typical date and the deadline are worked out again for this goal, from their own monthly study. A holding can be in these tables and in those of “Setups: ±20% in 2 months” at the same time.</p>
   <div class="hsm-block" id="hsm-up">
@@ -2047,7 +2069,19 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         const t = el('table', 'hold'); const hr = el('tr');
         ['Rule', 'Used here?', 'All of these on the same day', 'Fall of 10% within 1 month: build years', 'Fall of 10% within 1 month: check years', 'Fall of 10% within 1 month: all years'].forEach((x) => { const h = el('th', null, x); h.style.whiteSpace = 'normal'; h.style.verticalAlign = 'bottom'; hr.appendChild(h); });
         const th = el('thead'); th.appendChild(hr); t.appendChild(th); const tb = el('tbody');
-        st.fall.order.forEach((k) => { const x = R[k].results; const tr = el('tr'); [R[k].name, R[k].passed ? 'Passed' : 'No: ' + R[k].why_not.join('; '), R[k].conditions.join('; '), f(x.build.fall), f(x.check.fall), f(x.all.fall)].forEach((v, i) => { const c = el('td', null, v); c.style.whiteSpace = 'normal'; c.style.minWidth = i === 1 || i === 2 ? '16rem' : '9rem'; tr.appendChild(c); }); tb.appendChild(tr); });
+        // the fall variant (holdings_falls.FALL_VARIANTS) under its original rule, with its reversal rate (a close this far above the setup-day close
+        // within the window) and this month's check against the original; greyed while not confirmed
+        const rv = (v, o) => (v && v.rev != null ? ' · reversal ' + pct(v.rev, 1) + (o ? ' (original: fall ' + (o.rate == null ? '—' : pct(o.rate, 1)) + ', reversal ' + (o.rev == null ? '—' : pct(o.rev, 1)) + ')' : '') : '');
+        (st.fall.list || st.fall.order).filter((k) => R[k]).forEach((k) => {
+          const x = R[k].results; const tr = el('tr'); const vr = !!R[k].of; const o = R[k].original || {};
+          const cells = vr ? ['↳ ' + (R[k].name_plain || R[k].name) + (R[k].confirmed ? ' · Confirmed' : ' · not confirmed this month'),
+            (R[k].confirmed ? 'Confirmed this month' : 'Not confirmed this month: ' + (R[k].why || []).join('; ')) + '. ' + (R[k].passed ? 'Used like its original rule, which passed the test.' : 'Its original rule did not pass the test, so it is marked like it.') + ' Listed in the fall table like any other rule.',
+            R[k].conditions.join('; '), f(x.build.fall) + rv(x.build.fall, o.build), f(x.check.fall) + rv(x.check.fall, o.check), f(x.all.fall) + rv(x.all.fall, o.all)]
+            : [R[k].name, R[k].passed ? 'Passed' : 'No: ' + R[k].why_not.join('; '), R[k].conditions.join('; '), f(x.build.fall), f(x.check.fall), f(x.all.fall)];
+          cells.forEach((v, i) => { const c = el('td', null, v); c.style.whiteSpace = 'normal'; c.style.minWidth = i === 1 || i === 2 ? '16rem' : '9rem'; tr.appendChild(c); });
+          if (vr) { tr.className = 'hsm-fvar' + (R[k].confirmed ? '' : ' hsm-unconf'); tr.title = 'A variant: ' + (R[k].name_plain || R[k].name) + ' is the original rule with one more condition. Every month the study keeps it Confirmed only while, both before and from Jul 2024, it has a higher fall rate and a lower reversal rate (a close ' + pct(R[k].rev || 0) + ' or more above the setup-day close within the window) than its original, with at least 30 cases from Jul 2024.'; }
+          tb.appendChild(tr);
+        });
         t.appendChild(tb);
         const det = el('details'); if (!passed.length) det.open = true;
         det.appendChild(el('summary', null, 'The fall study: every rule tested (' + st.fall.order.length + ')'));
@@ -2257,6 +2291,11 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       <span class="count" id="su-c-shown"></span>
     </div>
     <div class="tbl-wrap"><table class="hold scr" id="su-c"><thead></thead><tbody></tbody></table></div>
+    <details class="su-ne-box" id="su-c-ne-box" hidden>
+      <summary id="su-c-ne-sum">Setups with no edge over stocks of the same volatility</summary>
+      <p class="hs-note" id="su-c-ne-note"></p>
+      <div class="tbl-wrap"><table class="hold scr" id="su-c-ne"><thead></thead><tbody></tbody></table></div>
+    </details>
     <p class="hs-note" id="su-c-live"></p>
     <p class="hs-note" id="su-c-sig"></p>
     <p class="hs-note" id="su-c-fc"></p>
@@ -2304,6 +2343,11 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       <span class="count" id="sd-c-shown"></span>
     </div>
     <div class="tbl-wrap"><table class="hold scr" id="sd-c"><thead></thead><tbody></tbody></table></div>
+    <details class="su-ne-box" id="sd-c-ne-box" hidden>
+      <summary id="sd-c-ne-sum">Setups with no edge over stocks of the same volatility</summary>
+      <p class="hs-note" id="sd-c-ne-note"></p>
+      <div class="tbl-wrap"><table class="hold scr" id="sd-c-ne"><thead></thead><tbody></tbody></table></div>
+    </details>
     <p class="hs-note" id="sd-c-live"></p>
     <p class="hs-note" id="sd-c-sig"></p>
     <p class="hs-note" id="sd-c-fc"></p>
@@ -5212,6 +5256,19 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const varChip = (k, c) => { if (!varOf(k)) return; const sp = document.createElement('span'); sp.className = 'chip ' + (varOk(k) ? 'b2' : 'n'); sp.textContent = varOk(k) ? 'Confirmed' : 'not confirmed this month'; sp.title = varTxt(k); c.append(document.createTextNode(' '), sp); };
     const revTxt = (st) => (!st ? '—' : st.rev == null ? 'too few cases' : fmtPct(st.rev));
     const sinceCell = (st) => { if (!st) return '—'; const c = td('', 'num sec'); if (st.rate_test == null) { c.textContent = 'too few cases (' + st.n_test + ')'; return c; } c.append(document.createTextNode(fmtPct(st.rate_test) + ' (' + st.n_test + ')')); const s2 = document.createElement('div'); s2.className = 'hs-note'; s2.textContent = 'reversal ' + (st.rev_test == null ? '—' : fmtPct(st.rev_test)); c.appendChild(s2); return c; };
+    // "no edge" (scripts/patch_no_edge.py): setups whose success rate was below the same-volatility base rate before and from Jul 2024 (setups_study.no_edge)
+    const noEdge = (k) => !!(SU.study && SU.study.setups[k] && SU.study.setups[k].no_edge);
+    const neTxt = (k) => {
+      const e = SU.study && SU.study.setups[k] && SU.study.setups[k].edge_check; if (!e) return '';
+      const f = (v) => (v.rate == null || v.base == null ? 'too few cases' : fmtPct(v.rate) + ' against ' + fmtPct(v.base) + ' (' + v.n + ' cases)');
+      return 'No edge over stocks of the same volatility (all markets): success rate ' + f(e.all) + ' at the same volatility; before Jul 2024 ' + f(e.before) + ', from Jul 2024 ' + f(e.since) + '. Rechecked every month: the mark goes as soon as the setup beats that base rate in both periods.';
+    };
+    const noEdgeChip = (k, c) => {
+      if (!noEdge(k)) return; const e = SU.study.setups[k].edge_check;
+      const sp = document.createElement('span'); sp.className = 'chip n su-ne'; sp.textContent = 'no edge · ' + fmtPct(e.all.rate) + ' vs ' + fmtPct(e.all.base) + ' same-volatility base'; sp.title = neTxt(k);
+      c.append(document.createTextNode(' '), sp);
+    };
+    const noEdgeRow = (g) => { const ms = g.ms.filter((m) => m.complete); const xs = ms.length ? ms : g.ms; return xs.length > 0 && xs.every((m) => noEdge(m.setup)); };
     const NEW_WARN = 'The stock list is today’s 70 largest companies in each market. A company that fell 60% and kept falling usually dropped out of that list, so it is missing from this test. This makes the deep-fall setups (a, b, c, e) look better than they really were. Most of their cases also come from the 2022 bear market, and the washout setups (a, d) rest on a few market crashes. Expect real results to be lower than the historical success rate shown.';
     const NEW_KEYS = { wash_turn: 'a', deep_dry: 'b', deep_vol: 'c', wash_bounce: 'd', os60: 'e', os_hv: 'f', hv_brk: 'g' };
     const isNewGroup = (k) => !!(SU.study && SU.study.setups[k] && SU.study.setups[k].group === 'new');
@@ -5281,6 +5338,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         });
         if (!rows.length) { const r0 = document.createElement('tr'); const c = document.createElement('td'); c.colSpan = cols.length; c.className = 'mut'; c.textContent = empty(); r0.appendChild(c); out.push(r0); }
         body.replaceChildren(...out);
+        if (opts && opts.after) opts.after(rows.length);
         return rows.length;
       }
       return draw;
@@ -5300,7 +5358,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
 
     // ---- Table A
     const drawA = table('su-a', SU.A, [
-      { k: 'ord', label: 'Setup (rule)', val: (r) => r.ord, cell: (r) => { const c = document.createElement('td'); c.className = 'why'; const b = document.createElement('strong'); b.textContent = (varOf(r.k) ? '↳ ' : isNewGroup(r.k) ? NEW_KEYS[r.k] + ') ' : '') + (varOf(r.k) ? plainName(r.k) : setupName(r.k)); const p = document.createElement('div'); p.className = 'hs-note'; p.textContent = SU.study.setups[r.k].short; c.append(b); varChip(r.k, c); if (isNewSetup(r.k)) { const nw = document.createElement('span'); nw.className = 'chip b2'; nw.textContent = 'New'; nw.title = 'Added on ' + dTxt(SU.study.setups[r.k].added) + '; marked New for the first month.'; c.append(document.createTextNode(' '), nw); } c.append(p); return c; } },
+      { k: 'ord', label: 'Setup (rule)', val: (r) => r.ord, cell: (r) => { const c = document.createElement('td'); c.className = 'why'; const b = document.createElement('strong'); b.textContent = (varOf(r.k) ? '↳ ' : isNewGroup(r.k) ? NEW_KEYS[r.k] + ') ' : '') + (varOf(r.k) ? plainName(r.k) : setupName(r.k)); const p = document.createElement('div'); p.className = 'hs-note'; p.textContent = SU.study.setups[r.k].short; c.append(b); varChip(r.k, c); noEdgeChip(r.k, c); if (isNewSetup(r.k)) { const nw = document.createElement('span'); nw.className = 'chip b2'; nw.textContent = 'New'; nw.title = 'Added on ' + dTxt(SU.study.setups[r.k].added) + '; marked New for the first month.'; c.append(document.createTextNode(' '), nw); } c.append(p); return c; } },
       { k: 'n', label: 'Times it appeared', cls: 'num', dir: -1, val: (r) => r.st && r.st.n, cell: (r) => String(r.st ? r.st.n : '—'), tip: 'Setup days over the five years, counting at most one per stock every 42 trading days. Days whose 42-day outcome is not yet known are left out.' },
       { k: 'rate', label: 'Success rate', cls: 'num', dir: -1, val: (r) => r.st && r.st.rate, cell: (r) => rateTxt(r.st), tip: 'Share of those days after which the highest close of the next 42 trading days was at least 20% above the setup-day close. Shown only from 30 cases.' },
       { k: 'rev', label: 'Reversal rate', cls: 'num', val: (r) => r.st && r.st.rev, cell: (r) => revTxt(r.st), tip: 'Share of those days after which a close fell at least 10% below the setup-day close within the 42 trading days (cases whose 42 days have all passed). A case can reach +20% and reverse too. Shown only from 30 cases.' },
@@ -5520,7 +5578,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       { k: 'res', label: 'Resistance', cls: 'num sec', val: (c) => c.resistance, cell: (c) => (c.resistance == null ? 'none overhead' : pxTxt(c.resistance)) },
       { k: 'inv', label: 'Invalidation level (distance)', cls: 'sm', val: (c) => c.invalid, cell: (c) => distTxt(c.invalid, c), tip: 'The price at which the setup no longer holds. If the price trades below it the row is flagged at once; the name stays in the table until its deadline.' },
       { k: 'earn', label: 'Next earnings', cls: 'sec', val: (c) => c.earnings_next, cell: (c) => (c.earnings_next ? dTxt(c.earnings_next) : '—') },
-    ]), candRows, (c) => {
+    ]), () => candRows().filter((g) => !noEdgeRow(g)), SU.detC = (c) => {
       const w = document.createElement('div');
       w.append(para(c.name + ' · ' + c.market + ' · ' + c.size + ' cap (rank ' + c.rank + ') · close ' + pxTxt(c.close, c.cur) + ' on ' + dTxt(c.bar_date) + ' · matches ' + c.ms.length + (c.ms.length === 1 ? ' setup' : ' setups') + ', best historical success rate first.'));
       if (c.target != null) w.append(para('Setup day ' + dTxt(c.stock_entry_bar) + ' at a close of ' + pxTxt(c.stock_entry_close, c.cur) + ' · target ' + pxTxt(c.target, c.cur) + ' · deadline ' + dTxt(c.deadline) + (c.est ? ' · estimated success rate ' + fmtPct(c.est.est, 0) + ' (range ' + (c.est.lo * 100).toFixed(0) + '–' + (c.est.hi * 100).toFixed(0) + '%, ' + (c.est.kind === 'model' ? 'model' : 'setup average') + ')' : '') + (c.typ ? ' · typical date if reached ' + dTxt(c.typ[1]) + ' (middle half of past cases: ' + dTxt(c.typ[0]) + ' to ' + dTxt(c.typ[2]) + ')' : '') + '.'));
@@ -5531,7 +5589,21 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       });
       if (c.earnings_next) w.appendChild(para('Next earnings report: ' + dTxt(c.earnings_next) + ' (from TradingView).'));
       return w;
-    }, (c) => c._k, () => (SU.cur ? 'No candidates match.' : 'Loading…'));
+    }, (c) => c._k, () => (SU.cur ? (SU.neN ? 'No candidates with an edge match; see the group below.' : 'No candidates match.') : 'Loading…'), { after: () => { if (SU.drawNE) SU.drawNE(); } });
+    // ---- the stocks whose every listed setup has no edge (setups_study.no_edge): a collapsed group under the table (scripts/patch_no_edge.py)
+    SU.CN = SU.CN || { k: SU.C.k, dir: SU.C.dir, open: null };
+    const drawNE0 = table('su-c-ne', SU.CN, SU.colsC, () => candRows().filter(noEdgeRow), SU.detC, (c) => c._k, () => '');
+    SU.drawNE = () => {
+      const box = $('su-c-ne-box'); if (!box) return 0;
+      const n = SU.cur && SU.study ? drawNE0() : 0;
+      SU.neN = n; box.hidden = !n;
+      const ks = SU.study ? SU.study.order.filter(noEdge) : [];
+      $('su-c-ne-sum').textContent = 'Setups with no edge over stocks of the same volatility (' + n + ')';
+      $('su-c-ne-note').textContent = 'Stocks whose every listed setup reached the goal less often than a random day of a stock with the same volatility, both before and from Jul 2024 (the latest monthly study, all markets): '
+        + ks.map((k) => { const e = SU.study.setups[k].edge_check; return (varOf(k) ? plainName(k) : setupName(k)) + ' ' + fmtPct(e.all.rate) + ' against ' + fmtPct(e.all.base); }).join('; ')
+        + '. They are kept here, with the same columns, rather than in the table above. The group is rechecked every month: a setup leaves it as soon as it beats its same-volatility base rate in both periods.';
+      return n;
+    };
 
     // ---- removed names
     const drawR = table('su-rm', SU.R, [
@@ -5628,7 +5700,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       [['su-tabs', 'mkt'], ['su-tabs-b', 'mB'], ['su-tabs-c', 'mC']].forEach(([id, key]) => document.querySelectorAll('#' + id + ' button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === SU[key]))));
       drawA(); const nb = drawB(); const nc = drawC(); drawR();
       $('su-shown').textContent = SU.study ? nb + ' examples shown' : '';
-      $('su-c-shown').textContent = SU.cur ? nc + ' candidates shown' : '';
+      $('su-c-shown').textContent = SU.cur ? nc + ' candidates shown' + (SU.neN ? ' · ' + SU.neN + ' with no edge in the group below the table' : '') : '';
     }
     ['All'].concat(MARKETS).forEach((m) => {
       const label = m === 'All' ? 'All markets' : m;
@@ -5707,6 +5779,19 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const varChip = (k, c) => { if (!varOf(k)) return; const sp = document.createElement('span'); sp.className = 'chip ' + (varOk(k) ? 'b2' : 'n'); sp.textContent = varOk(k) ? 'Confirmed' : 'not confirmed this month'; sp.title = varTxt(k); c.append(document.createTextNode(' '), sp); };
     const revTxt = (st) => (!st ? '—' : st.rev == null ? 'too few cases' : fmtPct(st.rev));
     const sinceCell = (st) => { if (!st) return '—'; const c = td('', 'num sec'); if (st.rate_test == null) { c.textContent = 'too few cases (' + st.n_test + ')'; return c; } c.append(document.createTextNode(fmtPct(st.rate_test) + ' (' + st.n_test + ')')); const s2 = document.createElement('div'); s2.className = 'hs-note'; s2.textContent = 'reversal ' + (st.rev_test == null ? '—' : fmtPct(st.rev_test)); c.appendChild(s2); return c; };
+    // "no edge" (scripts/patch_no_edge.py): setups whose success rate was below the same-volatility base rate before and from Jul 2024 (setups_study.no_edge)
+    const noEdge = (k) => !!(SU.study && SU.study.setups[k] && SU.study.setups[k].no_edge);
+    const neTxt = (k) => {
+      const e = SU.study && SU.study.setups[k] && SU.study.setups[k].edge_check; if (!e) return '';
+      const f = (v) => (v.rate == null || v.base == null ? 'too few cases' : fmtPct(v.rate) + ' against ' + fmtPct(v.base) + ' (' + v.n + ' cases)');
+      return 'No edge over stocks of the same volatility (all markets): success rate ' + f(e.all) + ' at the same volatility; before Jul 2024 ' + f(e.before) + ', from Jul 2024 ' + f(e.since) + '. Rechecked every month: the mark goes as soon as the setup beats that base rate in both periods.';
+    };
+    const noEdgeChip = (k, c) => {
+      if (!noEdge(k)) return; const e = SU.study.setups[k].edge_check;
+      const sp = document.createElement('span'); sp.className = 'chip n su-ne'; sp.textContent = 'no edge · ' + fmtPct(e.all.rate) + ' vs ' + fmtPct(e.all.base) + ' same-volatility base'; sp.title = neTxt(k);
+      c.append(document.createTextNode(' '), sp);
+    };
+    const noEdgeRow = (g) => { const ms = g.ms.filter((m) => m.complete); const xs = ms.length ? ms : g.ms; return xs.length > 0 && xs.every((m) => noEdge(m.setup)); };
     const NEW_WARN = 'The stock list is today’s 70 largest companies in each market. A company that fell 60% and kept falling usually dropped out of that list, so it is missing from this test. This makes the deep-fall setups (a, b, c, e) look better than they really were. Most of their cases also come from the 2022 bear market, and the washout setups (a, d) rest on a few market crashes. Expect real results to be lower than the historical success rate shown.';
     const NEW_KEYS = { wash_turn: 'a', deep_dry: 'b', deep_vol: 'c', wash_bounce: 'd', os60: 'e', os_hv: 'f', hv_brk: 'g' };
     const isNewGroup = (k) => !!(SU.study && SU.study.setups[k] && SU.study.setups[k].group === 'new');
@@ -5776,6 +5861,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         });
         if (!rows.length) { const r0 = document.createElement('tr'); const c = document.createElement('td'); c.colSpan = cols.length; c.className = 'mut'; c.textContent = empty(); r0.appendChild(c); out.push(r0); }
         body.replaceChildren(...out);
+        if (opts && opts.after) opts.after(rows.length);
         return rows.length;
       }
       return draw;
@@ -5960,7 +6046,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       { k: 'res', label: 'Resistance', cls: 'num sec', val: (c) => c.resistance, cell: (c) => (c.resistance == null ? 'none overhead' : pxTxt(c.resistance)) },
       { k: 'inv', label: 'Invalidation level (distance)', cls: 'sm', val: (c) => c.invalid, cell: (c) => distTxt(c.invalid, c), tip: 'The price at which the setup no longer holds. If the price trades below it the row is flagged at once; the name stays in the table until its deadline.' },
       { k: 'earn', label: 'Next earnings', cls: 'sec', val: (c) => c.earnings_next, cell: (c) => (c.earnings_next ? dTxt(c.earnings_next) : '—') },
-    ]), candRows, (c) => {
+    ]), () => candRows().filter((g) => !noEdgeRow(g)), SU.detC = (c) => {
       const w = document.createElement('div');
       w.append(para(c.name + ' · ' + c.market + ' · ' + c.size + ' cap (rank ' + c.rank + ') · close ' + pxTxt(c.close, c.cur) + ' on ' + dTxt(c.bar_date) + ' · matches ' + c.ms.length + (c.ms.length === 1 ? ' setup' : ' setups') + ', best historical success rate first.'));
       if (c.target != null) w.append(para('Setup day ' + dTxt(c.stock_entry_bar) + ' at a close of ' + pxTxt(c.stock_entry_close, c.cur) + ' · target ' + pxTxt(c.target, c.cur) + ' · deadline ' + dTxt(c.deadline) + (c.est ? ' · estimated success rate ' + fmtPct(c.est.est, 0) + ' (range ' + (c.est.lo * 100).toFixed(0) + '–' + (c.est.hi * 100).toFixed(0) + '%, ' + (c.est.kind === 'model' ? 'model' : 'setup average') + ')' : '') + (c.typ ? ' · typical date if reached ' + dTxt(c.typ[1]) + ' (middle half of past cases: ' + dTxt(c.typ[0]) + ' to ' + dTxt(c.typ[2]) + ')' : '') + '.'));
@@ -5971,7 +6057,21 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       });
       if (c.earnings_next) w.appendChild(para('Next earnings report: ' + dTxt(c.earnings_next) + ' (from TradingView).'));
       return w;
-    }, (c) => c._k, () => (SU.cur ? 'No candidates match.' : 'Loading…'));
+    }, (c) => c._k, () => (SU.cur ? (SU.neN ? 'No candidates with an edge match; see the group below.' : 'No candidates match.') : 'Loading…'), { after: () => { if (SU.drawNE) SU.drawNE(); } });
+    // ---- the stocks whose every listed setup has no edge (setups_study.no_edge): a collapsed group under the table (scripts/patch_no_edge.py)
+    SU.CN = SU.CN || { k: SU.C.k, dir: SU.C.dir, open: null };
+    const drawNE0 = table('sd-c-ne', SU.CN, SU.colsC, () => candRows().filter(noEdgeRow), SU.detC, (c) => c._k, () => '');
+    SU.drawNE = () => {
+      const box = $('sd-c-ne-box'); if (!box) return 0;
+      const n = SU.cur && SU.study ? drawNE0() : 0;
+      SU.neN = n; box.hidden = !n;
+      const ks = SU.study ? SU.study.order.filter(noEdge) : [];
+      $('sd-c-ne-sum').textContent = 'Setups with no edge over stocks of the same volatility (' + n + ')';
+      $('sd-c-ne-note').textContent = 'Stocks whose every listed setup reached the goal less often than a random day of a stock with the same volatility, both before and from Jul 2024 (the latest monthly study, all markets): '
+        + ks.map((k) => { const e = SU.study.setups[k].edge_check; return (varOf(k) ? plainName(k) : setupName(k)) + ' ' + fmtPct(e.all.rate) + ' against ' + fmtPct(e.all.base); }).join('; ')
+        + '. They are kept here, with the same columns, rather than in the table above. The group is rechecked every month: a setup leaves it as soon as it beats its same-volatility base rate in both periods.';
+      return n;
+    };
 
     // ---- removed names
     const drawR = table('sd-rm', SU.R, [
@@ -6008,7 +6108,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
 
     // ---- how each setup did for this goal (data/setups_study_m1.json)
     const drawRates = table('sd-a', SU.A, [
-      { k: 'ord', label: 'Setup (rule)', val: (r) => r.ord, cell: (r) => { const c = document.createElement('td'); c.className = 'why'; const b = document.createElement('strong'); b.textContent = (varOf(r.k) ? '↳ ' : isNewGroup(r.k) ? NEW_KEYS[r.k] + ') ' : '') + (varOf(r.k) ? plainName(r.k) : setupName(r.k)); const p = document.createElement('div'); p.className = 'hs-note'; p.textContent = SU.study.setups[r.k].short; c.append(b); varChip(r.k, c); c.append(p); return c; } },
+      { k: 'ord', label: 'Setup (rule)', val: (r) => r.ord, cell: (r) => { const c = document.createElement('td'); c.className = 'why'; const b = document.createElement('strong'); b.textContent = (varOf(r.k) ? '↳ ' : isNewGroup(r.k) ? NEW_KEYS[r.k] + ') ' : '') + (varOf(r.k) ? plainName(r.k) : setupName(r.k)); const p = document.createElement('div'); p.className = 'hs-note'; p.textContent = SU.study.setups[r.k].short; c.append(b); varChip(r.k, c); noEdgeChip(r.k, c); c.append(p); return c; } },
       { k: 'n', label: 'Times it appeared', cls: 'num', dir: -1, val: (r) => r.st && r.st.n, cell: (r) => String(r.st ? r.st.n : '—'), tip: 'Setup days over the five years, counting at most one per stock every 21 trading days. Days whose 21-day outcome is not yet known are left out.' },
       { k: 'rate', label: 'Success rate (+10% within 21 trading days)', cls: 'num', dir: -1, val: (r) => r.st && r.st.rate, cell: (r) => rateTxt(r.st), tip: 'Share of those days after which the highest close of the next 21 trading days was at least 10% above the setup-day close. Shown only from 30 cases.' },
       { k: 'rev', label: 'Reversal rate', cls: 'num', val: (r) => r.st && r.st.rev, cell: (r) => revTxt(r.st), tip: 'Share of those days after which a close fell at least 5% below the setup-day close within the 21 trading days (cases whose 21 days have all passed). A case can reach +10% and reverse too. Shown only from 30 cases.' },
@@ -6054,7 +6154,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     function drawAll() {
       document.querySelectorAll('#sd-tabs-c button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.m === SU.mC)));
       drawRates(); const nc = drawC(); drawR();
-      $('sd-c-shown').textContent = SU.cur ? nc + ' candidates shown' : '';
+      $('sd-c-shown').textContent = SU.cur ? nc + ' candidates shown' + (SU.neN ? ' · ' + SU.neN + ' with no edge in the group below the table' : '') : '';
     }
     ['All'].concat(MARKETS).forEach((m) => {
       const b = document.createElement('button'); b.type = 'button'; b.dataset.m = m; b.textContent = m === 'All' ? 'All markets' : m;
@@ -8296,13 +8396,16 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
   const P = 0.55;
   const pc = (v) => Math.round(v * 100) + '%';
   const key = (sc) => sc.k || sc.setup;
+  const VARS = new Set(["base_sec", "base_rs", "pull_rs", "squeeze_rs", "os_mt", "os_sec", "os_hv_m", "os_hv_hl", "os_hv_mt", "f_stretch_dn"]);   // the variants (setups_lib.VARIANTS, holdings_falls.FALL_VARIANTS)
   window.STILLX = {
     P,
-    // list: [[key, met now, total]]; p: the chance now. The setup with the highest share met, if more than 70% (ties: more met)
+    // list: [[key, met now, total]]; p: the chance now. The setup with the highest share met, if more than 70% (ties: more met). The twelve
+    // original setups and six fall rules only, as in the rebuild (a variant is met only with its original)
     pick: (list, p) => {
       if (p == null || !(p > P)) return null;
       let b = null;
       list.forEach(([k, m, t]) => {
+        if (VARS.has(k)) return;
         if (t > 0 && m * 10 > t * 7 && (!b || m * b.tot > b.met * t || (m * b.tot === b.met * t && m > b.met))) b = { k, met: m, tot: t };
       });
       return b ? Object.assign(b, { p }) : null;
@@ -9099,6 +9202,8 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       f_stretch: [['atr5', (d) => d.atr >= 0.05], ['ext', (d) => d.vs50 > 0.25]],
       f_wash: [['wash', (d) => d.breadth < WASH_BELOW]],
     };
+    // the fall variant (holdings_falls.FALL_VARIANTS): its original's conditions and the market turning down (NaN compares false, as in pandas)
+    FALL.f_stretch_dn = FALL.f_stretch.concat([['mkt_dn', (d) => d.breadth < d.breadth10]]);
     function judge(set, d) {
       const out = {};
       Object.entries(set).forEach(([k, cs]) => {
@@ -9184,7 +9289,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     'use strict';
     const E = window.LiveSetupsEngine;
     if (!E) return;
-    const NAMES = {"rise": {"base": "Base breakout on high volume", "base_sec": "Base breakout + sector strong", "base_rs": "Base breakout + strong 12-month trend", "pull": "Pullback to a rising 50-day average", "pull_rs": "Pullback to the 50-day + strong 12-month trend", "squeeze": "Squeeze breakout", "squeeze_rs": "Squeeze breakout + strong 12-month trend", "oversold": "Oversold reversal", "os_mt": "Oversold reversal + market turning up", "os_sec": "Oversold reversal + sector strong", "high52": "52-week-high breakout", "wash_turn": "Washout: deep fall turning up", "deep_dry": "Deep fall, volume dried up", "deep_vol": "Deep fall, heavy volume", "wash_bounce": "Washout bounce", "os60": "Oversold reversal, 60%+ off the high", "os_hv": "Oversold reversal, volatile stock", "os_hv_m": "Oversold reversal, volatile stock + momentum", "os_hv_hl": "Oversold reversal, volatile stock + higher low", "os_hv_mt": "Oversold reversal, volatile stock + momentum + market turning up", "hv_brk": "High-volatility breakout"}, "fall": {"f_trend": "Downtrend, momentum falling", "f_break": "Breakdown on heavy volume", "f_failed": "Failed breakout", "f_weak": "Weak and slipping", "f_stretch": "Stretched volatile stock", "f_wash": "Market washout"}};
+    const NAMES = {"rise": {"base": "Base breakout on high volume", "base_sec": "Base breakout + sector strong", "base_rs": "Base breakout + strong 12-month trend", "pull": "Pullback to a rising 50-day average", "pull_rs": "Pullback to the 50-day + strong 12-month trend", "squeeze": "Squeeze breakout", "squeeze_rs": "Squeeze breakout + strong 12-month trend", "oversold": "Oversold reversal", "os_mt": "Oversold reversal + market turning up", "os_sec": "Oversold reversal + sector strong", "high52": "52-week-high breakout", "wash_turn": "Washout: deep fall turning up", "deep_dry": "Deep fall, volume dried up", "deep_vol": "Deep fall, heavy volume", "wash_bounce": "Washout bounce", "os60": "Oversold reversal, 60%+ off the high", "os_hv": "Oversold reversal, volatile stock", "os_hv_m": "Oversold reversal, volatile stock + momentum", "os_hv_hl": "Oversold reversal, volatile stock + higher low", "os_hv_mt": "Oversold reversal, volatile stock + momentum + market turning up", "hv_brk": "High-volatility breakout"}, "fall": {"f_trend": "Downtrend, momentum falling", "f_break": "Breakdown on heavy volume", "f_failed": "Failed breakout", "f_weak": "Weak and slipping", "f_stretch": "Stretched volatile stock", "f_stretch_dn": "Stretched volatile stock + market turning down", "f_wash": "Market washout"}};
     const TZ = { USA: 'America/New_York', Canada: 'America/Toronto', Sweden: 'Europe/Stockholm', Denmark: 'Europe/Copenhagen', Norway: 'Europe/Oslo', Germany: 'Europe/Berlin', Finland: 'Europe/Helsinki' };
     const COLS = ['close', 'high', 'low', 'volume', 'close[1]', 'high[1]', 'low[1]', 'volume[1]', 'close[2]', 'high[2]', 'low[2]', 'volume[2]', 'time'];
     const LS = { data: null, recs: new Map(), at: null, err: null, n: 0, aligned: 0, busy: false, breadth: {} };
