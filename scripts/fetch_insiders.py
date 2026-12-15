@@ -251,8 +251,12 @@ def openinsider_hist(ticker, frm, to):
             urllib.parse.quote(ticker), urllib.parse.quote(f(frm) + " - " + f(to)), page)
         t = get("http://openinsider.com/screener?" + q, timeout=90).decode("utf-8", "replace")
         m = re.search(r'<table[^>]*class="tinytable"[^>]*>(.*?)</table>', t, re.S)
+        if not m:          # once more: an incomplete answer happens now and then
+            time.sleep(5)
+            t = get("http://openinsider.com/screener?" + q, timeout=90).decode("utf-8", "replace")
+            m = re.search(r'<table[^>]*class="tinytable"[^>]*>(.*?)</table>', t, re.S)
         if not m:
-            if "tinytable" not in t:
+            if "tinytable" not in t or re.search(r"no results", t, re.I):
                 return out
             raise ValueError("no table in OpenInsider's answer")
         cell = lambda c: html.unescape(re.sub(r"<[^>]+>", "", c)).replace("\xa0", " ").strip()
@@ -278,19 +282,35 @@ def openinsider_hist(ticker, frm, to):
         time.sleep(1.0)
 
 
-def fi_hist(name, frm, to):
+def fold(s):
+    """norm() without accents and without 'Aktiebolaget' (TradingView writes 'Industrivarden', the register 'AB Industrivärden')."""
+    import unicodedata
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode()
+    return re.sub(r"\s+", " ", re.sub(r"\b(tele)?aktiebolaget\b", " ", norm(s))).strip()
+
+
+def fi_hist(name, frm, to, issuer=None):
     """Finansinspektionen's register: open-market purchases (Förvärv) and sales (Avyttring) of shares, not linked to a share programme,
-    published from frm to to: (issuer, [published, traded, 'P'/'S', person, value, currency])."""
-    q = base_name(name)
-    rows = fi_export(q, frm, to)
-    iss = {}
-    for r in rows:
-        iss[r.get("Emittent", "")] = iss.get(r.get("Emittent", ""), 0) + 1
-    nq = norm(q)
-    cand = [e for e in iss if norm(e) == nq] or [e for e in iss if norm(e).startswith(nq)] or [e for e in iss if nq.startswith(norm(e)) and norm(e)]
-    if not cand:
+    published from frm to to: (issuer, [published, traded, 'P'/'S', person, value, currency]). The register is searched by part of the
+    issuer's name: the stock's name without its share class and 'AB' first, then the first letters of its longest word (for names whose
+    spelling differs, such as accents or 'AB' in front); the issuer whose folded name matches is kept. A known issuer is searched directly."""
+    clean = re.sub(r"\(publ\)", " ", re.sub(r"\s+Class\s+[A-Z]$", "", (name or "").strip()))
+    words = [w for w in clean.split() if w.upper() != "AB"]
+    longest = max((re.sub(r"[^A-Za-z]", "", w) for w in words), key=len, default="")
+    nq = fold(issuer or " ".join(words))
+    for q in ([issuer] if issuer else []) + [" ".join(words), longest[:6]]:
+        if not q:
+            continue
+        rows = fi_export(q, frm, to)
+        iss = {}
+        for r in rows:
+            iss[r.get("Emittent", "")] = iss.get(r.get("Emittent", ""), 0) + 1
+        cand = [e for e in iss if fold(e) == nq] or [e for e in iss if fold(e).startswith(nq + " ")] or [e for e in iss if fold(e) and nq.startswith(fold(e) + " ")]
+        if cand:
+            break
+    else:
         return None, []
-    issuer = min(cand, key=lambda e: (len(norm(e)), -iss[e]))
+    issuer = min(cand, key=lambda e: (len(fold(e)), -iss[e]))
     out = []
     for r in rows:
         if r.get("Emittent") != issuer or (r.get("Status") or "").strip() not in ("", "Aktuell"):
@@ -334,20 +354,20 @@ def history(a):
         sym = d["sym"]
         old = prev.get(sym) or {}
         frm = HIST_FROM
-        if old.get("ok") and old.get("fetched"):     # refetch the last 120 days (late filings, amendments) and keep the rest
+        if old.get("ok") and old.get("fetched") and old.get("since") == HIST_FROM:     # refetch the last 120 days (late filings, amendments) and keep the rest
             frm = max(HIST_FROM, (dt.date.fromisoformat(old["fetched"]) - dt.timedelta(days=120)).isoformat())
         try:
             if mk == "USA":
                 tx, issuer, src = openinsider_hist(sym.split(":")[1].replace("/", "."), frm, today.isoformat()), None, "openinsider"
                 time.sleep(1.0)
             else:
-                issuer, tx = fi_hist(d.get("description") or d["name"], frm, today.isoformat())
+                issuer, tx = fi_hist(d.get("description") or d["name"], frm, today.isoformat(), issuer=old.get("issuer"))
                 src = "fi"
                 if issuer is None:
                     log.append("%s: no issuer in Finansinspektionen's register for %r" % (sym, base_name(d.get("description") or d["name"])))
             keep_old = [t for t in old.get("tx", []) if t[0] < frm] if frm > HIST_FROM else []
             allt = sorted({json.dumps(t): t for t in keep_old + tx}.values(), key=lambda t: (t[0], t[1], t[3]))
-            S[sym] = dict(name=d.get("description") or d["name"], market=mk, src=src, issuer=issuer or old.get("issuer"), ok=True,
+            S[sym] = dict(name=d.get("description") or d["name"], market=mk, src=src, issuer=issuer or old.get("issuer"), ok=(mk == "USA" or issuer is not None),
                           fetched=today.isoformat(), since=HIST_FROM, tx=allt)
         except Exception as e:
             log.append("%s: %s" % (sym, str(e)[:160]))
