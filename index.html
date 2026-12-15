@@ -672,6 +672,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     #hsx-dn table td.hsx-mo { white-space: nowrap; min-width: 6.5rem; }
     #hsx-up details summary, #hsx-fall details summary { cursor: pointer; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
     #hsx-fall-test tr.hsx-fvar td:first-child { padding-left: 1.4em; }
+    .hsx-ne-box { margin: 6px 0 2px; }
+    .hsx-ne-box > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+    .hsx-ne-box > .hs-note { margin: 4px 0 8px; }
     #hsx-fall-test tr.hsx-unconf td { opacity: .55; }
   </style>
   <div class="hsx-block" id="hsx-up">
@@ -684,6 +687,11 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     <div class="tbl-wrap"><table class="hold scr" id="hsx-up-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="hsx-up-empty" hidden></p>
     <p class="hs-note cmb-note" id="hsx-up-cmb"></p>
+    <details class="hsx-ne-box" id="hsx-up-ne-box" hidden>
+      <summary id="hsx-up-ne-sum">Setups with no edge over stocks of the same volatility</summary>
+      <p class="hs-note" id="hsx-up-ne-note"></p>
+      <div class="tbl-wrap"><table class="hold scr" id="hsx-up-ne-t"><thead></thead><tbody></tbody></table></div>
+    </details>
     <p class="hs-note" id="hsx-up-live"></p>
     <p class="hs-note" id="hsx-up-edge"></p>
     <p class="hs-note" id="hsx-up-how"></p>
@@ -701,6 +709,12 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     <div class="tbl-wrap" id="hsx-fall-wrap"><table class="hold scr" id="hsx-fall-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="hsx-fall-empty" hidden></p>
     <p class="hs-note cmb-note" id="hsx-fall-cmb"></p>
+    <details class="hsx-ne-box" id="hsx-fall-ne-box" hidden>
+      <summary id="hsx-fall-ne-sum">Fall setups with no edge over stocks of the same volatility</summary>
+      <p class="hs-note" id="hsx-fall-ne-note"></p>
+      <div class="tbl-wrap"><table class="hold scr" id="hsx-fall-ne-t"><thead></thead><tbody></tbody></table></div>
+    </details>
+    <p class="hs-note" id="hsx-fall-dt"></p>
     <p class="hs-note" id="hsx-fall-live"></p>
     <p class="hs-note" id="hsx-fall-edge"></p>
     <p class="hs-note" id="hsx-fall-how"></p>
@@ -795,6 +809,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         });
         if (rs.length && spec.foot && spec.footOn()) { const f = el('tr', 'hsx-foot'); cols.forEach((c) => f.appendChild(spec.foot(c))); out.push(f); }
         body.replaceChildren(...out);
+        if (spec.after) spec.after(rs.length);
         return rs.length;
       }
       return draw;
@@ -930,6 +945,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const liveHi = (r) => { const L = liveRec(r); return L ? L.maxAfter(r.setup_day) : null; };
 
     // ---- upside table
+    const neUp = (k) => !!(HX.su && HX.su.setups && HX.su.setups[k] && HX.su.setups[k].no_edge);
+    const neFall = (k) => !!(HX.st && HX.st.fall && HX.st.fall.rules[k] && HX.st.fall.rules[k].no_edge);
+    const neRow = (r, kind) => { const ks = kind === 'up' ? (r.setups || []).map((x) => x.setup) : (r.rules || []).map((x) => x.rule); return ks.length > 0 && ks.every(kind === 'up' ? neUp : neFall); };
     const upRows = () => (HX.d ? HX.d.up.filter((r) => r._home !== false && inM(r, HX.up) && (HX.up.str === 'all' || (HX.up.str === 'strong' ? !!curTag(r) : curTag(r) === 'very_strong'))).map((r) => Object.assign(r, { _cls: (r.levels.invalid != null && nowPx(r) < r.levels.invalid && r.status !== 'reached') ? 'hsx-below' : '' })) : []);
     const upStatus = (r) => {
       const p = nowPx(r);
@@ -1020,8 +1038,8 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       w.appendChild(readings(r));
       return w;
     };
-    const drawUp = table('hsx-up-t', HX.up, { cols: () => (HX.up.cnt === 'all' ? UP_COLS : nearCols('up')), rows: () => (HX.up.cnt === 'all' ? upRows() : nearRows('up')),
-      detail: (r) => (r._near ? nearDetail('up')(r) : upDetail(r)), foot: null, footOn: () => false });
+    const drawUp = table('hsx-up-t', HX.up, { cols: () => (HX.up.cnt === 'all' ? UP_COLS : nearCols('up')), rows: () => (HX.up.cnt === 'all' ? upRows().filter((r) => !neRow(r, 'up')) : nearRows('up')),
+      detail: (r) => (r._near ? nearDetail('up')(r) : upDetail(r)), foot: null, footOn: () => false, after: () => { if (HX._ne) HX._ne('up'); } });
 
     // ---- fall table
     const FMODEL_TIP = 'Estimated from past cases with the same method as the upside estimate (fitted on the build years only, kept only if it beat the plain rule rate on the check years, never above the highest actual group rate, rounded to 5%).';
@@ -1066,8 +1084,42 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       return w;
     };
     const fallRows = () => (HX.d ? (HX.d.fall_all || []).filter((r) => r._home !== false && inM(r, HX.fall) && (HX.fall.str === 'all' || (HX.fall.str === 'strong' ? !!curTag(r) : curTag(r) === 'very_strong'))).map((r) => Object.assign(r, { _cls: (r.level != null && nowPx(r) > r.level && r.status !== 'fell') ? 'hsx-below' : '' })) : []);
-    const drawFall = table('hsx-fall-t', HX.fall, { cols: () => (HX.fall.cnt === 'all' ? FALL_COLS : nearCols('fall')), rows: () => (HX.fall.cnt === 'all' ? fallRows() : nearRows('fall')),
-      detail: (r) => (r._near ? nearDetail('fall')(r) : fallDetail(r)), foot: null, footOn: () => false });
+    const drawFall = table('hsx-fall-t', HX.fall, { cols: () => (HX.fall.cnt === 'all' ? FALL_COLS : nearCols('fall')), rows: () => (HX.fall.cnt === 'all' ? fallRows().filter((r) => !neRow(r, 'fall')) : nearRows('fall')),
+      detail: (r) => (r._near ? nearDetail('fall')(r) : fallDetail(r)), foot: null, footOn: () => false, after: () => { if (HX._ne) HX._ne('fall'); } });
+    // ---- "no edge" (setups_study.no_edge for the rise setups, holdings_study fall.no_edge for the fall rules, this goal): a row whose every
+    // listed setup (fall rule) is marked goes into a collapsed group under its table, with the same columns, sorting and row details
+    HX.neSt = HX.neSt || { up: { k: HX.up.k, dir: HX.up.dir, open: null }, fall: { k: HX.fall.k, dir: HX.fall.dir, open: null } };
+    const drawNE = {
+      up: table('hsx-up-ne-t', HX.neSt.up, { cols: () => UP_COLS, rows: () => (HX.up.cnt === 'all' ? upRows().filter((r) => neRow(r, 'up')) : []), detail: (r) => upDetail(r), foot: null, footOn: () => false }),
+      fall: table('hsx-fall-ne-t', HX.neSt.fall, { cols: () => FALL_COLS, rows: () => (HX.fall.cnt === 'all' ? fallRows().filter((r) => neRow(r, 'fall')) : []), detail: (r) => fallDetail(r), foot: null, footOn: () => false }),
+    };
+    HX.neN = HX.neN || { up: 0, fall: 0 };
+    HX._ne = (kind) => {
+      const box = $('hsx-' + kind + '-ne-box'); if (!box) return;
+      const n = HX.d ? drawNE[kind]() : 0; HX.neN[kind] = n; box.hidden = !n;
+      $('hsx-' + kind + '-ne-sum').textContent = (kind === 'up' ? 'Setups' : 'Fall setups') + ' with no edge over stocks of the same volatility (' + n + ')';
+      const p1 = (v) => (v == null ? '—' : pct(v, 1));
+      if (kind === 'up') {
+        const ks = (HX.su && HX.su.order ? HX.su.order : []).filter(neUp);
+        $('hsx-up-ne-note').textContent = 'Holdings whose every listed setup reached +20% within 42 trading days less often than a random day of a stock with the same volatility, both before and from Jul 2024 (the latest monthly study of these setups, all markets): '
+          + ks.map((k) => { const e = HX.su.setups[k].edge_check || {}; return (HX.su.setups[k].name_plain || HX.su.setups[k].name) + ' ' + p1(e.all && e.all.rate) + ' against ' + p1(e.all && e.all.base); }).join('; ')
+          + '. They are kept here, with the same columns, rather than in the table above. Rechecked every month: a setup leaves this group as soon as it beats its same-volatility base rate in both periods.';
+      } else {
+        const R = HX.st ? HX.st.fall.rules : {}, ks = ((HX.st && (HX.st.fall.list || HX.st.fall.order)) || []).filter(neFall);
+        $('hsx-fall-ne-note').textContent = 'Holdings whose every listed fall setup fell 20% within two months less often than a random day of a stock with the same volatility, both before and from Jul 2024 (the monthly fall study, all markets; each period against the base rate of that period): '
+          + ks.map((k) => { const e = R[k].edge_check; return fname(k) + ' ' + p1(e.since.rate) + ' against ' + p1(e.since.base) + ' from Jul 2024 (before: ' + p1(e.before.rate) + ' against ' + p1(e.before.base) + ')'; }).join('; ')
+          + '. They are kept here, with the same columns, rather than in the table above. Rechecked every month: a rule leaves this group as soon as it beats its same-volatility base rate in both periods.';
+        // Downtrend against the same-volatility base, and the rules that do beat it
+        const t = R.f_trend && R.f_trend.edge_check;
+        const beat = ((HX.st && (HX.st.fall.list || HX.st.fall.order)) || []).filter((k) => k !== 'f_trend' && R[k] && R[k].edge_check && R[k].edge_check.state === 'above');
+        let txt = '';
+        if (t && R.f_trend.no_edge) txt = fname('f_trend') + ' is marked “no edge” this month: ' + p1(t.since.rate) + ' against ' + p1(t.since.base) + ' from Jul 2024 and ' + p1(t.before.rate) + ' against ' + p1(t.before.base) + ' before.';
+        else if (t && t.since.rate != null && t.since.base != null && t.since.rate <= t.since.base + 0.005)
+          txt = 'Since Jul 2024, ' + fname('f_trend') + ' has reached a fall of 20% within two months no more often than stocks of the same volatility (' + p1(t.since.rate) + ' against ' + p1(t.since.base) + '). It is not marked “no edge”, because before Jul 2024 it was above that rate (' + p1(t.before.rate) + ' against ' + p1(t.before.base) + ').';
+        if (beat.length) txt += (txt ? ' ' : '') + 'The fall setups that beat the same-volatility base rate in both periods: ' + beat.map((k) => (R[k].name_plain || fname(k)) + ' (' + p1(R[k].edge_check.since.rate) + ' against ' + p1(R[k].edge_check.since.base) + ' from Jul 2024, ' + p1(R[k].edge_check.before.rate) + ' against ' + p1(R[k].edge_check.before.base) + ' before)').join(' and ') + '.';
+        $('hsx-fall-dt').textContent = txt; $('hsx-fall-dt').hidden = !txt;
+      }
+    };
 
     // ---- finished setups: rows of both tables whose deadline has passed and that no longer match (holdings_setups.py -> data/holdings_setups_done.json),
     // with everything they showed on their last day in their table, the table they came from and whether they reached the goal by the deadline
@@ -1282,8 +1334,8 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       $('hsx-up-edge').textContent = edgeNote('rise');
       const nu = drawUp();
       const where = (st) => (st.mkt === 'All' ? '' : ' in ' + st.mkt);
-      $('hsx-up-t').parentNode.hidden = !nu; $('hsx-up-empty').hidden = !!nu;
-      $('hsx-up-shown').textContent = nu + (nu === 1 ? ' holding shown' : ' holdings shown');
+      $('hsx-up-t').parentNode.hidden = !nu; $('hsx-up-empty').hidden = !!nu || !!HX.neN.up;
+      $('hsx-up-shown').textContent = nu + (nu === 1 ? ' holding shown' : ' holdings shown') + (HX.neN.up ? ' · ' + HX.neN.up + ' with no edge in the group below the table' : '');
       oneNote('up');
       $('hsx-up-empty').textContent = HX.up.cnt === 'all' ? 'None of your holdings' + where(HX.up) + ' has a setup whose deadline has not passed (' + d.checked + ' holdings checked, latest close ' + dT(latest) + ').' : 'None of your holdings' + where(HX.up) + ' meets exactly ' + HX.up.cnt + ' of a setup’s conditions on the latest close.';
       const lu = d.live_up;
@@ -1306,9 +1358,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       $('hsx-fall-edge').textContent = edgeNote('fall');
       const nf = drawFall();
       $('hsx-fall-wrap').hidden = !nf;
-      $('hsx-fall-shown').textContent = nf + (nf === 1 ? ' holding shown' : ' holdings shown');
+      $('hsx-fall-shown').textContent = nf + (nf === 1 ? ' holding shown' : ' holdings shown') + (HX.neN.fall ? ' · ' + HX.neN.fall + ' with no edge in the group below the table' : '');
       oneNote('fall');
-      $('hsx-fall-empty').hidden = !!nf;
+      $('hsx-fall-empty').hidden = !!nf || !!HX.neN.fall;
       $('hsx-fall-empty').textContent = HX.fall.cnt === 'all' ? 'None of your holdings' + where(HX.fall) + ' has a fall setup whose deadline has not passed (' + d.checked + ' holdings checked, latest close ' + dT(latest) + ').' : 'None of your holdings' + where(HX.fall) + ' meets exactly ' + HX.fall.cnt + ' of a rule’s conditions on the latest close.';
       const lf = d.live_fall;
       $('hsx-fall-live').hidden = !passed.length && !lf.logged;
@@ -1319,18 +1371,24 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         const R = st.fall.rules;
         const f = (v) => (v && v.n ? pct(v.rate, 1) + ' (same-volatility base ' + pct(v.matched, 1) + ', ' + v.n.toLocaleString('en-GB') + ' cases)' : '—');
         const t = el('table', 'hold'); const hr = el('tr');
-        ['Rule', 'Used here?', 'All of these on the same day', 'Fall of 20% within 2 months: build years', 'Fall of 20% within 2 months: check years', 'Fall of 20% within 2 months: all years'].forEach((x) => { const h = el('th', null, x); h.style.whiteSpace = 'normal'; h.style.verticalAlign = 'bottom'; hr.appendChild(h); });
+        ['Rule', 'Used here?', 'No edge? (each period against the same-volatility base rate of that period)', 'All of these on the same day', 'Fall of 20% within 2 months: build years', 'Fall of 20% within 2 months: check years', 'Fall of 20% within 2 months: all years'].forEach((x) => { const h = el('th', null, x); h.style.whiteSpace = 'normal'; h.style.verticalAlign = 'bottom'; hr.appendChild(h); });
         const th = el('thead'); th.appendChild(hr); t.appendChild(th); const tb = el('tbody');
         // the fall variant (holdings_falls.FALL_VARIANTS) under its original rule, with its reversal rate (a close this far above the setup-day close
         // within the window) and this month's check against the original; greyed while not confirmed
         const rv = (v, o) => (v && v.rev != null ? ' · reversal ' + pct(v.rev, 1) + (o ? ' (original: fall ' + (o.rate == null ? '—' : pct(o.rate, 1)) + ', reversal ' + (o.rev == null ? '—' : pct(o.rev, 1)) + ')' : '') : '');
+        const neCell = (k) => {
+          const e = R[k].edge_check; if (!e) return '—';
+          const p1 = (v) => (v == null ? '—' : pct(v, 1));
+          return (R[k].no_edge ? 'No edge' + (e.state === 'mixed' ? ' (kept from last month: the periods disagree)' : '') : 'Not marked' + (e.state === 'mixed' ? ': below in one period only' : ''))
+            + ' · before Jul 2024 ' + p1(e.before.rate) + ' against ' + p1(e.before.base) + ', from Jul 2024 ' + p1(e.since.rate) + ' against ' + p1(e.since.base);
+        };
         (st.fall.list || st.fall.order).filter((k) => R[k]).forEach((k) => {
           const x = R[k].results; const tr = el('tr'); const vr = !!R[k].of; const o = R[k].original || {};
           const cells = vr ? ['↳ ' + (R[k].name_plain || R[k].name) + (R[k].confirmed ? ' · Confirmed' : ' · not confirmed this month'),
             (R[k].confirmed ? 'Confirmed this month' : 'Not confirmed this month: ' + (R[k].why || []).join('; ')) + '. ' + (R[k].passed ? 'Used like its original rule, which passed the test.' : 'Its original rule did not pass the test, so it is marked like it.') + ' Listed in the fall table like any other rule.',
-            R[k].conditions.join('; '), f(x.build.fall) + rv(x.build.fall, o.build), f(x.check.fall) + rv(x.check.fall, o.check), f(x.all.fall) + rv(x.all.fall, o.all)]
-            : [R[k].name, R[k].passed ? 'Passed' : 'No: ' + R[k].why_not.join('; '), R[k].conditions.join('; '), f(x.build.fall), f(x.check.fall), f(x.all.fall)];
-          cells.forEach((v, i) => { const c = el('td', null, v); c.style.whiteSpace = 'normal'; c.style.minWidth = i === 1 || i === 2 ? '16rem' : '9rem'; tr.appendChild(c); });
+            neCell(k), R[k].conditions.join('; '), f(x.build.fall) + rv(x.build.fall, o.build), f(x.check.fall) + rv(x.check.fall, o.check), f(x.all.fall) + rv(x.all.fall, o.all)]
+            : [R[k].name, R[k].passed ? 'Passed' : 'No: ' + R[k].why_not.join('; '), neCell(k), R[k].conditions.join('; '), f(x.build.fall), f(x.check.fall), f(x.all.fall)];
+          cells.forEach((v, i) => { const c = el('td', null, v); c.style.whiteSpace = 'normal'; c.style.minWidth = i >= 1 && i <= 3 ? '16rem' : '9rem'; if (i === 2 && R[k].no_edge) c.style.fontWeight = '600'; tr.appendChild(c); });
           if (vr) { tr.className = 'hsx-fvar' + (R[k].confirmed ? '' : ' hsx-unconf'); tr.title = 'A variant: ' + (R[k].name_plain || R[k].name) + ' is the original rule with one more condition. Every month the study keeps it Confirmed only while, both before and from Jul 2024, it has a higher fall rate and a lower reversal rate (a close ' + pct(R[k].rev || 0) + ' or more above the setup-day close within the window) than its original, with at least 30 cases from Jul 2024.'; }
           tb.appendChild(tr);
         });
@@ -1419,6 +1477,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     #hsm-dn table td.hsm-mo { white-space: nowrap; min-width: 6.5rem; }
     #hsm-up details summary, #hsm-fall details summary { cursor: pointer; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
     #hsm-fall-test tr.hsm-fvar td:first-child { padding-left: 1.4em; }
+    .hsm-ne-box { margin: 6px 0 2px; }
+    .hsm-ne-box > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+    .hsm-ne-box > .hs-note { margin: 4px 0 8px; }
     #hsm-fall-test tr.hsm-unconf td { opacity: .55; }
   </style>
   <p class="hs-note hsm-intro">The same two tables for a smaller, quicker move: a close at least 10% above (rise) or below (fall) the setup-day close within one month (21 trading days). The setups and the fall rules are the same as in “Setups: ±20% in 2 months”; their historical rates, the estimates, the signal strength, the target, the typical date and the deadline are worked out again for this goal, from their own monthly study. A holding can be in these tables and in those of “Setups: ±20% in 2 months” at the same time.</p>
@@ -1432,6 +1493,11 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     <div class="tbl-wrap"><table class="hold scr" id="hsm-up-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="hsm-up-empty" hidden></p>
     <p class="hs-note cmb-note" id="hsm-up-cmb"></p>
+    <details class="hsm-ne-box" id="hsm-up-ne-box" hidden>
+      <summary id="hsm-up-ne-sum">Setups with no edge over stocks of the same volatility</summary>
+      <p class="hs-note" id="hsm-up-ne-note"></p>
+      <div class="tbl-wrap"><table class="hold scr" id="hsm-up-ne-t"><thead></thead><tbody></tbody></table></div>
+    </details>
     <p class="hs-note" id="hsm-up-live"></p>
     <p class="hs-note" id="hsm-up-edge"></p>
     <p class="hs-note" id="hsm-up-how"></p>
@@ -1449,6 +1515,12 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     <div class="tbl-wrap" id="hsm-fall-wrap"><table class="hold scr" id="hsm-fall-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="hsm-fall-empty" hidden></p>
     <p class="hs-note cmb-note" id="hsm-fall-cmb"></p>
+    <details class="hsm-ne-box" id="hsm-fall-ne-box" hidden>
+      <summary id="hsm-fall-ne-sum">Fall setups with no edge over stocks of the same volatility</summary>
+      <p class="hs-note" id="hsm-fall-ne-note"></p>
+      <div class="tbl-wrap"><table class="hold scr" id="hsm-fall-ne-t"><thead></thead><tbody></tbody></table></div>
+    </details>
+    <p class="hs-note" id="hsm-fall-dt"></p>
     <p class="hs-note" id="hsm-fall-live"></p>
     <p class="hs-note" id="hsm-fall-edge"></p>
     <p class="hs-note" id="hsm-fall-how"></p>
@@ -1543,6 +1615,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         });
         if (rs.length && spec.foot && spec.footOn()) { const f = el('tr', 'hsm-foot'); cols.forEach((c) => f.appendChild(spec.foot(c))); out.push(f); }
         body.replaceChildren(...out);
+        if (spec.after) spec.after(rs.length);
         return rs.length;
       }
       return draw;
@@ -1678,6 +1751,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const liveHi = (r) => { const L = liveRec(r); return L ? L.maxAfter(r.setup_day) : null; };
 
     // ---- upside table
+    const neUp = (k) => !!(HX.su && HX.su.setups && HX.su.setups[k] && HX.su.setups[k].no_edge);
+    const neFall = (k) => !!(HX.st && HX.st.fall && HX.st.fall.rules[k] && HX.st.fall.rules[k].no_edge);
+    const neRow = (r, kind) => { const ks = kind === 'up' ? (r.setups || []).map((x) => x.setup) : (r.rules || []).map((x) => x.rule); return ks.length > 0 && ks.every(kind === 'up' ? neUp : neFall); };
     const upRows = () => (HX.d ? HX.d.up.filter((r) => r._home !== false && inM(r, HX.up) && (HX.up.str === 'all' || (HX.up.str === 'strong' ? !!curTag(r) : curTag(r) === 'very_strong'))).map((r) => Object.assign(r, { _cls: (r.levels.invalid != null && nowPx(r) < r.levels.invalid && r.status !== 'reached') ? 'hsm-below' : '' })) : []);
     const upStatus = (r) => {
       const p = nowPx(r);
@@ -1768,8 +1844,8 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       w.appendChild(readings(r));
       return w;
     };
-    const drawUp = table('hsm-up-t', HX.up, { cols: () => (HX.up.cnt === 'all' ? UP_COLS : nearCols('up')), rows: () => (HX.up.cnt === 'all' ? upRows() : nearRows('up')),
-      detail: (r) => (r._near ? nearDetail('up')(r) : upDetail(r)), foot: null, footOn: () => false });
+    const drawUp = table('hsm-up-t', HX.up, { cols: () => (HX.up.cnt === 'all' ? UP_COLS : nearCols('up')), rows: () => (HX.up.cnt === 'all' ? upRows().filter((r) => !neRow(r, 'up')) : nearRows('up')),
+      detail: (r) => (r._near ? nearDetail('up')(r) : upDetail(r)), foot: null, footOn: () => false, after: () => { if (HX._ne) HX._ne('up'); } });
 
     // ---- fall table
     const FMODEL_TIP = 'Estimated from past cases with the same method as the upside estimate (fitted on the build years only, kept only if it beat the plain rule rate on the check years, never above the highest actual group rate, rounded to 5%).';
@@ -1814,8 +1890,42 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       return w;
     };
     const fallRows = () => (HX.d ? (HX.d.fall_all || []).filter((r) => r._home !== false && inM(r, HX.fall) && (HX.fall.str === 'all' || (HX.fall.str === 'strong' ? !!curTag(r) : curTag(r) === 'very_strong'))).map((r) => Object.assign(r, { _cls: (r.level != null && nowPx(r) > r.level && r.status !== 'fell') ? 'hsm-below' : '' })) : []);
-    const drawFall = table('hsm-fall-t', HX.fall, { cols: () => (HX.fall.cnt === 'all' ? FALL_COLS : nearCols('fall')), rows: () => (HX.fall.cnt === 'all' ? fallRows() : nearRows('fall')),
-      detail: (r) => (r._near ? nearDetail('fall')(r) : fallDetail(r)), foot: null, footOn: () => false });
+    const drawFall = table('hsm-fall-t', HX.fall, { cols: () => (HX.fall.cnt === 'all' ? FALL_COLS : nearCols('fall')), rows: () => (HX.fall.cnt === 'all' ? fallRows().filter((r) => !neRow(r, 'fall')) : nearRows('fall')),
+      detail: (r) => (r._near ? nearDetail('fall')(r) : fallDetail(r)), foot: null, footOn: () => false, after: () => { if (HX._ne) HX._ne('fall'); } });
+    // ---- "no edge" (setups_study.no_edge for the rise setups, holdings_study fall.no_edge for the fall rules, this goal): a row whose every
+    // listed setup (fall rule) is marked goes into a collapsed group under its table, with the same columns, sorting and row details
+    HX.neSt = HX.neSt || { up: { k: HX.up.k, dir: HX.up.dir, open: null }, fall: { k: HX.fall.k, dir: HX.fall.dir, open: null } };
+    const drawNE = {
+      up: table('hsm-up-ne-t', HX.neSt.up, { cols: () => UP_COLS, rows: () => (HX.up.cnt === 'all' ? upRows().filter((r) => neRow(r, 'up')) : []), detail: (r) => upDetail(r), foot: null, footOn: () => false }),
+      fall: table('hsm-fall-ne-t', HX.neSt.fall, { cols: () => FALL_COLS, rows: () => (HX.fall.cnt === 'all' ? fallRows().filter((r) => neRow(r, 'fall')) : []), detail: (r) => fallDetail(r), foot: null, footOn: () => false }),
+    };
+    HX.neN = HX.neN || { up: 0, fall: 0 };
+    HX._ne = (kind) => {
+      const box = $('hsm-' + kind + '-ne-box'); if (!box) return;
+      const n = HX.d ? drawNE[kind]() : 0; HX.neN[kind] = n; box.hidden = !n;
+      $('hsm-' + kind + '-ne-sum').textContent = (kind === 'up' ? 'Setups' : 'Fall setups') + ' with no edge over stocks of the same volatility (' + n + ')';
+      const p1 = (v) => (v == null ? '—' : pct(v, 1));
+      if (kind === 'up') {
+        const ks = (HX.su && HX.su.order ? HX.su.order : []).filter(neUp);
+        $('hsm-up-ne-note').textContent = 'Holdings whose every listed setup reached +10% within 21 trading days less often than a random day of a stock with the same volatility, both before and from Jul 2024 (the latest monthly study of these setups, all markets): '
+          + ks.map((k) => { const e = HX.su.setups[k].edge_check || {}; return (HX.su.setups[k].name_plain || HX.su.setups[k].name) + ' ' + p1(e.all && e.all.rate) + ' against ' + p1(e.all && e.all.base); }).join('; ')
+          + '. They are kept here, with the same columns, rather than in the table above. Rechecked every month: a setup leaves this group as soon as it beats its same-volatility base rate in both periods.';
+      } else {
+        const R = HX.st ? HX.st.fall.rules : {}, ks = ((HX.st && (HX.st.fall.list || HX.st.fall.order)) || []).filter(neFall);
+        $('hsm-fall-ne-note').textContent = 'Holdings whose every listed fall setup fell 10% within one month less often than a random day of a stock with the same volatility, both before and from Jul 2024 (the monthly fall study, all markets; each period against the base rate of that period): '
+          + ks.map((k) => { const e = R[k].edge_check; return fname(k) + ' ' + p1(e.since.rate) + ' against ' + p1(e.since.base) + ' from Jul 2024 (before: ' + p1(e.before.rate) + ' against ' + p1(e.before.base) + ')'; }).join('; ')
+          + '. They are kept here, with the same columns, rather than in the table above. Rechecked every month: a rule leaves this group as soon as it beats its same-volatility base rate in both periods.';
+        // Downtrend against the same-volatility base, and the rules that do beat it
+        const t = R.f_trend && R.f_trend.edge_check;
+        const beat = ((HX.st && (HX.st.fall.list || HX.st.fall.order)) || []).filter((k) => k !== 'f_trend' && R[k] && R[k].edge_check && R[k].edge_check.state === 'above');
+        let txt = '';
+        if (t && R.f_trend.no_edge) txt = fname('f_trend') + ' is marked “no edge” this month: ' + p1(t.since.rate) + ' against ' + p1(t.since.base) + ' from Jul 2024 and ' + p1(t.before.rate) + ' against ' + p1(t.before.base) + ' before.';
+        else if (t && t.since.rate != null && t.since.base != null && t.since.rate <= t.since.base + 0.005)
+          txt = 'Since Jul 2024, ' + fname('f_trend') + ' has reached a fall of 10% within one month no more often than stocks of the same volatility (' + p1(t.since.rate) + ' against ' + p1(t.since.base) + '). It is not marked “no edge”, because before Jul 2024 it was above that rate (' + p1(t.before.rate) + ' against ' + p1(t.before.base) + ').';
+        if (beat.length) txt += (txt ? ' ' : '') + 'The fall setups that beat the same-volatility base rate in both periods: ' + beat.map((k) => (R[k].name_plain || fname(k)) + ' (' + p1(R[k].edge_check.since.rate) + ' against ' + p1(R[k].edge_check.since.base) + ' from Jul 2024, ' + p1(R[k].edge_check.before.rate) + ' against ' + p1(R[k].edge_check.before.base) + ' before)').join(' and ') + '.';
+        $('hsm-fall-dt').textContent = txt; $('hsm-fall-dt').hidden = !txt;
+      }
+    };
 
     // ---- finished setups: rows of both tables whose deadline has passed and that no longer match (holdings_setups.py -> data/holdings_setups_done_m1.json),
     // with everything they showed on their last day in their table, the table they came from and whether they reached the goal by the deadline
@@ -2030,8 +2140,8 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       $('hsm-up-edge').textContent = edgeNote('rise');
       const nu = drawUp();
       const where = (st) => (st.mkt === 'All' ? '' : ' in ' + st.mkt);
-      $('hsm-up-t').parentNode.hidden = !nu; $('hsm-up-empty').hidden = !!nu;
-      $('hsm-up-shown').textContent = nu + (nu === 1 ? ' holding shown' : ' holdings shown');
+      $('hsm-up-t').parentNode.hidden = !nu; $('hsm-up-empty').hidden = !!nu || !!HX.neN.up;
+      $('hsm-up-shown').textContent = nu + (nu === 1 ? ' holding shown' : ' holdings shown') + (HX.neN.up ? ' · ' + HX.neN.up + ' with no edge in the group below the table' : '');
       oneNote('up');
       $('hsm-up-empty').textContent = HX.up.cnt === 'all' ? 'None of your holdings' + where(HX.up) + ' has a setup whose deadline has not passed (' + d.checked + ' holdings checked, latest close ' + dT(latest) + ').' : 'None of your holdings' + where(HX.up) + ' meets exactly ' + HX.up.cnt + ' of a setup’s conditions on the latest close.';
       const lu = d.live_up;
@@ -2054,9 +2164,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       $('hsm-fall-edge').textContent = edgeNote('fall');
       const nf = drawFall();
       $('hsm-fall-wrap').hidden = !nf;
-      $('hsm-fall-shown').textContent = nf + (nf === 1 ? ' holding shown' : ' holdings shown');
+      $('hsm-fall-shown').textContent = nf + (nf === 1 ? ' holding shown' : ' holdings shown') + (HX.neN.fall ? ' · ' + HX.neN.fall + ' with no edge in the group below the table' : '');
       oneNote('fall');
-      $('hsm-fall-empty').hidden = !!nf;
+      $('hsm-fall-empty').hidden = !!nf || !!HX.neN.fall;
       $('hsm-fall-empty').textContent = HX.fall.cnt === 'all' ? 'None of your holdings' + where(HX.fall) + ' has a fall setup whose deadline has not passed (' + d.checked + ' holdings checked, latest close ' + dT(latest) + ').' : 'None of your holdings' + where(HX.fall) + ' meets exactly ' + HX.fall.cnt + ' of a rule’s conditions on the latest close.';
       const lf = d.live_fall;
       $('hsm-fall-live').hidden = !passed.length && !lf.logged;
@@ -2067,18 +2177,24 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         const R = st.fall.rules;
         const f = (v) => (v && v.n ? pct(v.rate, 1) + ' (same-volatility base ' + pct(v.matched, 1) + ', ' + v.n.toLocaleString('en-GB') + ' cases)' : '—');
         const t = el('table', 'hold'); const hr = el('tr');
-        ['Rule', 'Used here?', 'All of these on the same day', 'Fall of 10% within 1 month: build years', 'Fall of 10% within 1 month: check years', 'Fall of 10% within 1 month: all years'].forEach((x) => { const h = el('th', null, x); h.style.whiteSpace = 'normal'; h.style.verticalAlign = 'bottom'; hr.appendChild(h); });
+        ['Rule', 'Used here?', 'No edge? (each period against the same-volatility base rate of that period)', 'All of these on the same day', 'Fall of 10% within 1 month: build years', 'Fall of 10% within 1 month: check years', 'Fall of 10% within 1 month: all years'].forEach((x) => { const h = el('th', null, x); h.style.whiteSpace = 'normal'; h.style.verticalAlign = 'bottom'; hr.appendChild(h); });
         const th = el('thead'); th.appendChild(hr); t.appendChild(th); const tb = el('tbody');
         // the fall variant (holdings_falls.FALL_VARIANTS) under its original rule, with its reversal rate (a close this far above the setup-day close
         // within the window) and this month's check against the original; greyed while not confirmed
         const rv = (v, o) => (v && v.rev != null ? ' · reversal ' + pct(v.rev, 1) + (o ? ' (original: fall ' + (o.rate == null ? '—' : pct(o.rate, 1)) + ', reversal ' + (o.rev == null ? '—' : pct(o.rev, 1)) + ')' : '') : '');
+        const neCell = (k) => {
+          const e = R[k].edge_check; if (!e) return '—';
+          const p1 = (v) => (v == null ? '—' : pct(v, 1));
+          return (R[k].no_edge ? 'No edge' + (e.state === 'mixed' ? ' (kept from last month: the periods disagree)' : '') : 'Not marked' + (e.state === 'mixed' ? ': below in one period only' : ''))
+            + ' · before Jul 2024 ' + p1(e.before.rate) + ' against ' + p1(e.before.base) + ', from Jul 2024 ' + p1(e.since.rate) + ' against ' + p1(e.since.base);
+        };
         (st.fall.list || st.fall.order).filter((k) => R[k]).forEach((k) => {
           const x = R[k].results; const tr = el('tr'); const vr = !!R[k].of; const o = R[k].original || {};
           const cells = vr ? ['↳ ' + (R[k].name_plain || R[k].name) + (R[k].confirmed ? ' · Confirmed' : ' · not confirmed this month'),
             (R[k].confirmed ? 'Confirmed this month' : 'Not confirmed this month: ' + (R[k].why || []).join('; ')) + '. ' + (R[k].passed ? 'Used like its original rule, which passed the test.' : 'Its original rule did not pass the test, so it is marked like it.') + ' Listed in the fall table like any other rule.',
-            R[k].conditions.join('; '), f(x.build.fall) + rv(x.build.fall, o.build), f(x.check.fall) + rv(x.check.fall, o.check), f(x.all.fall) + rv(x.all.fall, o.all)]
-            : [R[k].name, R[k].passed ? 'Passed' : 'No: ' + R[k].why_not.join('; '), R[k].conditions.join('; '), f(x.build.fall), f(x.check.fall), f(x.all.fall)];
-          cells.forEach((v, i) => { const c = el('td', null, v); c.style.whiteSpace = 'normal'; c.style.minWidth = i === 1 || i === 2 ? '16rem' : '9rem'; tr.appendChild(c); });
+            neCell(k), R[k].conditions.join('; '), f(x.build.fall) + rv(x.build.fall, o.build), f(x.check.fall) + rv(x.check.fall, o.check), f(x.all.fall) + rv(x.all.fall, o.all)]
+            : [R[k].name, R[k].passed ? 'Passed' : 'No: ' + R[k].why_not.join('; '), neCell(k), R[k].conditions.join('; '), f(x.build.fall), f(x.check.fall), f(x.all.fall)];
+          cells.forEach((v, i) => { const c = el('td', null, v); c.style.whiteSpace = 'normal'; c.style.minWidth = i >= 1 && i <= 3 ? '16rem' : '9rem'; if (i === 2 && R[k].no_edge) c.style.fontWeight = '600'; tr.appendChild(c); });
           if (vr) { tr.className = 'hsm-fvar' + (R[k].confirmed ? '' : ' hsm-unconf'); tr.title = 'A variant: ' + (R[k].name_plain || R[k].name) + ' is the original rule with one more condition. Every month the study keeps it Confirmed only while, both before and from Jul 2024, it has a higher fall rate and a lower reversal rate (a close ' + pct(R[k].rev || 0) + ' or more above the setup-day close within the window) than its original, with at least 30 cases from Jul 2024.'; }
           tb.appendChild(tr);
         });

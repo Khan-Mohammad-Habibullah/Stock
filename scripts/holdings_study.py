@@ -144,9 +144,52 @@ def fall_variants(A, cut, rules):
     return out
 
 
+def fall_no_edge(A, cut, prev=None):
+    """"No edge" for the six fall rules and the fall variant (the rise setups' rule of setups_study.no_edge, for the fall goal): a rule whose
+    share of cases reaching the fall goal is below the same-volatility base rate both before and from Jul 2024 (SPLIT) is marked; a marked
+    rule keeps the mark until it beats that base rate in both periods (periods that disagree keep last month's mark; none before the first
+    check). Cases as the fall study counts them (one per stock and rule every FALL_GAP trading days, all markets, resolved outcomes). The base
+    rate of a period: the fall rate of every stock-day of that period in the same volatility bucket (vb), averaged over the rule's cases of
+    the period. prev: {rule: last month's mark}. Changes nothing else (the pass test, the models)."""
+    P = A[A.date >= SL.STUDY_FROM]
+    R = P[P.fall.notna()]
+    bb = {"before": R[R.date < cut].groupby("vb").fall.mean(), "since": R[R.date >= cut].groupby("vb").fall.mean()}
+    out = {}
+    for k in HF.FALL_LIST:
+        if k not in A:
+            continue
+        sig = P[P[k].fillna(False).astype(bool)]
+        keep = SL.decluster({s_: list(g.index) for s_, g in sig.groupby("sym", sort=False)}, gap=HF.FALL_GAP)
+        X = A.loc[keep]
+        X = X[X.fall.notna()]
+        e = {}
+        for per, Y in (("before", X[X.date < cut]), ("since", X[X.date >= cut])):
+            base = Y.vb.map(bb[per]).dropna()
+            e[per] = dict(rate=(float(Y.fall.mean()) if len(Y) else None), base=(float(base.mean()) if len(base) else None), n=int(len(Y)), hits=int(Y.fall.sum()))
+        ok = all(e[p]["rate"] is not None and e[p]["base"] is not None for p in e)
+        below = ok and all(e[p]["rate"] < e[p]["base"] for p in e)
+        above = ok and all(e[p]["rate"] > e[p]["base"] for p in e)
+        was = bool((prev or {}).get(k))
+        mark = True if below else False if above else was
+        out[k] = dict(e, no_edge=mark, was=was, state=("below" if below else "above" if above else "mixed" if ok else "few"),
+                      why=("below its same-volatility base rate before and from Jul 2024" if below else "above its same-volatility base rate before and from Jul 2024" if above
+                           else ("below in one period only: kept from last month" if was else "below in one period only") if ok else "too few cases"))
+        print("fall no edge %-12s %-5s before %.1f%% vs %.1f%% (n %d)  since %.1f%% vs %.1f%% (n %d)  %s" % (k, mark, *(x * 100 for x in (e["before"]["rate"] or 0, e["before"]["base"] or 0)), e["before"]["n"],
+              *(x * 100 for x in (e["since"]["rate"] or 0, e["since"]["base"] or 0)), e["since"]["n"], out[k]["why"]))
+    return out
+
+
+def apply_no_edge(fall, ne):
+    for k, v in ne.items():
+        if k in fall["rules"]:
+            fall["rules"][k].update(no_edge=v["no_edge"], edge_check={x: v[x] for x in ("before", "since", "state", "why", "was")})
+    fall["no_edge"] = [k for k in HF.FALL_LIST if (ne.get(k) or {}).get("no_edge")]
+
+
 def variants_only(a, bars, market_of):
-    """--variants-only: add this month's fall-variant check to the existing study file (holdings_study.json / _m1) without rerunning the study:
-    the six rules, the pass test, the models and the forecast stay as the last monthly study left them."""
+    """--variants-only: add this month's fall-variant check and the fall rules' "no edge" marks to the existing study file
+    (holdings_study.json / _m1) without rerunning the study: the six rules' results, the pass test, the models and the forecast stay as the last
+    monthly study left them."""
     out = json.load(open(a.out))
     F = SS.build_frames(bars, market_of)
     for s_ in list(F):
@@ -159,10 +202,11 @@ def variants_only(a, bars, market_of):
     A["b_fall"] = A.vb.map(b)
     fv = fall_variants(A, pd.Timestamp(SL.SPLIT), out["fall"]["rules"])
     out["fall"]["rules"].update(fv)
+    apply_no_edge(out["fall"], fall_no_edge(A, pd.Timestamp(SL.SPLIT), {k: v.get("no_edge") for k, v in out["fall"]["rules"].items()}))
     out["fall"].update(list=HF.FALL_LIST, variants=HF.FALL_VARIANTS, variants_built=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="minutes"),
                        variants_data_to=str(A.date.max().date()))
     json.dump(rnd(out), open(a.out, "w"), separators=(",", ":"))
-    print("fall variants written to", a.out)
+    print("fall variants and no-edge marks written to", a.out)
 
 
 def fifths_actual(score, y, seed=0):
@@ -397,6 +441,11 @@ def main():
         fall_paths[k] = paths_block(X, cut)
 
     fvar = fall_variants(A, cut, rules)       # the fall variant against its original (the six rules' cases and models below are unchanged)
+    try:      # last month's "no edge" marks of the fall rules
+        prev_ne = {k: v.get("no_edge") for k, v in json.load(open(a.out))["fall"]["rules"].items()}
+    except Exception:
+        prev_ne = {}
+    fne = fall_no_edge(A, cut, prev_ne)
 
     # ---- 3. estimated rates for a fall: every declustered resolved case of the six rules (one row per stock-day, all its rule flags)
     idx = sorted(set().union(*[set(X.index) for X in cases.values()]))
@@ -433,6 +482,7 @@ def main():
         stock_days=int(len(P)), stocks=int(P.sym.nunique()), forecast=fcast, goal=a.goal, horizon=HF.M2, move=HF.FALL,
         estimate={sd_: (edge.get("setup_" + sd_) or {}).get("estimate") for sd_ in ("rise", "fall")},
         challenger=(dict(learn=edge.get("learn"), **{sd_: (edge.get("setup_" + sd_) or {}).get("groups") for sd_ in ("rise", "fall")}) if edge.get("learn") else None))
+    apply_no_edge(out["fall"], fne)
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     json.dump(rnd(out), open(a.out, "w"), separators=(",", ":"))
     for k in HF.FALL_ORDER:
