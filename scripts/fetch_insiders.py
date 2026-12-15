@@ -11,6 +11,11 @@ Sources, by where the company reports its managers' transactions:
 ETFs have no insiders. Window: the last 365 days. A purchase or sale here is an open-market trade by an insider (a manager, a board
 member or a closely associated person); awards, option exercises, gifts, programme-linked allotments and the like are "other".
 When a source fails for a stock, its previous entry is kept and marked with the day it was last fetched.
+
+  python3 scripts/fetch_insiders.py --history   # the study stocks' open-market purchases and sales since 2021 (US: OpenInsider / SEC Form 4;
+                                                # Sweden: Finansinspektionen's insider register) -> data/insider_history.json.gz, for tests of
+                                                # insider buying against the setups (each trade with its filing / publication date, so a test
+                                                # can use only what was public on a setup day). Later runs refetch the last 120 days and merge.
 """
 import argparse
 import csv
@@ -237,6 +242,154 @@ def openinsider_tx(ticker, since):
     return out
 
 
+def openinsider_hist(ticker, frm, to):
+    """Open-market purchases (P) and sales (S, also S+OE) filed from frm to to (YYYY-MM-DD), all pages: [filed, traded, 'P'/'S', insider, value USD]."""
+    f = lambda d: dt.date.fromisoformat(d).strftime("%m/%d/%Y")
+    out, page = [], 1
+    while True:
+        q = "s=%s&fd=-1&fdr=%s&td=0&xp=1&xs=1&excludeDerivRelated=0&sortcol=0&cnt=1000&page=%d" % (
+            urllib.parse.quote(ticker), urllib.parse.quote(f(frm) + " - " + f(to)), page)
+        t = get("http://openinsider.com/screener?" + q, timeout=90).decode("utf-8", "replace")
+        m = re.search(r'<table[^>]*class="tinytable"[^>]*>(.*?)</table>', t, re.S)
+        if not m:          # once more: an incomplete answer happens now and then
+            time.sleep(5)
+            t = get("http://openinsider.com/screener?" + q, timeout=90).decode("utf-8", "replace")
+            m = re.search(r'<table[^>]*class="tinytable"[^>]*>(.*?)</table>', t, re.S)
+        if not m:
+            if "tinytable" not in t or re.search(r"no results", t, re.I):
+                return out
+            raise ValueError("no table in OpenInsider's answer")
+        cell = lambda c: html.unescape(re.sub(r"<[^>]+>", "", c)).replace("\xa0", " ").strip()
+        rows = re.findall(r"<tr[^>]*>(.*?)</tr>", m.group(1), re.S)[1:]
+        n = 0
+        for r in rows:
+            tds = re.findall(r"<td[^>]*>(.*?)</td>", r, re.S)
+            if len(tds) < 12:
+                continue
+            n += 1
+            cs = [cell(c) for c in tds]
+            code = cs[6].split(" - ")[0].strip()
+            if code not in ("P", "S"):
+                continue
+            fd, td = cs[1][:10], cs[2][:10]
+            if not re.match(r"\d{4}-\d{2}-\d{2}$", fd):
+                continue
+            val = num_us(cs[11])
+            out.append([fd, td, code, re.sub(r"\s*\([A-Z]\)$", "", cs[4]).strip(), round(abs(val)) if val else None])
+        if n < 1000:
+            return out
+        page += 1
+        time.sleep(1.0)
+
+
+def fold(s):
+    """norm() without accents and without 'Aktiebolaget' (TradingView writes 'Industrivarden', the register 'AB Industrivärden')."""
+    import unicodedata
+    s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode()
+    return re.sub(r"\s+", " ", re.sub(r"\b(tele)?aktiebolaget\b", " ", norm(s))).strip()
+
+
+def fi_hist(name, frm, to, issuer=None):
+    """Finansinspektionen's register: open-market purchases (Förvärv) and sales (Avyttring) of shares, not linked to a share programme,
+    published from frm to to: (issuer, [published, traded, 'P'/'S', person, value, currency]). The register is searched by part of the
+    issuer's name: the stock's name without its share class and 'AB' first, then the first letters of its longest word (for names whose
+    spelling differs, such as accents or 'AB' in front); the issuer whose folded name matches is kept. A known issuer is searched directly."""
+    clean = re.sub(r"\(publ\)", " ", re.sub(r"\s+Class\s+[A-Z]$", "", (name or "").strip()))
+    words = [w for w in clean.split() if w.upper() != "AB"]
+    longest = max((re.sub(r"[^A-Za-z]", "", w) for w in words), key=len, default="")
+    nq = fold(issuer or " ".join(words))
+    for q in ([issuer] if issuer else []) + [" ".join(words), longest[:6]]:
+        if not q:
+            continue
+        rows = fi_export(q, frm, to)
+        iss = {}
+        for r in rows:
+            iss[r.get("Emittent", "")] = iss.get(r.get("Emittent", ""), 0) + 1
+        cand = [e for e in iss if fold(e) == nq] or [e for e in iss if fold(e).startswith(nq + " ")] or [e for e in iss if fold(e) and nq.startswith(fold(e) + " ")]
+        if cand:
+            break
+    else:
+        return None, []
+    issuer = min(cand, key=lambda e: (len(fold(e)), -iss[e]))
+    out = []
+    for r in rows:
+        if r.get("Emittent") != issuer or (r.get("Status") or "").strip() not in ("", "Aktuell"):
+            continue
+        kind, instr = (r.get("Karaktär") or "").strip(), (r.get("Instrumenttyp") or "").strip()
+        if instr != "Aktie" or (r.get("Är kopplad till aktieprogram") or "").strip() == "Ja" or kind not in ("Förvärv", "Avyttring"):
+            continue
+        pd_ = (r.get("Publiceringsdatum") or "")[:10]
+        if not re.match(r"\d{4}-\d{2}-\d{2}$", pd_):
+            continue
+        sh = num(r.get("Volym")) if (r.get("Volymsenhet") or "").strip() == "Antal" else None
+        px = num(r.get("Pris"))
+        out.append([pd_, (r.get("Transaktionsdatum") or "")[:10], "P" if kind == "Förvärv" else "S", (r.get("Person i ledande ställning") or "").strip(),
+                    round(sh * px) if sh and px else None, (r.get("Valuta") or "").strip() or None])
+    return issuer, out
+
+
+HIST_FROM = "2021-01-01"
+HIST_OUT = "data/insider_history.json.gz"
+
+
+def history(a):
+    """The study stocks of the US and Sweden (setups_data.universe): every open-market purchase and sale since HIST_FROM with its filing
+    date. Other markets have no free source of past transactions with their direction (Oslo Børs and Nasdaq Nordic give notice titles only;
+    Yahoo / SEDI the last year only), so they are left out."""
+    import setups_data as SD
+    today = dt.date.today()
+    U = SD.universe()
+    prev = {}
+    if os.path.exists(a.hist_out):
+        try:
+            prev = json.load(gzip.open(a.hist_out, "rt", encoding="utf-8")).get("stocks", {})
+        except Exception:
+            prev = {}
+    S, log, t0 = {}, [], time.time()
+    todo = [(d, "USA") for d in U.get("USA", [])] + [(d, "Sweden") for d in U.get("Sweden", [])]
+    if a.only:
+        keep = set(a.only.split(","))
+        todo = [x for x in todo if x[0]["sym"] in keep]
+    for d, mk in todo:
+        sym = d["sym"]
+        old = prev.get(sym) or {}
+        frm = HIST_FROM
+        if old.get("ok") and old.get("fetched") and old.get("since") == HIST_FROM:     # refetch the last 120 days (late filings, amendments) and keep the rest
+            frm = max(HIST_FROM, (dt.date.fromisoformat(old["fetched"]) - dt.timedelta(days=120)).isoformat())
+        try:
+            if mk == "USA":
+                tx, issuer, src = openinsider_hist(sym.split(":")[1].replace("/", "."), frm, today.isoformat()), None, "openinsider"
+                time.sleep(1.0)
+            else:
+                issuer, tx = fi_hist(d.get("description") or d["name"], frm, today.isoformat(), issuer=old.get("issuer"))
+                src = "fi"
+                if issuer is None:
+                    log.append("%s: no issuer in Finansinspektionen's register for %r" % (sym, base_name(d.get("description") or d["name"])))
+            keep_old = [t for t in old.get("tx", []) if t[0] < frm] if frm > HIST_FROM else []
+            allt = sorted({json.dumps(t): t for t in keep_old + tx}.values(), key=lambda t: (t[0], t[1], t[3]))
+            S[sym] = dict(name=d.get("description") or d["name"], market=mk, src=src, issuer=issuer or old.get("issuer"), ok=(mk == "USA" or issuer is not None),
+                          fetched=today.isoformat(), since=HIST_FROM, tx=allt)
+        except Exception as e:
+            log.append("%s: %s" % (sym, str(e)[:160]))
+            if old:
+                S[sym] = dict(old, stale=True)
+        if len(S) % 10 == 0:
+            print("%d / %d stocks, %.0f s" % (len(S), len(todo), time.time() - t0), flush=True)
+    out = dict(built=dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes"), since=HIST_FROM,
+               sources=dict(USA=OI_SRC["name"], Sweden=FI_SRC["name"]),
+               columns=["filed", "traded", "type (P purchase, S sale)", "insider", "value", "currency (Sweden)"],
+               note="Open-market purchases and sales only (US: Form 4 codes P and S; Sweden: Förvärv / Avyttring of shares, not linked to a share programme). The filing (US) or publication (Sweden) date is the day the trade became public.",
+               stocks=S, log=log)
+    os.makedirs(os.path.dirname(a.hist_out) or ".", exist_ok=True)
+    with gzip.open(a.hist_out, "wt", encoding="utf-8") as f:
+        json.dump(out, f, separators=(",", ":"))
+    n = sum(len(v.get("tx", [])) for v in S.values())
+    print("insider history: %d stocks (%d US, %d Sweden), %d trades, %d problems, %.0f s" % (len(S), sum(v["market"] == "USA" for v in S.values()),
+          sum(v["market"] == "Sweden" for v in S.values()), n, len(log), time.time() - t0))
+    for x in log[:40]:
+        print("  " + x)
+
+
 # ---------------------------------------------------------------- Finansinspektionen (Sweden)
 FI_ROLE = {"Styrelseledamot": "Board member", "Styrelseordförande": "Chair of the board", "Verkställande direktör (VD)": "CEO",
            "Vice verkställande direktör": "Deputy CEO", "Ekonomichef/finanschef/finansdirektör": "CFO", "Styrelsesuppleant": "Deputy board member",
@@ -436,7 +589,11 @@ def main():
     ap.add_argument("--portfolio", default="data/portfolio.json")
     ap.add_argument("--out", default="data/insiders.json")
     ap.add_argument("--only", default="", help="comma-separated symbols (testing)")
+    ap.add_argument("--history", action="store_true", help="the study stocks' insider purchases and sales since 2021 (US, Sweden) -> --hist-out")
+    ap.add_argument("--hist-out", default=HIST_OUT)
     a = ap.parse_args()
+    if a.history:
+        return history(a)
     today = dt.date.today()
     since = (today - dt.timedelta(days=WINDOW)).isoformat()
     P = json.load(open(a.portfolio, encoding="utf-8"))
