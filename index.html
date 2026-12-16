@@ -671,8 +671,11 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     ul.hsx-chk .lv { color: var(--color-fg-muted); margin-left: auto; padding-left: 8px; }
     #hsx-dn .hsx-dn-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
     #hsx-dn .hsx-dn-rates { display: inline-flex; flex-wrap: wrap; gap: 6px; }
-    #hsx-dn .hsx-dn-rates .chip { font-size: var(--cds-font-size-body, 0.95rem); font-weight: 600; padding: 3px 10px; }
+    #hsx-dn .hsx-dn-rates .chip { font-size: var(--cds-font-size-body, 0.95rem); font-weight: 600; padding: 3px 10px; white-space: normal; max-width: 100%; }
     #hsx-dn .hsx-dn-rates:empty { display: none; }
+    #hsx-dn .hsx-dn-more { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    #hsx-dn .hsx-dn-more .chip { font-size: var(--cds-font-size-body, 0.95rem); font-weight: 600; padding: 3px 10px; white-space: normal; max-width: 100%; }
+    #hsx-dn .hsx-dn-more:empty { display: none; }
     #hsx-dn table td.sm { white-space: normal; min-width: 8.5rem; }
     #hsx-dn table td.hsx-mo { white-space: nowrap; min-width: 6.5rem; }
     #hsx-up details summary, #hsx-fall details summary { cursor: pointer; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
@@ -730,6 +733,8 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
   </div>
   <div class="hsx-block" id="hsx-dn">
     <div class="hsx-dn-head"><h3 class="h3">Finished setups in your holdings (deadline passed)</h3><span class="hsx-dn-rates" id="hsx-dn-rates"></span></div>
+    <div class="hsx-dn-more" id="hsx-dn-half"></div>
+    <div class="hsx-dn-more" id="hsx-dn-sign"></div>
     <p class="hs-note" id="hsx-dn-note">Loading&hellip;</p>
     <p class="hs-note" id="hsx-dn-sum"></p>
     <div class="scr-tabs" id="hsx-dn-tabs" role="group" aria-label="Market for the finished setups table"></div>
@@ -1232,6 +1237,24 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         rates.appendChild(chip((side === 'rise' ? 'Rise goal (+20%) reached: ' : 'Fall goal (−20%) reached: ') + pct(hit / rs.length) + ' · ' + hit + ' of ' + rs.length, side === 'rise' ? 'b2' : 'e2',
           'Of the finished setups from the ' + (side === 'rise' ? 'rise table, the share with a close at least 20% above' : 'fall table, the share with a close at least 20% below') + ' the setup-day close by the deadline (42 trading days after the setup day); ' + where + '. Each row shows it in “Goal reached by the deadline?”.'));
       });
+      // two more rows of the same kind: the share that reached at least half of the goal by the deadline (on the same daily closes), and the
+      // share whose close on the deadline day was above (rise) or below (fall) the setup-day close; rows judged without daily bars are left out
+      const GP = parseFloat('20%') / 100, hp = (side) => (side === 'rise' ? '+' : '−') + String(Math.round(GP * 500) / 10) + '%';
+      [
+        ['hsx-dn-half', (r) => r.outcome.best != null, (r) => (r.side === 'rise' ? r.outcome.best >= GP / 2 - 1e-9 : r.outcome.best <= -GP / 2 + 1e-9),
+          (side) => 'Half the ' + side + ' goal (' + hp(side) + ') reached: ',
+          (side) => 'Of the finished setups from the ' + side + ' table, the share with a close at least ' + hp(side).slice(1) + (side === 'rise' ? ' above' : ' below') + ' the setup-day close (half of the goal) on some day up to the deadline'],
+        ['hsx-dn-sign', (r) => r.outcome.end_chg != null, (r) => (r.side === 'rise' ? r.outcome.end_chg > 0 : r.outcome.end_chg < 0),
+          (side) => (side === 'rise' ? 'Rise: positive at the deadline: ' : 'Fall: negative at the deadline: '),
+          (side) => 'Of the finished setups from the ' + side + ' table, the share whose close on the deadline day was ' + (side === 'rise' ? 'above' : 'below') + ' the setup-day close, by any amount, whether or not the goal was reached on the way'],
+      ].forEach(([id, has, yes, lab, tip]) => {
+        const box = $(id); box.replaceChildren();
+        ['rise', 'fall'].forEach((side) => {
+          const rs = all.filter((r) => r.side === side && r.outcome && inM(r, HX.dn) && has(r)); if (!rs.length) return;
+          const k = rs.filter(yes).length, where = HX.dn.mkt === 'All' ? 'all markets' : HX.dn.mkt + ' only';
+          box.appendChild(chip(lab(side) + pct(k / rs.length) + ' · ' + k + ' of ' + rs.length, side === 'rise' ? 'b2' : 'e2', tip(side) + ' (the deadline is 42 trading days after the setup day); ' + where + '.'));
+        });
+      });
       const n = drawDone();
       $('hsx-dn-wrap').hidden = !n; $('hsx-dn-empty').hidden = !!n;
       $('hsx-dn-shown').textContent = n + (n === 1 ? ' setup shown' : ' setups shown');
@@ -1476,8 +1499,11 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     ul.hsm-chk .lv { color: var(--color-fg-muted); margin-left: auto; padding-left: 8px; }
     #hsm-dn .hsm-dn-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
     #hsm-dn .hsm-dn-rates { display: inline-flex; flex-wrap: wrap; gap: 6px; }
-    #hsm-dn .hsm-dn-rates .chip { font-size: var(--cds-font-size-body, 0.95rem); font-weight: 600; padding: 3px 10px; }
+    #hsm-dn .hsm-dn-rates .chip { font-size: var(--cds-font-size-body, 0.95rem); font-weight: 600; padding: 3px 10px; white-space: normal; max-width: 100%; }
     #hsm-dn .hsm-dn-rates:empty { display: none; }
+    #hsm-dn .hsm-dn-more { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    #hsm-dn .hsm-dn-more .chip { font-size: var(--cds-font-size-body, 0.95rem); font-weight: 600; padding: 3px 10px; white-space: normal; max-width: 100%; }
+    #hsm-dn .hsm-dn-more:empty { display: none; }
     #hsm-dn table td.sm { white-space: normal; min-width: 8.5rem; }
     #hsm-dn table td.hsm-mo { white-space: nowrap; min-width: 6.5rem; }
     #hsm-up details summary, #hsm-fall details summary { cursor: pointer; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
@@ -1536,6 +1562,8 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
   </div>
   <div class="hsm-block" id="hsm-dn">
     <div class="hsm-dn-head"><h3 class="h3">Finished one-month setups in your holdings (deadline passed)</h3><span class="hsm-dn-rates" id="hsm-dn-rates"></span></div>
+    <div class="hsm-dn-more" id="hsm-dn-half"></div>
+    <div class="hsm-dn-more" id="hsm-dn-sign"></div>
     <p class="hs-note" id="hsm-dn-note">Loading&hellip;</p>
     <p class="hs-note" id="hsm-dn-sum"></p>
     <div class="scr-tabs" id="hsm-dn-tabs" role="group" aria-label="Market for the finished setups table"></div>
@@ -2038,6 +2066,24 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         rates.appendChild(chip((side === 'rise' ? 'Rise goal (+10%) reached: ' : 'Fall goal (−10%) reached: ') + pct(hit / rs.length) + ' · ' + hit + ' of ' + rs.length, side === 'rise' ? 'b2' : 'e2',
           'Of the finished setups from the ' + (side === 'rise' ? 'rise table, the share with a close at least 10% above' : 'fall table, the share with a close at least 10% below') + ' the setup-day close by the deadline (21 trading days after the setup day); ' + where + '. Each row shows it in “Goal reached by the deadline?”.'));
       });
+      // two more rows of the same kind: the share that reached at least half of the goal by the deadline (on the same daily closes), and the
+      // share whose close on the deadline day was above (rise) or below (fall) the setup-day close; rows judged without daily bars are left out
+      const GP = parseFloat('10%') / 100, hp = (side) => (side === 'rise' ? '+' : '−') + String(Math.round(GP * 500) / 10) + '%';
+      [
+        ['hsm-dn-half', (r) => r.outcome.best != null, (r) => (r.side === 'rise' ? r.outcome.best >= GP / 2 - 1e-9 : r.outcome.best <= -GP / 2 + 1e-9),
+          (side) => 'Half the ' + side + ' goal (' + hp(side) + ') reached: ',
+          (side) => 'Of the finished setups from the ' + side + ' table, the share with a close at least ' + hp(side).slice(1) + (side === 'rise' ? ' above' : ' below') + ' the setup-day close (half of the goal) on some day up to the deadline'],
+        ['hsm-dn-sign', (r) => r.outcome.end_chg != null, (r) => (r.side === 'rise' ? r.outcome.end_chg > 0 : r.outcome.end_chg < 0),
+          (side) => (side === 'rise' ? 'Rise: positive at the deadline: ' : 'Fall: negative at the deadline: '),
+          (side) => 'Of the finished setups from the ' + side + ' table, the share whose close on the deadline day was ' + (side === 'rise' ? 'above' : 'below') + ' the setup-day close, by any amount, whether or not the goal was reached on the way'],
+      ].forEach(([id, has, yes, lab, tip]) => {
+        const box = $(id); box.replaceChildren();
+        ['rise', 'fall'].forEach((side) => {
+          const rs = all.filter((r) => r.side === side && r.outcome && inM(r, HX.dn) && has(r)); if (!rs.length) return;
+          const k = rs.filter(yes).length, where = HX.dn.mkt === 'All' ? 'all markets' : HX.dn.mkt + ' only';
+          box.appendChild(chip(lab(side) + pct(k / rs.length) + ' · ' + k + ' of ' + rs.length, side === 'rise' ? 'b2' : 'e2', tip(side) + ' (the deadline is 21 trading days after the setup day); ' + where + '.'));
+        });
+      });
       const n = drawDone();
       $('hsm-dn-wrap').hidden = !n; $('hsm-dn-empty').hidden = !!n;
       $('hsm-dn-shown').textContent = n + (n === 1 ? ' setup shown' : ' setups shown');
@@ -2299,8 +2345,11 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     ul.hw2-chk .lv { color: var(--color-fg-muted); margin-left: auto; padding-left: 8px; }
     #hw2-dn .hw2-dn-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
     #hw2-dn .hw2-dn-rates { display: inline-flex; flex-wrap: wrap; gap: 6px; }
-    #hw2-dn .hw2-dn-rates .chip { font-size: var(--cds-font-size-body, 0.95rem); font-weight: 600; padding: 3px 10px; }
+    #hw2-dn .hw2-dn-rates .chip { font-size: var(--cds-font-size-body, 0.95rem); font-weight: 600; padding: 3px 10px; white-space: normal; max-width: 100%; }
     #hw2-dn .hw2-dn-rates:empty { display: none; }
+    #hw2-dn .hw2-dn-more { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    #hw2-dn .hw2-dn-more .chip { font-size: var(--cds-font-size-body, 0.95rem); font-weight: 600; padding: 3px 10px; white-space: normal; max-width: 100%; }
+    #hw2-dn .hw2-dn-more:empty { display: none; }
     #hw2-dn table td.sm { white-space: normal; min-width: 8.5rem; }
     #hw2-dn table td.hw2-mo { white-space: nowrap; min-width: 6.5rem; }
     #hw2-up details summary, #hw2-fall details summary { cursor: pointer; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
@@ -2359,6 +2408,8 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
   </div>
   <div class="hw2-block" id="hw2-dn">
     <div class="hw2-dn-head"><h3 class="h3">Finished two-week setups in your holdings (deadline passed)</h3><span class="hw2-dn-rates" id="hw2-dn-rates"></span></div>
+    <div class="hw2-dn-more" id="hw2-dn-half"></div>
+    <div class="hw2-dn-more" id="hw2-dn-sign"></div>
     <p class="hs-note" id="hw2-dn-note">Loading&hellip;</p>
     <p class="hs-note" id="hw2-dn-sum"></p>
     <div class="scr-tabs" id="hw2-dn-tabs" role="group" aria-label="Market for the finished setups table"></div>
@@ -2861,6 +2912,24 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         rates.appendChild(chip((side === 'rise' ? 'Rise goal (+10%) reached: ' : 'Fall goal (−10%) reached: ') + pct(hit / rs.length) + ' · ' + hit + ' of ' + rs.length, side === 'rise' ? 'b2' : 'e2',
           'Of the finished setups from the ' + (side === 'rise' ? 'rise table, the share with a close at least 10% above' : 'fall table, the share with a close at least 10% below') + ' the setup-day close by the deadline (10 trading days after the setup day); ' + where + '. Each row shows it in “Goal reached by the deadline?”.'));
       });
+      // two more rows of the same kind: the share that reached at least half of the goal by the deadline (on the same daily closes), and the
+      // share whose close on the deadline day was above (rise) or below (fall) the setup-day close; rows judged without daily bars are left out
+      const GP = parseFloat('10%') / 100, hp = (side) => (side === 'rise' ? '+' : '−') + String(Math.round(GP * 500) / 10) + '%';
+      [
+        ['hw2-dn-half', (r) => r.outcome.best != null, (r) => (r.side === 'rise' ? r.outcome.best >= GP / 2 - 1e-9 : r.outcome.best <= -GP / 2 + 1e-9),
+          (side) => 'Half the ' + side + ' goal (' + hp(side) + ') reached: ',
+          (side) => 'Of the finished setups from the ' + side + ' table, the share with a close at least ' + hp(side).slice(1) + (side === 'rise' ? ' above' : ' below') + ' the setup-day close (half of the goal) on some day up to the deadline'],
+        ['hw2-dn-sign', (r) => r.outcome.end_chg != null, (r) => (r.side === 'rise' ? r.outcome.end_chg > 0 : r.outcome.end_chg < 0),
+          (side) => (side === 'rise' ? 'Rise: positive at the deadline: ' : 'Fall: negative at the deadline: '),
+          (side) => 'Of the finished setups from the ' + side + ' table, the share whose close on the deadline day was ' + (side === 'rise' ? 'above' : 'below') + ' the setup-day close, by any amount, whether or not the goal was reached on the way'],
+      ].forEach(([id, has, yes, lab, tip]) => {
+        const box = $(id); box.replaceChildren();
+        ['rise', 'fall'].forEach((side) => {
+          const rs = all.filter((r) => r.side === side && r.outcome && inM(r, HX.dn) && has(r)); if (!rs.length) return;
+          const k = rs.filter(yes).length, where = HX.dn.mkt === 'All' ? 'all markets' : HX.dn.mkt + ' only';
+          box.appendChild(chip(lab(side) + pct(k / rs.length) + ' · ' + k + ' of ' + rs.length, side === 'rise' ? 'b2' : 'e2', tip(side) + ' (the deadline is 10 trading days after the setup day); ' + where + '.'));
+        });
+      });
       const n = drawDone();
       $('hw2-dn-wrap').hidden = !n; $('hw2-dn-empty').hidden = !!n;
       $('hw2-dn-shown').textContent = n + (n === 1 ? ' setup shown' : ' setups shown');
@@ -3123,8 +3192,11 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     ul.hw1-chk .lv { color: var(--color-fg-muted); margin-left: auto; padding-left: 8px; }
     #hw1-dn .hw1-dn-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
     #hw1-dn .hw1-dn-rates { display: inline-flex; flex-wrap: wrap; gap: 6px; }
-    #hw1-dn .hw1-dn-rates .chip { font-size: var(--cds-font-size-body, 0.95rem); font-weight: 600; padding: 3px 10px; }
+    #hw1-dn .hw1-dn-rates .chip { font-size: var(--cds-font-size-body, 0.95rem); font-weight: 600; padding: 3px 10px; white-space: normal; max-width: 100%; }
     #hw1-dn .hw1-dn-rates:empty { display: none; }
+    #hw1-dn .hw1-dn-more { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    #hw1-dn .hw1-dn-more .chip { font-size: var(--cds-font-size-body, 0.95rem); font-weight: 600; padding: 3px 10px; white-space: normal; max-width: 100%; }
+    #hw1-dn .hw1-dn-more:empty { display: none; }
     #hw1-dn table td.sm { white-space: normal; min-width: 8.5rem; }
     #hw1-dn table td.hw1-mo { white-space: nowrap; min-width: 6.5rem; }
     #hw1-up details summary, #hw1-fall details summary { cursor: pointer; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
@@ -3183,6 +3255,8 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
   </div>
   <div class="hw1-block" id="hw1-dn">
     <div class="hw1-dn-head"><h3 class="h3">Finished one-week setups in your holdings (deadline passed)</h3><span class="hw1-dn-rates" id="hw1-dn-rates"></span></div>
+    <div class="hw1-dn-more" id="hw1-dn-half"></div>
+    <div class="hw1-dn-more" id="hw1-dn-sign"></div>
     <p class="hs-note" id="hw1-dn-note">Loading&hellip;</p>
     <p class="hs-note" id="hw1-dn-sum"></p>
     <div class="scr-tabs" id="hw1-dn-tabs" role="group" aria-label="Market for the finished setups table"></div>
@@ -3685,6 +3759,24 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         rates.appendChild(chip((side === 'rise' ? 'Rise goal (+10%) reached: ' : 'Fall goal (−10%) reached: ') + pct(hit / rs.length) + ' · ' + hit + ' of ' + rs.length, side === 'rise' ? 'b2' : 'e2',
           'Of the finished setups from the ' + (side === 'rise' ? 'rise table, the share with a close at least 10% above' : 'fall table, the share with a close at least 10% below') + ' the setup-day close by the deadline (5 trading days after the setup day); ' + where + '. Each row shows it in “Goal reached by the deadline?”.'));
       });
+      // two more rows of the same kind: the share that reached at least half of the goal by the deadline (on the same daily closes), and the
+      // share whose close on the deadline day was above (rise) or below (fall) the setup-day close; rows judged without daily bars are left out
+      const GP = parseFloat('10%') / 100, hp = (side) => (side === 'rise' ? '+' : '−') + String(Math.round(GP * 500) / 10) + '%';
+      [
+        ['hw1-dn-half', (r) => r.outcome.best != null, (r) => (r.side === 'rise' ? r.outcome.best >= GP / 2 - 1e-9 : r.outcome.best <= -GP / 2 + 1e-9),
+          (side) => 'Half the ' + side + ' goal (' + hp(side) + ') reached: ',
+          (side) => 'Of the finished setups from the ' + side + ' table, the share with a close at least ' + hp(side).slice(1) + (side === 'rise' ? ' above' : ' below') + ' the setup-day close (half of the goal) on some day up to the deadline'],
+        ['hw1-dn-sign', (r) => r.outcome.end_chg != null, (r) => (r.side === 'rise' ? r.outcome.end_chg > 0 : r.outcome.end_chg < 0),
+          (side) => (side === 'rise' ? 'Rise: positive at the deadline: ' : 'Fall: negative at the deadline: '),
+          (side) => 'Of the finished setups from the ' + side + ' table, the share whose close on the deadline day was ' + (side === 'rise' ? 'above' : 'below') + ' the setup-day close, by any amount, whether or not the goal was reached on the way'],
+      ].forEach(([id, has, yes, lab, tip]) => {
+        const box = $(id); box.replaceChildren();
+        ['rise', 'fall'].forEach((side) => {
+          const rs = all.filter((r) => r.side === side && r.outcome && inM(r, HX.dn) && has(r)); if (!rs.length) return;
+          const k = rs.filter(yes).length, where = HX.dn.mkt === 'All' ? 'all markets' : HX.dn.mkt + ' only';
+          box.appendChild(chip(lab(side) + pct(k / rs.length) + ' · ' + k + ' of ' + rs.length, side === 'rise' ? 'b2' : 'e2', tip(side) + ' (the deadline is 5 trading days after the setup day); ' + where + '.'));
+        });
+      });
       const n = drawDone();
       $('hw1-dn-wrap').hidden = !n; $('hw1-dn-empty').hidden = !!n;
       $('hw1-dn-shown').textContent = n + (n === 1 ? ' setup shown' : ' setups shown');
@@ -3947,8 +4039,11 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     ul.hw1s-chk .lv { color: var(--color-fg-muted); margin-left: auto; padding-left: 8px; }
     #hw1s-dn .hw1s-dn-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
     #hw1s-dn .hw1s-dn-rates { display: inline-flex; flex-wrap: wrap; gap: 6px; }
-    #hw1s-dn .hw1s-dn-rates .chip { font-size: var(--cds-font-size-body, 0.95rem); font-weight: 600; padding: 3px 10px; }
+    #hw1s-dn .hw1s-dn-rates .chip { font-size: var(--cds-font-size-body, 0.95rem); font-weight: 600; padding: 3px 10px; white-space: normal; max-width: 100%; }
     #hw1s-dn .hw1s-dn-rates:empty { display: none; }
+    #hw1s-dn .hw1s-dn-more { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    #hw1s-dn .hw1s-dn-more .chip { font-size: var(--cds-font-size-body, 0.95rem); font-weight: 600; padding: 3px 10px; white-space: normal; max-width: 100%; }
+    #hw1s-dn .hw1s-dn-more:empty { display: none; }
     #hw1s-dn table td.sm { white-space: normal; min-width: 8.5rem; }
     #hw1s-dn table td.hw1s-mo { white-space: nowrap; min-width: 6.5rem; }
     #hw1s-up details summary, #hw1s-fall details summary { cursor: pointer; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
@@ -4007,6 +4102,8 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
   </div>
   <div class="hw1s-block" id="hw1s-dn">
     <div class="hw1s-dn-head"><h3 class="h3">Finished one-week setups in your holdings (deadline passed)</h3><span class="hw1s-dn-rates" id="hw1s-dn-rates"></span></div>
+    <div class="hw1s-dn-more" id="hw1s-dn-half"></div>
+    <div class="hw1s-dn-more" id="hw1s-dn-sign"></div>
     <p class="hs-note" id="hw1s-dn-note">Loading&hellip;</p>
     <p class="hs-note" id="hw1s-dn-sum"></p>
     <div class="scr-tabs" id="hw1s-dn-tabs" role="group" aria-label="Market for the finished setups table"></div>
@@ -4508,6 +4605,24 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         const hit = rs.filter((r) => r.outcome.achieved).length, where = HX.dn.mkt === 'All' ? 'all markets' : HX.dn.mkt + ' only';
         rates.appendChild(chip((side === 'rise' ? 'Rise goal (+5%) reached: ' : 'Fall goal (−5%) reached: ') + pct(hit / rs.length) + ' · ' + hit + ' of ' + rs.length, side === 'rise' ? 'b2' : 'e2',
           'Of the finished setups from the ' + (side === 'rise' ? 'rise table, the share with a close at least 5% above' : 'fall table, the share with a close at least 5% below') + ' the setup-day close by the deadline (5 trading days after the setup day); ' + where + '. Each row shows it in “Goal reached by the deadline?”.'));
+      });
+      // two more rows of the same kind: the share that reached at least half of the goal by the deadline (on the same daily closes), and the
+      // share whose close on the deadline day was above (rise) or below (fall) the setup-day close; rows judged without daily bars are left out
+      const GP = parseFloat('5%') / 100, hp = (side) => (side === 'rise' ? '+' : '−') + String(Math.round(GP * 500) / 10) + '%';
+      [
+        ['hw1s-dn-half', (r) => r.outcome.best != null, (r) => (r.side === 'rise' ? r.outcome.best >= GP / 2 - 1e-9 : r.outcome.best <= -GP / 2 + 1e-9),
+          (side) => 'Half the ' + side + ' goal (' + hp(side) + ') reached: ',
+          (side) => 'Of the finished setups from the ' + side + ' table, the share with a close at least ' + hp(side).slice(1) + (side === 'rise' ? ' above' : ' below') + ' the setup-day close (half of the goal) on some day up to the deadline'],
+        ['hw1s-dn-sign', (r) => r.outcome.end_chg != null, (r) => (r.side === 'rise' ? r.outcome.end_chg > 0 : r.outcome.end_chg < 0),
+          (side) => (side === 'rise' ? 'Rise: positive at the deadline: ' : 'Fall: negative at the deadline: '),
+          (side) => 'Of the finished setups from the ' + side + ' table, the share whose close on the deadline day was ' + (side === 'rise' ? 'above' : 'below') + ' the setup-day close, by any amount, whether or not the goal was reached on the way'],
+      ].forEach(([id, has, yes, lab, tip]) => {
+        const box = $(id); box.replaceChildren();
+        ['rise', 'fall'].forEach((side) => {
+          const rs = all.filter((r) => r.side === side && r.outcome && inM(r, HX.dn) && has(r)); if (!rs.length) return;
+          const k = rs.filter(yes).length, where = HX.dn.mkt === 'All' ? 'all markets' : HX.dn.mkt + ' only';
+          box.appendChild(chip(lab(side) + pct(k / rs.length) + ' · ' + k + ' of ' + rs.length, side === 'rise' ? 'b2' : 'e2', tip(side) + ' (the deadline is 5 trading days after the setup day); ' + where + '.'));
+        });
       });
       const n = drawDone();
       $('hw1s-dn-wrap').hidden = !n; $('hw1s-dn-empty').hidden = !!n;

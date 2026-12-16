@@ -36,8 +36,11 @@ BLOCK = BEGIN + r'''
     ul.hsx-chk .lv { color: var(--color-fg-muted); margin-left: auto; padding-left: 8px; }
     #hsx-dn .hsx-dn-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
     #hsx-dn .hsx-dn-rates { display: inline-flex; flex-wrap: wrap; gap: 6px; }
-    #hsx-dn .hsx-dn-rates .chip { font-size: var(--cds-font-size-body, 0.95rem); font-weight: 600; padding: 3px 10px; }
+    #hsx-dn .hsx-dn-rates .chip { font-size: var(--cds-font-size-body, 0.95rem); font-weight: 600; padding: 3px 10px; white-space: normal; max-width: 100%; }
     #hsx-dn .hsx-dn-rates:empty { display: none; }
+    #hsx-dn .hsx-dn-more { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    #hsx-dn .hsx-dn-more .chip { font-size: var(--cds-font-size-body, 0.95rem); font-weight: 600; padding: 3px 10px; white-space: normal; max-width: 100%; }
+    #hsx-dn .hsx-dn-more:empty { display: none; }
     #hsx-dn table td.sm { white-space: normal; min-width: 8.5rem; }
     #hsx-dn table td.hsx-mo { white-space: nowrap; min-width: 6.5rem; }
     #hsx-up details summary, #hsx-fall details summary { cursor: pointer; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
@@ -93,6 +96,8 @@ BLOCK = BEGIN + r'''
   </div>
   <div class="hsx-block" id="hsx-dn">
     <div class="hsx-dn-head"><h3 class="h3">Finished setups in your holdings (deadline passed)</h3><span class="hsx-dn-rates" id="hsx-dn-rates"></span></div>
+    <div class="hsx-dn-more" id="hsx-dn-half"></div>
+    <div class="hsx-dn-more" id="hsx-dn-sign"></div>
     <p class="hs-note" id="hsx-dn-note">Loading&hellip;</p>
     <p class="hs-note" id="hsx-dn-sum"></p>
     <div class="scr-tabs" id="hsx-dn-tabs" role="group" aria-label="Market for the finished setups table"></div>
@@ -573,6 +578,24 @@ BLOCK = BEGIN + r'''
         const hit = rs.filter((r) => r.outcome.achieved).length, where = HX.dn.mkt === 'All' ? 'all markets' : HX.dn.mkt + ' only';
         rates.appendChild(chip((side === 'rise' ? 'Rise goal (+20%) reached: ' : 'Fall goal (−20%) reached: ') + pct(hit / rs.length) + ' · ' + hit + ' of ' + rs.length, side === 'rise' ? 'b2' : 'e2',
           'Of the finished setups from the ' + (side === 'rise' ? 'rise table, the share with a close at least 20% above' : 'fall table, the share with a close at least 20% below') + ' the setup-day close by the deadline (42 trading days after the setup day); ' + where + '. Each row shows it in “Goal reached by the deadline?”.'));
+      });
+      // two more rows of the same kind: the share that reached at least half of the goal by the deadline (on the same daily closes), and the
+      // share whose close on the deadline day was above (rise) or below (fall) the setup-day close; rows judged without daily bars are left out
+      const GP = parseFloat('20%') / 100, hp = (side) => (side === 'rise' ? '+' : '−') + String(Math.round(GP * 500) / 10) + '%';
+      [
+        ['hsx-dn-half', (r) => r.outcome.best != null, (r) => (r.side === 'rise' ? r.outcome.best >= GP / 2 - 1e-9 : r.outcome.best <= -GP / 2 + 1e-9),
+          (side) => 'Half the ' + side + ' goal (' + hp(side) + ') reached: ',
+          (side) => 'Of the finished setups from the ' + side + ' table, the share with a close at least ' + hp(side).slice(1) + (side === 'rise' ? ' above' : ' below') + ' the setup-day close (half of the goal) on some day up to the deadline'],
+        ['hsx-dn-sign', (r) => r.outcome.end_chg != null, (r) => (r.side === 'rise' ? r.outcome.end_chg > 0 : r.outcome.end_chg < 0),
+          (side) => (side === 'rise' ? 'Rise: positive at the deadline: ' : 'Fall: negative at the deadline: '),
+          (side) => 'Of the finished setups from the ' + side + ' table, the share whose close on the deadline day was ' + (side === 'rise' ? 'above' : 'below') + ' the setup-day close, by any amount, whether or not the goal was reached on the way'],
+      ].forEach(([id, has, yes, lab, tip]) => {
+        const box = $(id); box.replaceChildren();
+        ['rise', 'fall'].forEach((side) => {
+          const rs = all.filter((r) => r.side === side && r.outcome && inM(r, HX.dn) && has(r)); if (!rs.length) return;
+          const k = rs.filter(yes).length, where = HX.dn.mkt === 'All' ? 'all markets' : HX.dn.mkt + ' only';
+          box.appendChild(chip(lab(side) + pct(k / rs.length) + ' · ' + k + ' of ' + rs.length, side === 'rise' ? 'b2' : 'e2', tip(side) + ' (the deadline is 42 trading days after the setup day); ' + where + '.'));
+        });
       });
       const n = drawDone();
       $('hsx-dn-wrap').hidden = !n; $('hsx-dn-empty').hidden = !!n;
