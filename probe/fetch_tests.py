@@ -71,7 +71,10 @@ if "fi" in STEPS:
     except Exception as e:
         log("FI page error", e)
         links = []
-    cands = [l for l in links if re.search(r"Get|\.xls|\.ods|\.csv", l)]
+    cands = ["https://www.fi.se/BlankningsRegister/GetHistFile", "https://www.fi.se/BlankningsRegister/GetAktuellFile",
+             "https://www.fi.se/BlankningsRegister/GetBlankningsregisterAggregat"]
+    lei = re.findall(r"Emittent\?id=([A-Z0-9]+)", page)[:2]
+    cands += ["https://www.fi.se/sv/vara-register/fis-marknadsregister/blankning/register/Emittent?id=" + x for x in lei]
     cands += ["https://www.fi.se/sv/vara-register/blankningsregistret/GetHistFile/", "https://www.fi.se/sv/vara-register/blankningsregistret/GetAktuellFile/",
               "https://www.fi.se/sv/vara-register/blankningsregistret/GetBlankningsregisterAggregat/",
               "https://www.fi.se/en/our-registers/net-short-positions/GetHistFile/", "https://www.fi.se/en/our-registers/net-short-positions/GetAktuellFile/",
