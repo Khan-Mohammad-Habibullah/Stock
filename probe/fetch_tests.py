@@ -10,11 +10,15 @@ log = lambda *a: print(*a, flush=True)
 STEPS = set((os.environ.get("STEPS") or "av,long,fi,finra").split(","))
 
 
+import http.cookiejar
+_op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+
 def get(url, data=None, headers=None, timeout=60):
-    h = {"User-Agent": UA}
+    h = {"User-Agent": UA, "Accept": "*/*", "Accept-Language": "sv-SE,sv;q=0.9,en;q=0.8"}
     h.update(headers or {})
     req = urllib.request.Request(url, data=data, headers=h)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with _op.open(req, timeout=timeout) as r:
         return r.status, dict(r.headers), r.read()
 
 
@@ -63,7 +67,7 @@ if "long" in STEPS:
 # ---- 2a. Finansinspektionen's short-position register
 if "fi" in STEPS:
     try:
-        st, hd, page = get("https://www.fi.se/sv/vara-register/blankningsregistret/")
+        st, hd, page = get("https://www.fi.se/sv/vara-register/fis-marknadsregister/blankning/register/", headers={"Accept": "text/html"})
         page = page.decode("utf-8", "replace")
         open(os.path.join(OUT, "fi_page.html"), "w").write(page)
         links = sorted(set(re.findall(r'href="([^"]+)"', page)))
@@ -71,11 +75,11 @@ if "fi" in STEPS:
     except Exception as e:
         log("FI page error", e)
         links = []
-    cands = ["https://www.fi.se/BlankningsRegister/GetHistFile", "https://www.fi.se/BlankningsRegister/GetAktuellFile",
-             "https://www.fi.se/BlankningsRegister/GetBlankningsregisterAggregat"]
+    cands = ["https://www.fi.se/BlankningsRegister/GetHistFile?_=%d" % (time.time() * 1000), "https://www.fi.se/BlankningsRegister/GetAktuellFile?_=%d" % (time.time() * 1000),
+             "https://www.fi.se/BlankningsRegister/GetBlankningsregisterAggregat?_=%d" % (time.time() * 1000)]
     lei = re.findall(r"Emittent\?id=([A-Z0-9]+)", page)[:2]
     cands += ["https://www.fi.se/sv/vara-register/fis-marknadsregister/blankning/register/Emittent?id=" + x for x in lei]
-    cands += ["https://www.fi.se/sv/vara-register/blankningsregistret/GetHistFile/", "https://www.fi.se/sv/vara-register/blankningsregistret/GetAktuellFile/",
+    cands += [] if True else ["https://www.fi.se/sv/vara-register/blankningsregistret/GetHistFile/", "https://www.fi.se/sv/vara-register/blankningsregistret/GetAktuellFile/",
               "https://www.fi.se/sv/vara-register/blankningsregistret/GetBlankningsregisterAggregat/",
               "https://www.fi.se/en/our-registers/net-short-positions/GetHistFile/", "https://www.fi.se/en/our-registers/net-short-positions/GetAktuellFile/",
               "https://www.fi.se/en/our-registers/net-short-positions/GetBlankningsregisterAggregat/"]
@@ -86,8 +90,8 @@ if "fi" in STEPS:
             continue
         seen.add(u)
         try:
-            st, hd, b = get(u)
-            name = re.sub(r"[^A-Za-z0-9]+", "_", u.split("fi.se/")[1])[:80]
+            st, hd, b = get(u, headers={"X-Requested-With": "XMLHttpRequest", "Referer": "https://www.fi.se/sv/vara-register/fis-marknadsregister/blankning/register/"})
+            name = re.sub(r"[^A-Za-z0-9]+", "_", u.split("fi.se/")[1].split("?_=")[0])[:80]
             ct = hd.get("Content-Type", "")
             ext = ".ods" if "opendocument" in ct else ".xlsx" if "spreadsheetml" in ct else ".html" if "html" in ct else ".bin"
             open(os.path.join(OUT, "fi_" + name + ext), "wb").write(b)
