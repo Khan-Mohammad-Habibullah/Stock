@@ -88,8 +88,20 @@ def num(s):
 
 def norm(s):
     s = (s or "").lower().replace("&", " and ")
-    s = re.sub(r"\(publ\)|\bab\b|\basa\b|\ba/s\b|\boyj\b|\bplc\b|\bse\b|\bag\b|\bltd\b|\blimited\b|\binc\b|\bcorp(oration)?\b|\bgroup\b|\bholding\b|\bser\.?\s*[a-d]\b", " ", s)
+    s = re.sub(r"\(publ\)|\bab\b|\basa\b|\ba/s\b|\boyj\b|\bplc\b|\bse\b|\bag\b|\bltd\b|\blimited\b|\binc\b|\bcorp(oration)?\b|\bgroup\b|\bholding\b|\bser\.?\s*[a-d]\b"
+               r"|\baktiengesellschaft\b|\bkgaa\b|\band co\b", " ", s)
     return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+def clean_name(name, market):
+    """A TradingView company name as the registers write it: 'Lifco AB Class B' -> 'Lifco AB', 'Siemens AG' -> 'Siemens' (BaFin's search
+    matches on part of the name, and its issuers are often 'Aktiengesellschaft'), 'Henkel AG & Co. KGaA' -> 'Henkel'."""
+    s = re.sub(r"\s*\(publ\)", "", (name or "").strip(), flags=re.I)
+    s = re.sub(r"\s+(Class|Series|Ser\.?|Serie)\s+[A-Z0-9]+$", "", s, flags=re.I)
+    if market == "Germany":
+        for _ in range(3):
+            s = re.sub(r"\s+(Aktiengesellschaft|AG|SE|KGaA|GmbH|N\.V\.|S\.A\.|plc|& Co\.?|AG & Co\.? KGaA|SE & Co\.? KGaA|AG & Co\.? OHG)$", "", s)
+    return s.strip() or name
 
 
 def base_name(name):
@@ -610,7 +622,9 @@ def main():
         for mk, rows in SD.universe().items():
             for d in rows:
                 if d["sym"] not in own:
-                    pos.append(dict(sym=d["sym"], name=d.get("description") or d["name"], market={"USA": "US"}.get(mk, mk), cur=d.get("currency")))
+                    m_ = {"USA": "US"}.get(mk, mk)
+                    pos.append(dict(sym=d["sym"], name=clean_name(d.get("description") or d["name"], m_), market=m_, cur=d.get("currency"),
+                                    full=d.get("description") or d["name"]))
         a.out = a.more_out
         print("insiders --more: %d stocks of the study list (holdings left out)" % len(pos), flush=True)
     if a.only:
@@ -624,7 +638,7 @@ def main():
             prev = {}
     S, log = {}, []
 
-    MK = {p["sym"]: (p.get("market"), p["name"]) for p in pos}
+    MK = {p["sym"]: (p.get("market"), p.get("full") or p["name"]) for p in pos}
 
     def done(sym, entry):
         entry["fetched"] = today.isoformat()
