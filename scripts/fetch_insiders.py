@@ -86,8 +86,14 @@ def num(s):
         return None
 
 
+_LETTERS = str.maketrans({"ø": "o", "æ": "ae", "å": "a", "ä": "a", "ö": "o", "ü": "u", "ß": "ss"})
+
+
 def norm(s):
-    s = (s or "").lower().replace("&", " and ")
+    # letters without accents, as TradingView writes Nordic names ('Orsted', 'Wartsila' for 'Ørsted', 'Wärtsilä'; 18 Dec 2026)
+    import unicodedata
+    s = unicodedata.normalize("NFKD", (s or "").lower().translate(_LETTERS)).encode("ascii", "ignore").decode()
+    s = s.replace("&", " and ")
     s = re.sub(r"\(publ\)|\bab\b|\basa\b|\ba/s\b|\boyj\b|\bplc\b|\bse\b|\bag\b|\bltd\b|\blimited\b|\binc\b|\bcorp(oration)?\b|\bgroup\b|\bholding\b|\bser\.?\s*[a-d]\b"
                r"|\baktiengesellschaft\b|\bkgaa\b|\band\s+co\b", " ", s)
     return re.sub(r"[^a-z0-9]+", " ", s).strip()
@@ -489,7 +495,7 @@ BAFIN_ROLE = {"Vorstand": "Management board", "Aufsichtsrat": "Supervisory board
               "Verwaltungsrat": "Board of directors", "Persönlich haftender Gesellschafter": "General partner"}
 
 
-def bafin_tx(name, since, today):
+def bafin_tx(name, since, today, _retry=True):
     q = {"meldepflichtigerName": "", "zeitraum": "0", "d-4000784-e": "1", "emittentButton": "Suche Emittent", "emittentName": name,
          "zeitraumVon": dt.date.fromisoformat(since).strftime("%d.%m.%Y"), "emittentIsin": "", "6578706f7274": "1", "zeitraumBis": today.strftime("%d.%m.%Y")}
     t = get(BAFIN_URL + "?" + urllib.parse.urlencode(q), timeout=90).decode("utf-8-sig", "replace")
@@ -500,6 +506,11 @@ def bafin_tx(name, since, today):
     nq = norm(name)
     cand = [e for e in iss if norm(e) == nq] or [e for e in iss if norm(e).startswith(nq)]
     if not cand:
+        # TradingView writes umlauts out ('Deutsche Boerse', 'Muenchener'); BaFin's search needs them ('Deutsche Börse')
+        uml = re.sub(r"(?<=[A-Za-z])ae", "ä", re.sub(r"(?<=[A-Za-z])oe", "ö", re.sub(r"(?<=[A-Za-z])ue", "ü", name)))
+        if _retry and uml != name:
+            time.sleep(0.5)
+            return bafin_tx(uml, since, today, _retry=False)
         return None, []
     issuer = min(cand, key=lambda e: (len(norm(e)), -iss[e]))
     out = []
