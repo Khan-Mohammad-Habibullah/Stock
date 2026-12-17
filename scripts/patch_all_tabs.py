@@ -14,6 +14,10 @@ five rows, one per group (side by side the five would run to over forty columns)
 change since the setup day, setup day, typical date, deadline and setups. Finished setups are not included. It replaced the
 "Setups: in both" tabs (two-month and one-month groups only), which were removed on 17 Dec 2026.
 
+Under each table, a second one lists the finished setups (deadline passed) of those stocks: by default the stocks with a finished setup in
+all five groups (from each tab's own Finished setups records: data/holdings_setups_done*.json through the holdings modules, and
+data/setups_done*.json, read here for Tables C to G), or, picked from its dropdown, every finished setup of the stocks in all five now.
+
 The tabs go last among the setup tabs: before "ETFs" on My holdings and before "Look up a stock" on Strategy.
 Running it again replaces its parts.
 """
@@ -40,6 +44,14 @@ H_PANE = """
     <div class="tbl-wrap"><table class="hold all-t" id="hall-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="hall-how"></p>
   </section>
+  <section class="hs-card" id="hall-dn">
+    <h2>Finished setups of holdings in all five setup groups</h2>
+    <p class="hs-note" id="hall-dn-note">Loading&hellip;</p>
+    <div class="all-ctl"><label for="hall-dn-show">Show</label><select id="hall-dn-show"><option value="five">Holdings with a finished setup in all five groups</option><option value="now">Holdings in all five now (the table above): every finished setup</option></select><span class="mut" id="hall-dn-shown"></span></div>
+    <p class="hs-note" id="hall-dn-sum"></p>
+    <div class="tbl-wrap"><table class="hold all-t" id="hall-dn-t"><thead></thead><tbody></tbody></table></div>
+    <p class="hs-note" id="hall-dn-how"></p>
+  </section>
   </div>
 """
 S_PANE = """
@@ -50,6 +62,14 @@ S_PANE = """
     <div class="all-ctl"><label for="sall-str">Signal strength</label><select id="sall-str"><option value="all">Any</option><option value="strong">Strong or Very strong in all five</option><option value="very_strong">Very strong in all five</option><option value="one">Strong or Very strong in at least one</option></select><span class="mut" id="sall-shown"></span></div>
     <div class="tbl-wrap"><table class="hold all-t" id="sall-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="sall-how"></p>
+  </section>
+  <section class="hs-card" id="sall-dn">
+    <h2>Finished setups of stocks in all five tables: C, D, E, F and G</h2>
+    <p class="hs-note" id="sall-dn-note">Loading&hellip;</p>
+    <div class="all-ctl"><label for="sall-dn-show">Show</label><select id="sall-dn-show"><option value="five">Stocks with a finished setup in all five tables</option><option value="now">Stocks in all five now (the table above): every finished setup</option></select><span class="mut" id="sall-dn-shown"></span></div>
+    <p class="hs-note" id="sall-dn-sum"></p>
+    <div class="tbl-wrap"><table class="hold all-t" id="sall-dn-t"><thead></thead><tbody></tbody></table></div>
+    <p class="hs-note" id="sall-dn-how"></p>
   </section>
   </div>
 """
@@ -77,7 +97,10 @@ CSS = CSS_MARK + """  table.all-t th { padding: 8px; white-space: normal; vertic
   /* the two long columns get room so each row stays short (five rows a stock), and the box is taller */
   :is(#pane-holdings, #pane-strategy) table.all-t td.all-set { min-width: 26rem; }
   :is(#pane-holdings, #pane-strategy) table.all-t td.all-sig { min-width: 12rem; }
-  :is(#hall, #sall) .tbl-wrap { max-height: max(560px, calc(100vh - 140px)); }
+  :is(#hall, #sall, #hall-dn, #sall-dn) .tbl-wrap { max-height: max(560px, calc(100vh - 140px)); }
+  table.all-t .hsx-sub { white-space: normal; }
+  table.all-t td.all-res { min-width: 12rem; white-space: normal; }
+  table.all-t td.all-res .chip { margin: 0 4px 3px 0; display: inline-block; }
   .all-ctl { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: var(--cds-font-size-caption); margin: 4px 0 10px; }
   .all-ctl select { font: inherit; padding: 4px 8px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-bg); color: var(--color-fg); }
 """ + CSS_END
@@ -103,11 +126,11 @@ JS = J_BEGIN + r"""
       { w: '__hw1s', name: 'Setups: ±5% in 1 week', short: '±5% in 1 week', move: 0.05, days: 5 },
     ];
     const SG = [
-      { w: '__su', tab: 'Table C', short: '+20% in 2 months', days: 42 },
-      { w: '__sd', tab: 'Table D', short: '+10% in 1 month', days: 21 },
-      { w: '__se', tab: 'Table E', short: '+10% in 2 weeks', days: 10 },
-      { w: '__sf', tab: 'Table F', short: '+10% in 1 week', days: 5 },
-      { w: '__sg', tab: 'Table G', short: '+5% in 1 week', days: 5 },
+      { w: '__su', tab: 'Table C', file: 'data/setups_done.json', short: '+20% in 2 months', move: 0.20, days: 42 },
+      { w: '__sd', tab: 'Table D', file: 'data/setups_done_m1.json', short: '+10% in 1 month', move: 0.10, days: 21 },
+      { w: '__se', tab: 'Table E', file: 'data/setups_done_w2.json', short: '+10% in 2 weeks', move: 0.10, days: 10 },
+      { w: '__sf', tab: 'Table F', file: 'data/setups_done_w1.json', short: '+10% in 1 week', move: 0.10, days: 5 },
+      { w: '__sg', tab: 'Table G', file: 'data/setups_done_w1s.json', short: '+5% in 1 week', move: 0.05, days: 5 },
     ];
     const N = HG.length;
     // the stock's name opens its chart (the same TradingView pop-up as the other tables); the whole cell can be clicked
@@ -269,9 +292,159 @@ JS = J_BEGIN + r"""
       $('sall-how').textContent = 'A stock counts when all five tables list it with no filter (all markets, every setup, every signal strength; near-misses one condition short are left out). The same setups are judged against five goals: a close 20% above the setup-day close within 42 trading days (Table C), 10% within 21 (Table D), 10% within 10 (Table E), 10% within 5 (Table F) and 5% within 5 (Table G), so the success rates, signal strength, target, typical date and deadline differ between them. Each stock takes five rows, one per table, and every row reads as in its table, live prices included.';
     }
 
-    function draw() { if (visible('sub-all')) drawHoldings(); if (visible('sub-strategy-all')) drawStrategy(); }
+    // ---------------------------------------------------------------- finished setups (the rows whose deadline has passed)
+    // the same records as each tab's own Finished setups table: holdings from the modules (data/holdings_setups_done*.json),
+    // Tables C to G read here (data/setups_done*.json)
+    const sg = (v) => v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v * 100).toFixed(1) + '%';
+    const sub = (t) => el('span', 'hsx-sub', t);
+    const tdL = (parts, cls) => { const x = el('td', cls || null); parts.filter((t) => t != null && t !== '').forEach((t, i) => x.append(i ? sub(t) : el('span', null, t))); return x; };
+    const shortDay = (iso) => iso ? new Date(iso.slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' }) : '—';
+    const END = (mv) => ({ reached: 'Reached +' + mv + '%', fell: 'Fell ' + mv + '%', below: 'Below invalidation', above: 'Above invalidation', still: 'Still matching', gone: 'No longer matching' });
+    // one row: what the group's own Finished setups table shows, in fewer columns
+    function doneCells(r, side, mv, days, names) {
+      const o = r.outcome || {}, rise = side === 'rise', res = el('td', 'all-res');
+      if (names.side) res.append(chip(rise ? 'Rise +' + mv + '%' : 'Fall −' + mv + '%', rise ? 'b1' : 'e1', rise ? 'Came from the rise table of this group' : 'Came from the fall table of this group'));
+      res.append(o.achieved ? chip(rise ? 'Yes: reached +' + mv + '%' : 'Yes: fell ' + mv + '%', rise ? 'b2' : 'e2', 'A close at least ' + mv + '% ' + (rise ? 'above' : 'below') + ' the setup-day close by the deadline.')
+        : chip(rise ? 'No: missed +' + mv + '%' : 'No: did not fall ' + mv + '%', 'n', 'No close ' + mv + '% ' + (rise ? 'above' : 'below') + ' the setup-day close by the deadline.'));
+      if (o.achieved && o.hit_date) res.append(sub('on ' + day(o.hit_date) + (o.hit_after ? ' (trading day ' + o.hit_after + ' of ' + days + ')' : '')));
+      if (o.best != null) res.append(sub((rise ? 'highest close ' : 'lowest close ') + sg(o.best) + (o.best_date ? ' on ' + shortDay(o.best_date) : '')));
+      if (o.from_snapshot) res.append(sub('judged on the table’s last reading (no daily bars)'));
+      else if (o.complete === false) res.append(sub('closes up to ' + shortDay(o.end_date) + ' only'));
+      const atdl = o.end_close == null ? tdL(['—'], 'num') : tdL([money(o.end_close, r.cur), sg(o.end_chg) + ' from the setup-day close'], 'num');
+      const sd = tdL([day(r.setup_day), 'close ' + money(r.setup_close, r.cur)]);
+      const dl = tdL([day(r.deadline), days + ' trading days after the setup day']);
+      const end = tdL([END(mv)[r.end_status] || r.end_status || '—', r.seen ? 'on ' + day(r.seen) : '']);
+      const set = el('td', 'all-set');
+      const items = rise ? (r.setups || []).map((m) => [names.setup(m.setup), m.rate, m.n, null]) : (r.rules || []).map((m) => [names.rule(m.rule), m.rate, m.n, m.passed]);
+      items.forEach(([nm, rate, n, passed]) => { const d = el('span', 'hsx-ml', nm + ' · ' + (rate == null ? 'too few cases' : (rate * 100).toFixed(1) + '% of ' + n) + ' '); if (passed === false) d.append(chip('did not pass the test', 'n')); set.append(d); });
+      if (!items.length) set.textContent = '—';
+      return [res, atdl, sd, dl, end, set];
+    }
+    // the stocks to show: those with a finished setup in every group (or those in all five now), each with every finished setup it has
+    function doneBlocks(lists, now, show) {
+      const by = lists.map((L) => { const m = new Map(); L.forEach((r) => { if (!m.has(r.sym)) m.set(r.sym, []); m.get(r.sym).push(r); }); return m; });
+      const syms = show === 'now' ? [...now].filter((s) => by.some((m) => m.has(s))) : [...by[0].keys()].filter((s) => by.every((m) => m.has(s)));
+      return syms.map((s) => {
+        const per = by.map((m) => (m.get(s) || []).slice().sort((x, y) => (x.setup_day < y.setup_day ? 1 : -1)));
+        const any = per.find((x) => x.length)[0];
+        return { sym: s, name: any.name, market: any.market, held: per.flat().some((r) => r.held_now !== false), per,
+                 hits: per.filter((x) => x.some((r) => r.outcome && r.outcome.achieved)).length };
+      }).sort((x, y) => y.hits - x.hits || x.name.localeCompare(y.name));
+    }
+    function doneSummary(G, blocks, label) {
+      const parts = G.map((g, i) => {
+        const rs = blocks.flatMap((b) => b.per[i]).filter((r) => r.outcome);
+        if (!rs.length) return null;
+        const k = (side) => { const a = rs.filter((r) => (r.side || 'rise') === side); return a.length ? side + ' ' + a.filter((r) => r.outcome.achieved).length + ' of ' + a.length : null; };
+        const sides = [k('rise'), k('fall')].filter(Boolean);
+        return label(g) + ' ' + rs.filter((r) => r.outcome.achieved).length + ' of ' + rs.length + (sides.length > 1 ? ' (' + sides.join(', ') + ')' : '');
+      }).filter(Boolean);
+      return parts.length ? 'Goal reached by the deadline, of the finished setups shown: ' + parts.join('; ') + '.' + (blocks.flatMap((b) => b.per.flat()).length < 30 ? ' Still few cases, so these shares move a lot with each new one.' : '') : '';
+    }
+    // which groups have no finished setup yet, and when their first deadline is
+    function firstDue(G, lists, dues, name) {
+      const t = []; const today = new Date().toISOString().slice(0, 10);
+      G.forEach((g, i) => { if (lists[i].length) return; const d = (dues[i] || []).filter((x) => x && x >= today).sort()[0]; t.push(name(g) + (d ? ' (first deadline ' + day(d) + ')' : '')); });
+      return t.length ? ' No finished setups yet in ' + list(t) + ': a setup moves there the day after its deadline, unless it still matches on the latest close.' : '';
+    }
+    function since(G, lists, name) {
+      const t = G.map((g, i) => { const d = lists[i].map((r) => r.setup_day).sort()[0]; return d ? name(g) + ' from ' + shortDay(d) : null; }).filter(Boolean);
+      return t.length ? ' The groups started keeping finished setups at different times, so their records begin on different setup days: ' + list(t) + '.' : '';
+    }
+    // the stocks of the tables above (in all five now)
+    function inAllHoldings(M) {
+      const sets = M.map((X) => { const a = X.api.rows(), m = new Set(); a.up.forEach((r) => m.add(r.sym)); a.fall.forEach((r) => m.add(r.sym)); return m; });
+      return [...sets[0]].filter((x) => sets.every((m) => m.has(x)));
+    }
+    function inAllStrategy(M) {
+      const sets = M.map((C) => new Set(C.api.rows().map((g) => g.sym)));
+      return [...sets[0]].filter((x) => sets.every((m) => m.has(x)));
+    }
+    function drawDone(T, blocks, G, M, opts) {
+      const tb = T.querySelector('tbody');
+      const r = el('tr'); [['Stock', ''], [opts.groupHead, ''], ['Goal reached by the deadline?', ''], ['Close at the deadline', 'num'], ['Setup day', ''], ['Deadline', ''], ['Status on its last day in the table', ''], [opts.lastHead, '']].forEach(([t, c]) => r.append(el('th', c || null, t)));
+      T.querySelector('thead').replaceChildren(r);
+      tb.replaceChildren();
+      blocks.forEach((b) => {
+        const rows = b.per.flatMap((L, i) => L.map((x) => [i, x]));
+        rows.forEach(([i, x], j) => {
+          const tr = el('tr', j === 0 ? 'all-start' : '');
+          if (j === 0) tr.append(lead(stockCell(b.name, b.sym, opts.shown(b), b.market + (b.held ? '' : ' · no longer held')), rows.length));
+          const gcell = el('td', 'all-goal'); gcell.append(el('b', null, opts.groupName(G[i]))); if (opts.groupSub) gcell.append(el('span', 'mut', opts.groupSub(G[i]))); tr.append(gcell);
+          doneCells(x, x.side || 'rise', opts.move(i, x), G[i].days, opts.names(i)).forEach((c) => tr.append(c));
+          tb.append(tr);
+        });
+      });
+      if (!blocks.length) { const tr = el('tr'); const c = el('td', 'mut', opts.empty); c.colSpan = 8; tr.append(c); tb.append(tr); }
+      pinTop(T);
+      return blocks.length;
+    }
+    function drawDoneHoldings() {
+      const T = $('hall-dn-t');
+      if (!T) return;
+      const M = HG.map((g) => window[g.w]);
+      if (!M.every((X) => X && X.api && X.api.ready())) { $('hall-dn-note').textContent = 'Waiting for all five setup groups to load…'; return; }
+      const lists = M.map((X) => (X.dd && X.dd.done) || []);
+      const now = new Set(inAllHoldings(M));
+      const show = $('hall-dn-show').value, blocks = doneBlocks(lists, now, show);
+      const n = drawDone(T, blocks, HG, M, {
+        groupHead: 'Setup group', lastHead: 'Setups or fall patterns', groupName: (g) => g.short,
+        shown: (b) => b.sym, move: (i, x) => Math.round(((x.side === 'fall' ? M[i].api.down() : (M[i].d && M[i].d.move_up)) || HG[i].move) * 100),
+        names: (i) => ({ side: true, setup: (k) => M[i].api.setupName(k), rule: (k) => M[i].api.ruleName(k) }),
+        empty: show === 'now' ? 'None of the holdings in all five now has a finished setup yet.' : 'No holding has a finished setup in all five groups yet.',
+      });
+      const five = doneBlocks(lists, now, 'five').length, nowN = doneBlocks(lists, now, 'now').length;
+      $('hall-dn-show').options[0].textContent = 'Holdings with a finished setup in all five groups (' + five + ')';
+      $('hall-dn-show').options[1].textContent = 'Holdings in all five now (the table above): every finished setup (' + nowN + ')';
+      $('hall-dn-shown').textContent = n + (n === 1 ? ' holding' : ' holdings') + ' · ' + blocks.reduce((s, b) => s + b.per.flat().length, 0) + ' finished setups';
+      $('hall-dn-note').textContent = 'Finished setups kept: ' + list(HG.map((g, i) => lists[i].length + ' in “' + g.name + '”')) + '.' +
+        firstDue(HG, lists, M.map((X) => X.d ? X.d.up.concat(X.d.fall_all || []).map((r) => r.deadline) : []), (g) => '“' + g.name + '”') + since(HG, lists, (g) => g.short);
+      $('hall-dn-sum').textContent = doneSummary(HG, blocks, (g) => g.short + ':');
+      $('hall-dn-how').textContent = 'The finished setups are the ones in each group’s own Finished setups table: rows of its rise or fall table whose deadline has passed (' + list(HG.map((g) => String(g.days))) + ' trading days after the setup day). “Holdings with a finished setup in all five groups” lists a holding when every group has at least one finished setup for it; as in the table above, the setup days need not be the same. “Holdings in all five now” takes the holdings of the table above instead. Each holding shows every finished setup it has, one row each, newest setup day first within a group, with whether it reached that group’s goal by the deadline, its close on the deadline and the status its table showed on its last day. Holdings with the most groups where the goal was reached come first.';
+    }
+    function drawDoneStrategy() {
+      const T = $('sall-dn-t');
+      if (!T) return;
+      const M = SG.map((g) => window[g.w]);
+      if (!SD.d) { $('sall-dn-note').textContent = 'Loading…'; loadStrategyDone(); return; }
+      const lists = SD.d.map((d) => (d && d.done) || []);
+      const now = new Set(M.every((C) => C && C.api && C.cur) ? inAllStrategy(M) : []);
+      const show = $('sall-dn-show').value, blocks = doneBlocks(lists, now, show);
+      const n = drawDone(T, blocks, SG, M, {
+        groupHead: 'Table', lastHead: 'Matching setups (historical success rate)', groupName: (g) => g.tab, groupSub: (g) => g.short,
+        shown: (b) => b.sym.replace(/^[A-Z_]+:/, ''), move: (i) => Math.round(((SD.d[i] && SD.d[i].move) || SG[i].move) * 100),
+        names: (i) => ({ side: false, setup: (k) => (M[i] && M[i].api ? M[i].api.setupName(k) : k), rule: (k) => k }),
+        empty: show === 'now' ? 'None of the stocks in all five now has a finished setup yet.' : 'No stock has a finished setup in all five tables yet.',
+      });
+      const five = doneBlocks(lists, now, 'five').length, nowN = doneBlocks(lists, now, 'now').length;
+      $('sall-dn-show').options[0].textContent = 'Stocks with a finished setup in all five tables (' + five + ')';
+      $('sall-dn-show').options[1].textContent = 'Stocks in all five now (the table above): every finished setup (' + nowN + ')';
+      $('sall-dn-shown').textContent = n + (n === 1 ? ' stock' : ' stocks') + ' · ' + blocks.reduce((s, b) => s + b.per.flat().length, 0) + ' finished setups';
+      $('sall-dn-note').textContent = 'Finished setups kept: ' + list(SG.map((g, i) => lists[i].length + ' in ' + g.tab)) + '.' +
+        firstDue(SG, lists, SD.d.map((d) => d && d.pending ? Object.values(d.pending).map((r) => r.deadline) : []), (g) => g.tab) + since(SG, lists, (g) => g.tab);
+      $('sall-dn-sum').textContent = doneSummary(SG, blocks, (g) => g.tab + ':');
+      $('sall-dn-how').textContent = 'The finished setups are the ones in each table’s own Finished setups list: listed stocks whose deadline has passed (' + list(SG.map((g) => String(g.days))) + ' trading days after the setup day for Tables C, D, E, F and G). “Stocks with a finished setup in all five tables” lists a stock when every table has at least one finished setup for it; as in the table above, the setup days need not be the same. “Stocks in all five now” takes the stocks of the table above instead. Each stock shows every finished setup it has, one row each, newest setup day first within a table, with whether it reached that table’s goal by the deadline, its close on the deadline and the status the table showed on its last day. Stocks with the most tables where the goal was reached come first.';
+    }
+    const SD = { d: null, at: 0, busy: false };
+    async function loadStrategyDone() {
+      if (SD.busy || (SD.d && Date.now() - SD.at < 600000)) return;
+      SD.busy = true;
+      try {
+        const t = Math.floor(Date.now() / 60000);
+        SD.d = await Promise.all(SG.map((g) => fetch(g.file + '?t=' + t, { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null)));
+        SD.at = Date.now();
+      } finally { SD.busy = false; }
+      if (visible('sub-strategy-all')) drawDoneStrategy();
+    }
+
+    function draw() {
+      if (visible('sub-all')) { drawHoldings(); drawDoneHoldings(); }
+      if (visible('sub-strategy-all')) { drawStrategy(); if (SD.d && Date.now() - SD.at > 600000) loadStrategyDone(); drawDoneStrategy(); }
+    }
     ['hall-show', 'hall-str'].forEach((id) => $(id) && $(id).addEventListener('change', drawHoldings));
     $('sall-str') && $('sall-str').addEventListener('change', drawStrategy);
+    $('hall-dn-show') && $('hall-dn-show').addEventListener('change', drawDoneHoldings);
+    $('sall-dn-show') && $('sall-dn-show').addEventListener('change', drawDoneStrategy);
     // the ten tables load on their own: try until they are there, then follow their live updates once a minute
     let tries = 0;
     const boot = setInterval(() => { tries++; draw(); if (tries > 60) clearInterval(boot); }, 2000);
