@@ -12,6 +12,9 @@ ETFs have no insiders. Window: the last 365 days. A purchase or sale here is an 
 member or a closely associated person); awards, option exercises, gifts, programme-linked allotments and the like are "other".
 When a source fails for a stock, its previous entry is kept and marked with the day it was last fetched.
 
+  python3 scripts/fetch_insiders.py --more      # the same for the 70 largest companies of each of the board's seven markets (the setup
+                                                # study's stock list, scripts/setups_data.py), less the holdings -> data/insiders_more.json,
+                                                # for "Look up any stock" (18 Dec 2026)
   python3 scripts/fetch_insiders.py --history   # the study stocks' open-market purchases and sales since 2021 (US: OpenInsider / SEC Form 4;
                                                 # Sweden: Finansinspektionen's insider register) -> data/insider_history.json.gz, for tests of
                                                 # insider buying against the setups (each trade with its filing / publication date, so a test
@@ -591,6 +594,8 @@ def main():
     ap.add_argument("--only", default="", help="comma-separated symbols (testing)")
     ap.add_argument("--history", action="store_true", help="the study stocks' insider purchases and sales since 2021 (US, Sweden) -> --hist-out")
     ap.add_argument("--hist-out", default=HIST_OUT)
+    ap.add_argument("--more", action="store_true", help="the 70 largest companies of each market (the setup study's list) less the holdings -> --more-out")
+    ap.add_argument("--more-out", default="data/insiders_more.json")
     a = ap.parse_args()
     if a.history:
         return history(a)
@@ -598,6 +603,16 @@ def main():
     since = (today - dt.timedelta(days=WINDOW)).isoformat()
     P = json.load(open(a.portfolio, encoding="utf-8"))
     pos = [p for p in P["positions"] if "ETF" not in (p.get("market") or "")]
+    if a.more:      # the study's stock list instead, without the holdings (they are in data/insiders.json)
+        import setups_data as SD
+        own = {p["sym"] for p in P["positions"]}
+        pos = []
+        for mk, rows in SD.universe().items():
+            for d in rows:
+                if d["sym"] not in own:
+                    pos.append(dict(sym=d["sym"], name=d.get("description") or d["name"], market={"USA": "US"}.get(mk, mk), cur=d.get("currency")))
+        a.out = a.more_out
+        print("insiders --more: %d stocks of the study list (holdings left out)" % len(pos), flush=True)
     if a.only:
         keep = set(a.only.split(","))
         pos = [p for p in pos if p["sym"] in keep]
@@ -609,8 +624,12 @@ def main():
             prev = {}
     S, log = {}, []
 
+    MK = {p["sym"]: (p.get("market"), p["name"]) for p in pos}
+
     def done(sym, entry):
         entry["fetched"] = today.isoformat()
+        if a.more:
+            entry["mk"], entry["name"] = MK.get(sym, (None, None))
         if entry.get("tx") is not None:
             entry["tx"] = sorted(entry["tx"], key=lambda t: t["d"], reverse=True)
             entry["sum"] = summary(entry["tx"], today)
@@ -688,6 +707,8 @@ def main():
         except Exception as e:
             failed(sym, "%s %s" % (type(e).__name__, str(e)[:160]))
         time.sleep(0.4)
+        if a.more and len(S) % 25 == 0:
+            print("  %d stocks done" % len(S), flush=True)
 
     if norway:
         try:
