@@ -1,6 +1,6 @@
 {
- "updated": "2026-12-08 19:09",
- "source": "Nordnet export of 2026-12-08 19:09",
+ "updated": "2026-12-17 01:41",
+ "source": "Nordnet export of 2026-12-17 01:41",
  "positions": [
   {
    "sym": "NYSE:BMNR",
@@ -11,7 +11,7 @@
   },
   {
    "sym": "OMXSTO:HEM",
-   "qty": 408,
+   "qty": 415,
    "name": "Hemnet Group",
    "market": "Sweden",
    "cur": "SEK"
@@ -39,7 +39,7 @@
   },
   {
    "sym": "NASDAQ:CRDO",
-   "qty": 9,
+   "qty": 11,
    "name": "Credo Technology",
    "market": "US",
    "cur": "USD"
@@ -67,14 +67,14 @@
   },
   {
    "sym": "NASDAQ:CLBT",
-   "qty": 47,
+   "qty": 17,
    "name": "Cellebrite",
    "market": "US",
    "cur": "USD"
   },
   {
    "sym": "NASDAQ:INTC",
-   "qty": 31,
+   "qty": 50,
    "name": "Intel",
    "market": "US",
    "cur": "USD"
@@ -101,25 +101,11 @@
    "cur": "USD"
   },
   {
-   "sym": "XETR:QDVE",
-   "qty": 15,
-   "name": "iShares S&P 500 IT UCITS",
-   "market": "US ETF",
-   "cur": "EUR"
-  },
-  {
    "sym": "NYSE:MTZ",
    "qty": 6,
    "name": "MasTec",
    "market": "US",
    "cur": "USD"
-  },
-  {
-   "sym": "XETR:ESIT",
-   "qty": 50,
-   "name": "iShares MSCI Europe IT UCITS",
-   "market": "Europe ETF",
-   "cur": "EUR"
   },
   {
    "sym": "NASDAQ:XNDU",
@@ -137,24 +123,10 @@
   },
   {
    "sym": "NASDAQ:TMDX",
-   "qty": 6,
+   "qty": 2,
    "name": "TransMedics Group",
    "market": "US",
    "cur": "USD"
-  },
-  {
-   "sym": "NASDAQ:PRCT",
-   "qty": 3,
-   "name": "Procept BioRobotics",
-   "market": "US",
-   "cur": "USD"
-  },
-  {
-   "sym": "XETR:EXV8",
-   "qty": 6,
-   "name": "iShares STOXX Europe 600 Construction UCITS",
-   "market": "Europe ETF",
-   "cur": "EUR"
   },
   {
    "sym": "NASDAQ:LTRX",
@@ -186,7 +158,7 @@
   },
   {
    "sym": "NASDAQ:OCTV",
-   "qty": 38,
+   "qty": 20,
    "name": "Octave Intelligence SDB",
    "market": "US",
    "cur": "USD"
@@ -204,13 +176,6 @@
    "name": "Salesforce",
    "market": "US",
    "cur": "USD"
-  },
-  {
-   "sym": "XETR:ASWE",
-   "qty": 29,
-   "name": "HANetf Saturna Al-Kawthar UCITS",
-   "market": "Europe ETF",
-   "cur": "EUR"
   },
   {
    "sym": "OMXSTO:CLAS_B",
@@ -500,13 +465,6 @@
    "cur": "SEK"
   },
   {
-   "sym": "NYSE:MOD",
-   "qty": 1,
-   "name": "Modine Manufacturing",
-   "market": "US",
-   "cur": "USD"
-  },
-  {
    "sym": "XETR:SPYH",
    "qty": 2,
    "name": "SPDR MSCI Europe Health Care UCITS",
@@ -536,15 +494,8 @@
   },
   {
    "sym": "NASDAQ:ADBE",
-   "qty": 1,
-   "name": "Adobe",
-   "market": "US",
-   "cur": "USD"
-  },
-  {
-   "sym": "NASDAQ:APPF",
    "qty": 2,
-   "name": "AppFolio A",
+   "name": "Adobe",
    "market": "US",
    "cur": "USD"
   },
@@ -598,13 +549,6 @@
    "cur": "USD"
   },
   {
-   "sym": "NYSE:J",
-   "qty": 1,
-   "name": "Jacobs Engineering",
-   "market": "US",
-   "cur": "USD"
-  },
-  {
    "sym": "OMXHEX:PUUILO",
    "qty": 7,
    "name": "Puuilo",
@@ -647,13 +591,6 @@
    "cur": "USD"
   },
   {
-   "sym": "NYSE:ACM",
-   "qty": 2,
-   "name": "AECOM",
-   "market": "US",
-   "cur": "USD"
-  },
-  {
    "sym": "OMXSTO:DEDI",
    "qty": 19,
    "name": "Dedicare B",
@@ -664,13 +601,6 @@
    "sym": "OMXSTO:BYGGP",
    "qty": 30,
    "name": "ByggPartner Gruppen",
-   "market": "Sweden",
-   "cur": "SEK"
-  },
-  {
-   "sym": "OMXSTO:GETI_B",
-   "qty": 8,
-   "name": "Getinge B",
    "market": "Sweden",
    "cur": "SEK"
   },
@@ -703,13 +633,6 @@
    "cur": "CAD"
   },
   {
-   "sym": "TSX:FNV",
-   "qty": 2,
-   "name": "Franco-Nevada",
-   "market": "Canada",
-   "cur": "CAD"
-  },
-  {
    "sym": "OMXCOP:VWS",
    "qty": 11,
    "name": "Vestas Wind Systems",
@@ -725,7 +648,7 @@
   },
   {
    "sym": "XETR:MTE",
-   "qty": 2,
+   "qty": 1,
    "name": "Micron Technology",
    "market": "Germany",
    "cur": "EUR"
@@ -750,6 +673,27 @@
    "name": "OHB SE",
    "market": "Germany",
    "cur": "EUR"
+  },
+  {
+   "sym": "XETR:SRT",
+   "qty": 1,
+   "name": "Sartorius AG",
+   "market": "Germany",
+   "cur": "EUR"
+  },
+  {
+   "sym": "TSX:WCN",
+   "qty": 2,
+   "name": "Waste Connections",
+   "market": "Canada",
+   "cur": "CAD"
+  },
+  {
+   "sym": "NASDAQ:ZS",
+   "qty": 1,
+   "name": "Zscaler",
+   "market": "US",
+   "cur": "USD"
   }
  ],
  "former": [
@@ -1023,12 +967,92 @@
    "last_qty": 2
   },
   {
-   "sym": "NASDAQ:ZS",
-   "name": "Zscaler",
+   "sym": "XETR:QDVE",
+   "name": "iShares S&P 500 IT UCITS",
+   "market": "US ETF",
+   "cur": "EUR",
+   "gone_by": "2026-12-17",
+   "last_qty": 15
+  },
+  {
+   "sym": "XETR:ESIT",
+   "name": "iShares MSCI Europe IT UCITS",
+   "market": "Europe ETF",
+   "cur": "EUR",
+   "gone_by": "2026-12-17",
+   "last_qty": 50
+  },
+  {
+   "sym": "NASDAQ:PRCT",
+   "name": "Procept BioRobotics",
    "market": "US",
    "cur": "USD",
-   "gone_by": "2026-12-08",
-   "last_qty": 4
+   "gone_by": "2026-12-17",
+   "last_qty": 3
+  },
+  {
+   "sym": "XETR:EXV8",
+   "name": "iShares STOXX Europe 600 Construction UCITS",
+   "market": "Europe ETF",
+   "cur": "EUR",
+   "gone_by": "2026-12-17",
+   "last_qty": 6
+  },
+  {
+   "sym": "XETR:ASWE",
+   "name": "HANetf Saturna Al-Kawthar UCITS",
+   "market": "Europe ETF",
+   "cur": "EUR",
+   "gone_by": "2026-12-17",
+   "last_qty": 29
+  },
+  {
+   "sym": "NYSE:MOD",
+   "name": "Modine Manufacturing",
+   "market": "US",
+   "cur": "USD",
+   "gone_by": "2026-12-17",
+   "last_qty": 1
+  },
+  {
+   "sym": "NASDAQ:APPF",
+   "name": "AppFolio A",
+   "market": "US",
+   "cur": "USD",
+   "gone_by": "2026-12-17",
+   "last_qty": 2
+  },
+  {
+   "sym": "NYSE:J",
+   "name": "Jacobs Engineering",
+   "market": "US",
+   "cur": "USD",
+   "gone_by": "2026-12-17",
+   "last_qty": 1
+  },
+  {
+   "sym": "NYSE:ACM",
+   "name": "AECOM",
+   "market": "US",
+   "cur": "USD",
+   "gone_by": "2026-12-17",
+   "last_qty": 2
+  },
+  {
+   "sym": "OMXSTO:GETI_B",
+   "name": "Getinge B",
+   "market": "Sweden",
+   "cur": "SEK",
+   "gone_by": "2026-12-17",
+   "last_qty": 8
+  },
+  {
+   "sym": "TSX:FNV",
+   "name": "Franco-Nevada",
+   "market": "Canada",
+   "cur": "CAD",
+   "gone_by": "2026-12-17",
+   "last_qty": 2
   }
  ],
  "names": {
@@ -1166,33 +1190,54 @@
   "Micron Technology": "XETR:MTE",
   "Arista Networks": "XETR:1170",
   "Advanced Micro Devices": "XETR:AMD",
-  "OHB SE": "XETR:OHB"
+  "OHB SE": "XETR:OHB",
+  "Sartorius AG": "XETR:SRT",
+  "Waste Connections": "TSX:WCN"
  },
  "last_inbox": {
-  "file": "holdings-202612081909.json",
-  "exported": "2026-12-08 19:09",
-  "read": 117,
+  "file": "holdings-202612170141.json",
+  "exported": "2026-12-17 01:41",
+  "read": 113,
   "added": [
-   "OHB SE"
+   "Sartorius AG",
+   "Waste Connections"
   ],
   "sold": [
+   "iShares S&P 500 IT UCITS",
+   "iShares MSCI Europe IT UCITS",
+   "Procept BioRobotics",
+   "iShares STOXX Europe 600 Construction UCITS",
+   "HANetf Saturna Al-Kawthar UCITS",
+   "Modine Manufacturing",
+   "AppFolio A",
+   "Jacobs Engineering",
+   "AECOM",
+   "Getinge B",
+   "Franco-Nevada"
+  ],
+  "back": [
    "Zscaler"
   ],
-  "back": [],
-  "changed": 13,
+  "changed": 8,
   "auto_matched": [
-   "OHB SE -> XETR:OHB"
+   "Sartorius AG -> XETR:SRT",
+   "Waste Connections -> TSX:WCN"
   ],
   "unmatched": [
-   "Revenio Group (several possible matches: OMXHEX:REG1V, XETR:R0V)",
-   "Procter & Gamble (several possible matches: NYSE:PG, XETR:PRG)",
-   "Röko B (no listed stock with that name has a matching price)",
-   "Nordic Semiconductor (several possible matches: OSL:NOD, OMXSTO:NODO)",
    "Borregaard (several possible matches: OSL:BRG, OMXSTO:BRGO)",
-   "Norsk Hydro (several possible matches: OSL:NHY, OMXSTO:NHYO)",
-   "Union Pacific (several possible matches: NYSE:UNP, XETR:UNP)",
+   "Emerson Electric (several possible matches: NYSE:EMR, XETR:EMR)",
    "Fortum (several possible matches: OMXHEX:FORTUM, XETR:FOT)",
-   "Emerson Electric (several possible matches: XETR:EMR, NYSE:EMR)"
+   "GE Vernova (several possible matches: NYSE:GEV, XETR:Y5C)",
+   "HANetf Saturna Al-Kawthar Global Focused Equity UCIT… (no listed stock with that name has a matching price)",
+   "iShares MSCI Europe Information Technology Sector UCI… (no listed stock with that name has a matching price)",
+   "iShares S&P 500 Information Technology Sector UCITS E… (no listed stock with that name has a matching price)",
+   "iShares STOXX Europe 600 Construction & Materials UCI… (no listed stock with that name has a matching price)",
+   "Nordic Semiconductor (several possible matches: OSL:NOD, OMXSTO:NODO)",
+   "Norsk Hydro (several possible matches: OSL:NHY, OMXSTO:NHYO)",
+   "Procter & Gamble (several possible matches: NYSE:PG, XETR:PRG)",
+   "Revenio Group (several possible matches: OMXHEX:REG1V, XETR:R0V)",
+   "Röko B (no listed stock with that name has a matching price)",
+   "Union Pacific (several possible matches: NYSE:UNP, XETR:UNP)"
   ],
   "refused": null
  }
