@@ -293,37 +293,31 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
   .site-tabs a:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
   .pane { display: grid; gap: var(--cds-gap-xl); min-width: 0; }
   .pane[hidden] { display: none; }
-  /* "Setups: in both" (scripts/patch_both_tabs.py) */
-  table.both-t th { padding: 8px; white-space: normal; vertical-align: bottom; }
-  table.both-t td { vertical-align: top; }
-  table.both-t td.both-stock p { margin: 0 0 3px; }
-  table.both-t td.both-click { cursor: pointer; }
-  table.both-t td.both-stock .chart-link { font-weight: 600; text-align: left; }
-  table.both-t th.both-g { text-align: left; background: color-mix(in srgb, var(--color-fg) 6%, transparent); }
-  table.both-t .both-first { border-left: 2px solid var(--color-border-line); }
-  table.both-t td.both-st { min-width: 10rem; white-space: normal; }
-  table.both-t td.both-st .chip { margin: 0 4px 3px 0; display: inline-block; }
-  table.both-t td.both-sig { min-width: 13rem; white-space: normal; }
-  table.both-t td.both-set { min-width: 24rem; white-space: normal; }
-  table.both-t td.both-stock, table.both-t thead tr:first-child th:first-child { position: sticky; left: 0; z-index: 1; background: var(--color-panel, var(--color-bg)); box-shadow: 1px 0 0 var(--color-border-line); }
-  table.both-t td.both-stock { min-width: 10rem; max-width: 14rem; white-space: normal; }
-  table.both-t tr.both-grp td { background: color-mix(in srgb, var(--color-fg) 5%, transparent); font-weight: 600; }
-  table.both-t tbody tr { cursor: default; }
-  .both-ctl { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: var(--cds-font-size-caption); margin: 4px 0 10px; }
-  .both-ctl select { font: inherit; padding: 4px 8px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-bg); color: var(--color-fg); }
-  /* end "Setups: in both" */
   /* "Setups: in all" (scripts/patch_all_tabs.py) */
+  table.all-t th { padding: 8px; white-space: normal; vertical-align: bottom; }
+  table.all-t td { vertical-align: top; }
+  table.all-t td.all-stock p { margin: 0 0 3px; }
+  table.all-t td.all-click { cursor: pointer; }
+  table.all-t td.all-stock .chart-link { font-weight: 600; text-align: left; }
+  table.all-t td.all-st { min-width: 10rem; white-space: normal; }
+  table.all-t td.all-st .chip { margin: 0 4px 3px 0; display: inline-block; }
+  table.all-t td.all-sig, table.all-t td.all-set { white-space: normal; }
+  table.all-t td.all-stock, table.all-t thead tr:first-child th:first-child { position: sticky; left: 0; z-index: 1; background: var(--color-panel, var(--color-bg)); box-shadow: 1px 0 0 var(--color-border-line); }
+  table.all-t td.all-stock { min-width: 10rem; max-width: 14rem; white-space: normal; }
+  table.all-t tr.all-grp td { background: color-mix(in srgb, var(--color-fg) 5%, transparent); font-weight: 600; }
+  table.all-t tbody tr { cursor: default; }
   table.all-t tbody tr.all-start > td { border-top: 2px solid var(--color-border-line); }
   table.all-t td.all-lead { vertical-align: top; }
   table.all-t td.all-lead .all-pin { position: sticky; top: calc(var(--all-head, 56px) + 8px); }
   table.all-t td.all-as { min-width: 7.5rem; white-space: normal; }
   table.all-t td.all-goal { min-width: 8.5rem; white-space: normal; }
   table.all-t td.all-goal b { display: block; font-weight: 600; }
-  table.all-t td.both-st .chip { margin: 0 4px 3px 0; }
-  /* fewer columns than "Setups: in both", so the two long ones get room to keep each row short; five rows a stock, so a taller box */
-  :is(#pane-holdings, #pane-strategy) table.all-t td.both-set { min-width: 26rem; }
-  :is(#pane-holdings, #pane-strategy) table.all-t td.both-sig { min-width: 12rem; }
+  /* the two long columns get room so each row stays short (five rows a stock), and the box is taller */
+  :is(#pane-holdings, #pane-strategy) table.all-t td.all-set { min-width: 26rem; }
+  :is(#pane-holdings, #pane-strategy) table.all-t td.all-sig { min-width: 12rem; }
   :is(#hall, #sall) .tbl-wrap { max-height: max(560px, calc(100vh - 140px)); }
+  .all-ctl { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: var(--cds-font-size-caption); margin: 4px 0 10px; }
+  .all-ctl select { font: inherit; padding: 4px 8px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-bg); color: var(--color-fg); }
   /* end "Setups: in all" */
   /* BEGIN Gold page (scripts/patch_gold_page.py) */
   body:has(#pane-gold:not([hidden])) #method { display: none; }
@@ -463,7 +457,6 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     <button type="button" role="tab" id="st-setupsw1" data-sub="setupsw1" aria-controls="sub-setupsw1" aria-selected="false" title="Rise setups (+10% within one week), fall patterns (−10% within one week) and finished one-week setups" tabindex="-1">Setups: ±10% in 1 week</button>
     <button type="button" role="tab" id="st-setupsw1s" data-sub="setupsw1s" aria-controls="sub-setupsw1s" aria-selected="false" title="Rise setups (+5% within one week), fall patterns (−5% within one week) and finished one-week setups" tabindex="-1">Setups: ±5% in 1 week</button>
 <!-- END goal tabs: holdings-buttons -->
-    <button type="button" role="tab" id="st-both" data-sub="both" aria-controls="sub-both" aria-selected="false" title="Holdings that are in both setup groups, ±20% in 2 months and ±10% in 1 month" tabindex="-1">Setups: in both</button>
     <button type="button" role="tab" id="st-all" data-sub="all" aria-controls="sub-all" aria-selected="false" title="Holdings that are in all five setup groups: ±20% in 2 months, ±10% in 1 month, ±10% in 2 weeks, ±10% in 1 week and ±5% in 1 week" tabindex="-1">Setups: in all</button>
     <button type="button" role="tab" id="st-etfs" data-sub="etfs" aria-controls="sub-etfs" aria-selected="false" title="Your ETFs looked through, and companies you own twice" tabindex="-1">ETFs</button>
   </nav>
@@ -560,7 +553,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       <span class="count" id="shown"></span>
     </div>
     <p class="hs-note" id="sig-note"><b>Signal.</b> <b class="pos">Alert buy</b> appears when the 50-day average is about to touch the 200-day from below, and <b class="neg">Alert sell</b> when it is about to touch it from above. "About to touch" means within 1% of the 200-day and closing in so that, at its pace over the last 5 sessions, it would meet it within 10 trading days. An alert stays for 7 trading days after the last session that met this (so it also covers the touch itself) unless the averages cross the other way. The rest of the time the column shows the strategy view behind the December column: Strong buy (consider adding), Buy (hold, add on dips), Hold, Sell (consider trimming) and Strong sell (consider selling). Not advice on what to buy or sell.</p>
-    <p class="hs-note" id="halal-note"><b>Halal.</b> The chip under each name is an estimate, not <a href="https://musaffa.com/" target="_blank" rel="noopener noreferrer">Musaffa</a>'s own result (its terms of use do not allow automated retrieval of its screening), so click the chip for that stock's page on Musaffa and read the official answer there. <b>Not halal</b>: conventional banking, brokers, insurance, tobacco, alcohol or gambling, or debt, or cash and short-term investments, of 30% or more of the company's market value. <b>Doubtful</b>: defence, entertainment and media, restaurants, food retail, hotels, investment holding or asset management and similar mixed activities, a ratio within 5 points of its limit, or a figure the data source does not give. <b>Halal</b>: none of those. Funds are marked <b>Fund</b> and not screened. The share of income from interest (5% in the AAOIFI standard) is not checked, and the ratios use today's market value, so Musaffa and this estimate can differ. Updated with the daily rebuild. The same chip appears in every table that lists stocks (the setup tables, “Setups: in both”, Former holdings, the Strategy tab and the stocks under each sector in “Where money is moving”): your holdings and former holdings always show this table's result, and other stocks are screened with the same rules on TradingView's figures in your browser, refreshed once a day.</p>
+    <p class="hs-note" id="halal-note"><b>Halal.</b> The chip under each name is an estimate, not <a href="https://musaffa.com/" target="_blank" rel="noopener noreferrer">Musaffa</a>'s own result (its terms of use do not allow automated retrieval of its screening), so click the chip for that stock's page on Musaffa and read the official answer there. <b>Not halal</b>: conventional banking, brokers, insurance, tobacco, alcohol or gambling, or debt, or cash and short-term investments, of 30% or more of the company's market value. <b>Doubtful</b>: defence, entertainment and media, restaurants, food retail, hotels, investment holding or asset management and similar mixed activities, a ratio within 5 points of its limit, or a figure the data source does not give. <b>Halal</b>: none of those. Funds are marked <b>Fund</b> and not screened. The share of income from interest (5% in the AAOIFI standard) is not checked, and the ratios use today's market value, so Musaffa and this estimate can differ. Updated with the daily rebuild. The same chip appears in every table that lists stocks (the setup tables, “Setups: in all”, Former holdings, the Strategy tab and the stocks under each sector in “Where money is moving”): your holdings and former holdings always show this table's result, and other stocks are screened with the same rules on TradingView's figures in your browser, refreshed once a day.</p>
     <p class="hs-note" id="tch-note"><b>Candle touch.</b> <b style="color:var(--series-0)">Alert buy</b> in blue: regular when the daily candle touches the 200-day average upwards (comes up from below and its high reaches it) and finishes the day on the upper side of it; bold when it touches the 50-day average downwards (comes down from above and its low reaches it), finishes the day above the 50-day, and the 50-day is above the 200-day. <b style="color:var(--series-1)">Alert sell</b> in orange: regular when the candle touches the 200-day downwards and finishes the day below it; bold when it touches the 50-day upwards, finishes the day below it, and the 50-day is below the 200-day. Each alert is kept for 5 sessions after its candle unless a newer one appears; a dash otherwise. "From above" and "from below" are judged against the previous close.</p>
     <p class="hs-note stale" id="stale-tbl" hidden></p>
     <div class="tbl-wrap">
@@ -4857,24 +4850,13 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
   </div>
 <!-- END goal tabs: w1s -->
 
-  <div class="subpane" id="sub-both" role="tabpanel" aria-labelledby="st-both" hidden>
-  <section class="hs-card" id="hboth">
-    <h2>Holdings in both setup groups</h2>
-    <p class="hs-note" id="hboth-note">Loading&hellip;</p>
-    <div class="both-ctl"><label for="hboth-show">Show</label><select id="hboth-show"><option value="all">All holdings in both</option><option value="rise">Rise in both</option><option value="fall">Fall in both</option><option value="mixed">Rise in one, fall in the other</option></select>
-      <label for="hboth-str">Signal strength</label><select id="hboth-str"><option value="all">Any</option><option value="strong">Strong or Very strong in both</option><option value="very_strong">Very strong in both</option></select><span class="mut" id="hboth-shown"></span></div>
-    <div class="tbl-wrap"><table class="hold both-t" id="hboth-t"><thead></thead><tbody></tbody></table></div>
-    <p class="hs-note" id="hboth-how"></p>
-  </section>
-  </div>
-
   <div class="subpane" id="sub-all" role="tabpanel" aria-labelledby="st-all" hidden>
   <section class="hs-card" id="hall">
     <h2>Holdings in all five setup groups</h2>
     <p class="hs-note" id="hall-note">Loading&hellip;</p>
-    <div class="both-ctl"><label for="hall-show">Show</label><select id="hall-show"><option value="all">All holdings in all five</option><option value="rise">Rise in all five</option><option value="fall">Fall in all five</option><option value="mixed">Rise in some, fall in others</option></select>
+    <div class="all-ctl"><label for="hall-show">Show</label><select id="hall-show"><option value="all">All holdings in all five</option><option value="rise">Rise in all five</option><option value="fall">Fall in all five</option><option value="mixed">Rise in some, fall in others</option></select>
       <label for="hall-str">Signal strength</label><select id="hall-str"><option value="all">Any</option><option value="strong">Strong or Very strong in all five</option><option value="very_strong">Very strong in all five</option><option value="one">Strong or Very strong in at least one</option></select><span class="mut" id="hall-shown"></span></div>
-    <div class="tbl-wrap"><table class="hold both-t all-t" id="hall-t"><thead></thead><tbody></tbody></table></div>
+    <div class="tbl-wrap"><table class="hold all-t" id="hall-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="hall-how"></p>
   </section>
   </div>
@@ -4919,7 +4901,6 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     <button type="button" role="tab" id="st-strategy-setupsw1" data-sub="setupsw1" aria-controls="sub-strategy-setupsw1" aria-selected="false" title="Setups before 10% rises within a week: how each setup did and today’s candidates (Table F)" tabindex="-1">Setups: +10% in 1 week</button>
     <button type="button" role="tab" id="st-strategy-setupsw1s" data-sub="setupsw1s" aria-controls="sub-strategy-setupsw1s" aria-selected="false" title="Setups before 5% rises within a week: how each setup did and today’s candidates (Table G)" tabindex="-1">Setups: +5% in 1 week</button>
 <!-- END goal tabs: strategy-buttons -->
-    <button type="button" role="tab" id="st-strategy-both" data-sub="both" aria-controls="sub-strategy-both" aria-selected="false" title="Stocks that are in both Table C (+20% in 2 months) and Table D (+10% in 1 month)" tabindex="-1">Setups: in both</button>
     <button type="button" role="tab" id="st-strategy-all" data-sub="all" aria-controls="sub-strategy-all" aria-selected="false" title="Stocks that are in all five tables: C (+20% in 2 months), D (+10% in 1 month), E (+10% in 2 weeks), F (+10% in 1 week) and G (+5% in 1 week)" tabindex="-1">Setups: in all</button>
     <button type="button" role="tab" id="st-strategy-lookup" data-sub="lookup" aria-controls="sub-strategy-lookup" aria-selected="false" title="Any stock, in the same table as Every holding" tabindex="-1">Look up a stock</button>
     <button type="button" role="tab" id="st-strategy-former" data-sub="former" aria-controls="sub-strategy-former" aria-selected="false" title="Stocks you have sold, with the same readings as Every holding" tabindex="-1">Former holdings</button>
@@ -5266,22 +5247,12 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
   </div>
 <!-- END goal tabs: w1s -->
 
-  <div class="subpane" id="sub-strategy-both" role="tabpanel" aria-labelledby="st-strategy-both" hidden>
-  <section class="hs-card" id="sboth">
-    <h2>Stocks in both Table C and Table D</h2>
-    <p class="hs-note" id="sboth-note">Loading&hellip;</p>
-    <div class="both-ctl"><label for="sboth-str">Signal strength</label><select id="sboth-str"><option value="all">Any</option><option value="strong">Strong or Very strong in both</option><option value="very_strong">Very strong in both</option></select><span class="mut" id="sboth-shown"></span></div>
-    <div class="tbl-wrap"><table class="hold both-t" id="sboth-t"><thead></thead><tbody></tbody></table></div>
-    <p class="hs-note" id="sboth-how"></p>
-  </section>
-  </div>
-
   <div class="subpane" id="sub-strategy-all" role="tabpanel" aria-labelledby="st-strategy-all" hidden>
   <section class="hs-card" id="sall">
     <h2>Stocks in all five tables: C, D, E, F and G</h2>
     <p class="hs-note" id="sall-note">Loading&hellip;</p>
-    <div class="both-ctl"><label for="sall-str">Signal strength</label><select id="sall-str"><option value="all">Any</option><option value="strong">Strong or Very strong in all five</option><option value="very_strong">Very strong in all five</option><option value="one">Strong or Very strong in at least one</option></select><span class="mut" id="sall-shown"></span></div>
-    <div class="tbl-wrap"><table class="hold both-t all-t" id="sall-t"><thead></thead><tbody></tbody></table></div>
+    <div class="all-ctl"><label for="sall-str">Signal strength</label><select id="sall-str"><option value="all">Any</option><option value="strong">Strong or Very strong in all five</option><option value="very_strong">Very strong in all five</option><option value="one">Strong or Very strong in at least one</option></select><span class="mut" id="sall-shown"></span></div>
+    <div class="tbl-wrap"><table class="hold all-t" id="sall-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="sall-how"></p>
   </section>
   </div>
@@ -12185,166 +12156,6 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
 </script>
 
 <script>
-  // BEGIN Setups: in both (scripts/patch_both_tabs.py)
-  (function () {
-    'use strict';
-    const $ = (id) => document.getElementById(id);
-    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-    const pct = (x, d) => x == null || !isFinite(x) ? '—' : (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x * 100).toFixed(d == null ? 1 : d) + '%';
-    const share = (x) => x == null ? '—' : Math.round(x * 100) + '%';
-    const money = (v, cur) => v == null || !isFinite(v) ? '—' : v.toLocaleString('en-GB', { minimumFractionDigits: v >= 1000 ? 0 : 2, maximumFractionDigits: v >= 1000 ? 0 : 2 }) + (cur ? ' ' + cur : '');
-    const day = (iso) => iso ? new Date(iso.slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '—';
-    const chip = (t, cls, tip) => { const s = el('span', cls === 'am' ? 'hsx-chip-am' : 'chip ' + cls, t); if (tip) s.title = tip; return s; };
-    const TAGC = { very_strong: 'b2', strong: 'b1' };
-    // the stock's name opens its chart (the same TradingView pop-up as the other tables); the whole cell can be clicked
-    const stockCell = (name, sym, shown, extra) => {
-      const c = el('td', 'both-stock'), p = el('p');
-      if (typeof openChart === 'function') {
-        const b = el('button', 'chart-link', name); b.type = 'button'; b.title = 'Open the chart of ' + name;
-        b.addEventListener('click', (e) => { e.stopPropagation(); openChart(sym, name); });
-        p.append(b);
-        c.classList.add('both-click'); c.addEventListener('click', () => openChart(sym, name));
-      } else p.append(el('b', null, name));
-      c.append(p, el('p', 'mut', shown + (extra ? ' · ' + extra : '')));
-      if (window.__halal) c.appendChild(window.__halal.slot(sym));   // the halal chip of Every holding (scripts/patch_halal_everywhere.py)
-      return c;
-    };
-    const visible = (id) => { const p = $(id); return p && !p.hidden && !p.closest('.pane').hidden; };
-
-    // the cells of a table's own column (so they read exactly as in that table)
-    function borrow(cols, key, r) {
-      const c = cols.find((x) => x.k === key);
-      if (!c) return el('td', null, '—');
-      const x = c.cell(r);
-      const cel = typeof x === 'string' ? el('td', c.cls || null, x) : x;
-      if (cel.classList) [...cel.classList].filter((k) => k.startsWith('cw-')).forEach((k) => cel.classList.remove(k));
-      if (c.tip && !cel.title) cel.title = c.tip;
-      return cel;
-    }
-    const SUB = ['Status', 'Signal strength', 'Target price', 'This stock since the setup day', 'Setup day', 'Typical date if reached', 'Deadline'];
-    function head(tbl, lead, groups, last) {
-      const th = (t, cls, span, rows) => { const x = el('th', cls, t); if (span) x.colSpan = span; if (rows) x.rowSpan = rows; return x; };
-      const r1 = el('tr'), r2 = el('tr');
-      lead.forEach(([t, cls]) => r1.append(th(t, cls, 0, 2)));
-      groups.forEach((g) => {
-        r1.append(th(g, 'both-g both-first', SUB.length + 1));
-        SUB.concat([last]).forEach((t, i) => r2.append(th(t, (i === 0 ? 'both-first ' : '') + ([2, 3].includes(i) ? 'num' : ''))));
-      });
-      tbl.querySelector('thead').replaceChildren(r1, r2);
-      return lead.length + groups.length * (SUB.length + 1);
-    }
-    function sideCells(A, r, side, move, setupsKey) {
-      const cols = A.cols()[side === 'rise' ? 'up' : 'fall'];
-      const st = el('td', 'both-st both-first');
-      st.append(chip(side === 'rise' ? 'Rise +' + move + '%' : 'Fall −' + move + '%', side === 'rise' ? 'b1' : 'e1', side === 'rise' ? 'Listed in the rise table of this group' : 'Listed in the fall table of this group'));
-      st.append(side === 'rise' ? A.upStatus(r) : A.fallStatus(r));
-      const sig = borrow(cols, 'edge', r); sig.classList.add('both-sig');
-      const set = borrow(cols, side === 'rise' ? 'setups' : 'rules', r); set.classList.add('both-set');
-      return [st, sig, borrow(cols, 'tgt', r), borrow(cols, 'since', r), borrow(cols, 'sd', r), borrow(cols, 'typ', r), borrow(cols, 'dl', r), set];
-    }
-
-    // ---------------------------------------------------------------- My holdings
-    const rankH = (A, r) => { const t = A.tag(r); return t === 'very_strong' ? 2 : t === 'strong' ? 1 : 0; };
-    function drawHoldings() {
-      const X = window.__hsx, Y = window.__hsm, T = $('hboth-t'), tb = T && T.querySelector('tbody');
-      if (!tb) return;
-      if (!X || !Y || !X.api || !Y.api || !X.api.ready() || !Y.api.ready()) { $('hboth-note').textContent = 'Waiting for both setup groups to load…'; return; }
-      const ncol = head(T, [['Stock', ''], ['In both as', ''], ['Price now', 'num']], ['Setups: ±20% in 2 months', 'Setups: ±10% in 1 month'], 'Setups or fall patterns');
-      const a = X.api.rows(), b = Y.api.rows();
-      const A = new Map(), B = new Map();
-      a.up.forEach((r) => A.set(r.sym, ['rise', r])); a.fall.forEach((r) => { if (!A.has(r.sym)) A.set(r.sym, ['fall', r]); });
-      b.up.forEach((r) => B.set(r.sym, ['rise', r])); b.fall.forEach((r) => { if (!B.has(r.sym)) B.set(r.sym, ['fall', r]); });
-      const both = [...A.keys()].filter((s) => B.has(s)).map((s) => ({ sym: s, a: A.get(s), b: B.get(s) }));
-      const groups = [
-        ['rise', 'Rise in both', 'In the rise table of both groups: setups for +20% within two months and for +10% within one month.'],
-        ['fall', 'Fall in both', 'In the fall table of both groups: patterns for −20% within two months and for −10% within one month.'],
-        ['mixed', 'Rise in one, fall in the other', 'A rise setup in one group and a fall pattern in the other: the two goals point different ways.'],
-      ];
-      const kind = (x) => x.a[0] === x.b[0] ? x.a[0] : 'mixed';
-      const show = $('hboth-show').value, strf = $('hboth-str').value;
-      const okStr = (x) => strf === 'all' || [X.api.tag(x.a[1]), Y.api.tag(x.b[1])].every((t) => strf === 'strong' ? !!t : t === 'very_strong');
-      tb.replaceChildren();
-      const counts = {};
-      let shown = 0;
-      groups.forEach(([k, label, tip]) => {
-        counts[k] = both.filter((x) => kind(x) === k).length;
-        if (show !== 'all' && show !== k) return;
-        const rows = both.filter((x) => kind(x) === k && okStr(x)).sort((x, y) => (rankH(X.api, y.a[1]) + rankH(Y.api, y.b[1])) - (rankH(X.api, x.a[1]) + rankH(Y.api, x.b[1])) || x.a[1].name.localeCompare(y.a[1].name));
-        shown += rows.length;
-        if (!rows.length) return;
-        const g = el('tr', 'both-grp'); const gc = el('td', null, label + ' (' + rows.length + ')'); gc.colSpan = ncol; gc.title = tip; g.append(gc); tb.append(g);
-        rows.forEach((x) => {
-          const r = x.a[1], tr = el('tr');
-          tr.append(stockCell(r.name, r.sym, r.sym, r.market));
-          tr.append(el('td', null, k === 'mixed' ? (x.a[0] === 'rise' ? 'Rise +20%, fall −10%' : 'Fall −20%, rise +10%') : k === 'rise' ? 'Rise in both' : 'Fall in both'));
-          tr.append(el('td', 'num', money(X.api.px(r), r.cur)));
-          sideCells(X.api, r, x.a[0], 20).concat(sideCells(Y.api, x.b[1], x.b[0], 10)).forEach((c) => tr.append(c));
-          tb.append(tr);
-        });
-      });
-      if (!shown) { const tr = el('tr'); const c = el('td', 'mut', both.length ? 'None with this choice.' : 'No holding is in both setup groups right now.'); c.colSpan = ncol; tr.append(c); tb.append(tr); }
-      $('hboth-shown').textContent = shown + ' shown';
-      const nA = A.size, nB = B.size, bInA = [...B.keys()].every((s) => A.has(s));
-      $('hboth-note').textContent = both.length
-        ? both.length + ' holding' + (both.length === 1 ? ' is' : 's are') + ' in both setup groups: ' + counts.rise + ' rise in both, ' + counts.fall + ' fall in both and ' + counts.mixed + ' rise in one and fall in the other. Of the ' + nA + ' holdings listed in “Setups: ±20% in 2 months” and the ' + nB + ' in “Setups: ±10% in 1 month”.' +
-          (bInA ? ' Every holding of the one-month group is also in the two-month group: both use the same setups and fall rules, and the one-month tables keep a holding for 21 trading days after its setup day, the two-month tables for 42. So what this tab adds is the two goals side by side, and whether they point the same way.' : '')
-        : 'No holding is in both setup groups right now (' + nA + ' are listed in “Setups: ±20% in 2 months” and ' + nB + ' in “Setups: ±10% in 1 month”).';
-      $('hboth-how').textContent = 'A holding counts when the tables of both tabs list it, with no filter (all markets, every signal strength). Each group shows a holding in only one of its two tables, the one where it applies more, and that is the table named here. Every column reads as in that table, live prices included: the target is the setup-day close plus or minus the group’s move, the typical date is when half of the past cases that reached the goal had got there, and the deadline is 42 or 21 trading days after the setup day. Finished setups are not included. Within each group, holdings with Strong or Very strong signals in both come first.';
-    }
-
-    // ---------------------------------------------------------------- Strategy
-    const rankS = (A, g) => { const t = A.tag(g); return t === 'very_strong' ? 2 : t === 'strong' ? 1 : 0; };
-    function drawStrategy() {
-      const C = window.__su, D = window.__sd, T = $('sboth-t'), tb = T && T.querySelector('tbody');
-      if (!tb) return;
-      if (!C || !D || !C.api || !D.api || !C.cur || !D.cur || !C.api.cols() || !D.api.cols()) { $('sboth-note').textContent = 'Waiting for Table C and Table D to load…'; return; }
-      const ncol = head(T, [['Stock', ''], ['Price now', 'num']], ['Table C: +20% within 42 trading days', 'Table D: +10% within 21 trading days'], 'Matching setups (historical success rate)');
-      const a = new Map(C.api.rows().map((g) => [g.sym, g])), b = new Map(D.api.rows().map((g) => [g.sym, g]));
-      const strf = $('sboth-str').value;
-      const okStr = (x) => strf === 'all' || [C.api.tag(x.c), D.api.tag(x.d)].every((t) => strf === 'strong' ? !!t : t === 'very_strong');
-      const all = [...a.keys()].filter((s) => b.has(s)).map((s) => ({ c: a.get(s), d: b.get(s) }));
-      const both = all.filter(okStr)
-        .sort((x, y) => (rankS(C.api, y.c) + rankS(D.api, y.d)) - (rankS(C.api, x.c) + rankS(D.api, x.d)) || ((y.d.bestRate || 0) - (x.d.bestRate || 0)) || x.c.name.localeCompare(y.c.name));
-      const cellsC = (A, g) => {
-        const cols = A.cols();
-        const st = borrow(cols, 'cst', g); st.classList.add('both-st', 'both-first');
-        const sig = borrow(cols, 'sig', g); sig.classList.add('both-sig');
-        const set = borrow(cols, 'setups', g); set.classList.add('both-set');
-        return [st, sig, borrow(cols, 'tgt', g), borrow(cols, 'since', g), borrow(cols, 'sd', g), borrow(cols, 'typ', g), borrow(cols, 'dl', g), set];
-      };
-      tb.replaceChildren();
-      both.forEach((x) => {
-        const g = x.c, tr = el('tr');
-        tr.append(stockCell(g.name, g.sym, g.sym.replace(/^[A-Z_]+:/, ''), g.market));
-        tr.append(el('td', 'num', money(C.api.px(g), g.cur)));
-        cellsC(C.api, g).concat(cellsC(D.api, x.d)).forEach((c) => tr.append(c));
-        tb.append(tr);
-      });
-      if (!both.length) { const tr = el('tr'); const c = el('td', 'mut', all.length ? 'None with this choice.' : 'No stock is in both tables right now.'); c.colSpan = ncol; tr.append(c); tb.append(tr); }
-      $('sboth-shown').textContent = both.length + ' shown';
-      const dInC = [...b.keys()].every((s) => a.has(s));
-      $('sboth-note').textContent = all.length + ' stock' + (all.length === 1 ? ' is' : 's are') + ' in both Table C and Table D, of the ' + a.size + ' in Table C and the ' + b.size + ' in Table D.' + (all.length ? ' Stocks with Strong or Very strong signals in both come first.' : '') +
-        (dInC && b.size ? ' Every stock in Table D is also in Table C: both use the same setups, and Table D keeps a stock for 21 trading days after its setup day, Table C for 42. So this list is Table D with both goals side by side: the success rate, signal strength and target for +20% within two months next to those for +10% within one month.' : '');
-      $('sboth-how').textContent = 'A stock counts when both tables list it with no filter (all markets, every setup, every signal strength; near-misses one condition short are left out). The same setups are judged against two goals: a close 20% above the setup-day close within 42 trading days (Table C) and 10% within 21 (Table D), so the success rates, signal strength, target, typical date and deadline differ between the two. Every column reads as in its table, live prices included.';
-    }
-
-    function draw() { if (visible('sub-both')) drawHoldings(); if (visible('sub-strategy-both')) drawStrategy(); }
-    ['hboth-show', 'hboth-str'].forEach((id) => $(id) && $(id).addEventListener('change', drawHoldings));
-    $('sboth-str') && $('sboth-str').addEventListener('change', drawStrategy);
-    // the four tables load on their own: try until they are there, then follow their live updates once a minute
-    let tries = 0;
-    const boot = setInterval(() => { tries++; draw(); if (tries > 60) clearInterval(boot); }, 2000);
-    setInterval(draw, 60000);
-    window.addEventListener('live-setups', draw);                // the statuses re-checked on TradingView's newer bar (scripts/patch_live_setups.py)
-    if (window.dash && dash.onData) dash.onData(draw);           // drawn again when its tab is shown
-    window.addEventListener('hashchange', () => setTimeout(draw, 50));
-    document.addEventListener('click', (e) => { if (e.target && (e.target.id === 'st-both' || e.target.id === 'st-strategy-both')) setTimeout(draw, 30); });
-    window.__both = { draw: draw };
-  })();
-  // END Setups: in both
-</script>
-
-<script>
   // BEGIN Setups: in all (scripts/patch_all_tabs.py)
   (function () {
     'use strict';
@@ -12373,12 +12184,12 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     const N = HG.length;
     // the stock's name opens its chart (the same TradingView pop-up as the other tables); the whole cell can be clicked
     const stockCell = (name, sym, shown, extra) => {
-      const c = el('td', 'both-stock all-lead'), p = el('p');
+      const c = el('td', 'all-stock all-lead'), p = el('p');
       if (typeof openChart === 'function') {
         const b = el('button', 'chart-link', name); b.type = 'button'; b.title = 'Open the chart of ' + name;
         b.addEventListener('click', (e) => { e.stopPropagation(); openChart(sym, name); });
         p.append(b);
-        c.classList.add('both-click'); c.addEventListener('click', () => openChart(sym, name));
+        c.classList.add('all-click'); c.addEventListener('click', () => openChart(sym, name));
       } else p.append(el('b', null, name));
       c.append(p, el('p', 'mut', shown + (extra ? ' · ' + extra : '')));
       if (window.__halal) c.appendChild(window.__halal.slot(sym));   // the halal chip of Every holding (scripts/patch_halal_everywhere.py)
@@ -12450,7 +12261,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         const rows = inAll.filter((x) => kind(x) === k && okStr(strf, tags(x))).sort((x, y) => score(y) - score(x) || x.m[0][1].name.localeCompare(y.m[0][1].name));
         shown += rows.length;
         if (!rows.length) return;
-        const g = el('tr', 'both-grp'); const gc = el('td', null, label + ' (' + rows.length + ')'); gc.colSpan = ncol; gc.title = tip; g.append(gc); tb.append(g);
+        const g = el('tr', 'all-grp'); const gc = el('td', null, label + ' (' + rows.length + ')'); gc.colSpan = ncol; gc.title = tip; g.append(gc); tb.append(g);
         rows.forEach((x) => {
           const r0 = x.m[0][1], nr = x.m.filter((v) => v[0] === 'rise').length;
           x.m.forEach(([side, r], i) => {
@@ -12463,11 +12274,11 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
             const gcell = el('td', 'all-goal'); gcell.append(el('b', null, G.short)); gcell.title = G.name; tr.append(gcell);
             const cols = A.cols()[side === 'rise' ? 'up' : 'fall'];
             const mv = Math.round(((side === 'rise' ? (M[i].d && M[i].d.move_up) : A.down()) || G.move) * 100);
-            const st = el('td', 'both-st');
+            const st = el('td', 'all-st');
             st.append(chip(side === 'rise' ? 'Rise +' + mv + '%' : 'Fall −' + mv + '%', side === 'rise' ? 'b1' : 'e1', side === 'rise' ? 'Listed in the rise table of this group' : 'Listed in the fall table of this group'));
             st.append(side === 'rise' ? A.upStatus(r) : A.fallStatus(r));
-            const sig = borrow(cols, 'edge', r); sig.classList.add('both-sig');
-            const set = borrow(cols, side === 'rise' ? 'setups' : 'rules', r); set.classList.add('both-set');
+            const sig = borrow(cols, 'edge', r); sig.classList.add('all-sig');
+            const set = borrow(cols, side === 'rise' ? 'setups' : 'rules', r); set.classList.add('all-set');
             [st, sig, borrow(cols, 'tgt', r), borrow(cols, 'since', r), borrow(cols, 'sd', r), borrow(cols, 'typ', r), borrow(cols, 'dl', r), set].forEach((c) => tr.append(c));
             tb.append(tr);
           });
@@ -12511,9 +12322,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
           }
           const tcell = el('td', 'all-goal'); tcell.append(el('b', null, G.tab), el('span', 'mut', G.short)); tr.append(tcell);
           const cols = A.cols();
-          const st = borrow(cols, 'cst', g); st.classList.add('both-st');
-          const sig = borrow(cols, 'sig', g); sig.classList.add('both-sig');
-          const set = borrow(cols, 'setups', g); set.classList.add('both-set');
+          const st = borrow(cols, 'cst', g); st.classList.add('all-st');
+          const sig = borrow(cols, 'sig', g); sig.classList.add('all-sig');
+          const set = borrow(cols, 'setups', g); set.classList.add('all-set');
           [st, sig, borrow(cols, 'tgt', g), borrow(cols, 'since', g), borrow(cols, 'sd', g), borrow(cols, 'typ', g), borrow(cols, 'dl', g), set].forEach((c) => tr.append(c));
           tb.append(tr);
         });

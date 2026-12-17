@@ -10,8 +10,8 @@ Same rules everywhere (halalOf, from scripts/halal.py). A shared lookup, window.
 
 This script adds the lookup after halalChip, the chip to the name cells of Tables A to C on the Strategy tab (Table D gets it when
 scripts/patch_setups_m1.py copies Table C's code), the halal reading to the stocks under each sector in "Where money is moving", and updates
-the explanations. The holdings setup tables, the "Setups: in both" tabs and the live "Matching now" lists get it from their own scripts
-(scripts/patch_holdings_setups.py, scripts/patch_both_tabs.py, scripts/patch_live_setups.py). Running it again changes nothing.
+the explanations. The holdings setup tables, the "Setups: in all" tabs and the live "Matching now" lists get it from their own scripts
+(scripts/patch_holdings_setups.py, scripts/patch_all_tabs.py, scripts/patch_live_setups.py). Running it again changes nothing.
 """
 import sys
 
@@ -117,7 +117,7 @@ TIP_OLD = """        pl.forEach((p) => line(arrow(p.stock_flow) + ' ' + p.full_n
 TIP_NEW = """        pl.forEach((p) => line(arrow(p.stock_flow) + ' ' + p.full_name + ' (' + p.ticker + ')' + (p.owned ? ', you own it' : '') + ((HALAL.get(p.sym) || {}).halal && HALAL.get(p.sym).halal !== 'Not screened' ? ' · ' + HALAL.get(p.sym).halal : '') + ': '"""
 
 NOTE_OLD = "Funds are marked <b>Fund</b> and not screened. The share of income from interest (5% in the AAOIFI standard) is not checked, and the ratios use today's market value, so Musaffa and this estimate can differ. Updated with the daily rebuild.</p>"
-NOTE_NEW = "Funds are marked <b>Fund</b> and not screened. The share of income from interest (5% in the AAOIFI standard) is not checked, and the ratios use today's market value, so Musaffa and this estimate can differ. Updated with the daily rebuild. The same chip appears in every table that lists stocks (the setup tables, “Setups: in both”, Former holdings, the Strategy tab and the stocks under each sector in “Where money is moving”): your holdings and former holdings always show this table's result, and other stocks are screened with the same rules on TradingView's figures in your browser, refreshed once a day.</p>"
+NOTE_NEW = "Funds are marked <b>Fund</b> and not screened. The share of income from interest (5% in the AAOIFI standard) is not checked, and the ratios use today's market value, so Musaffa and this estimate can differ. Updated with the daily rebuild. The same chip appears in every table that lists stocks (the setup tables, “Setups: in all”, Former holdings, the Strategy tab and the stocks under each sector in “Where money is moving”): your holdings and former holdings always show this table's result, and other stocks are screened with the same rules on TradingView's figures in your browser, refreshed once a day.</p>"
 METHOD_OLD = "It runs on TradingView's industry and balance-sheet figures in the daily rebuild for your holdings and live in the browser for the Strategy tab and the lookup."
 METHOD_NEW = "It runs on TradingView's industry and balance-sheet figures in the daily rebuild for your holdings and former holdings, and in the browser, with the same rules, for every other stock the board lists: the Strategy tab's screen, setup tables and lookup, the stocks under each sector in “Where money is moving”, and the setup tables of other stocks (read once and kept in the browser for a day). A holding shows the rebuild's result wherever it appears, so its chip is the same in every tab. Crypto coins are not screened: the rules are for company shares."
 
@@ -147,6 +147,7 @@ def main():
     s = head + tail
     s = rep(s, FLOW_OLD, FLOW_NEW)
     s = rep(s, TIP_OLD, TIP_NEW)
+    s = s.replace(NOTE_NEW.replace('“Setups: in all”', '“Setups: in both”'), NOTE_NEW)   # the note before the in-both tabs were removed (17 Dec 2026)
     s = rep(s, NOTE_OLD, NOTE_NEW)
     s = rep(s, METHOD_OLD, METHOD_NEW)
     open(PAGE, "w", encoding="utf-8").write(s)

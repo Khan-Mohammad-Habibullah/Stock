@@ -7,36 +7,37 @@
   Strategy     stocks in all of Table C (+20% within 42 trading days), Table D (+10% within 21), Table E (+10% within 10),
                Table F (+10% within 5) and Table G (+5% within 5).
 
-It works like "Setups: in both" (scripts/patch_both_tabs.py) and uses the same read-only API of each table's code (the holdings modules
-get theirs from scripts/patch_holdings_setups.py, Table C from scripts/patch_both_tabs.py, Tables D to G from the copies made by
-scripts/patch_setups_m1.py and scripts/patch_goal_tabs.py): a stock counts exactly when that table lists it with no filter, and every
-column reads as in that table, live prices included. With five groups side by side the table would run to over forty columns, so each
-stock takes five rows here, one per group, with the same columns as "Setups: in both". Finished setups are not included.
+It uses the small read-only API of each table's code (the holdings modules get theirs from scripts/patch_holdings_setups.py, Table C
+from scripts/patch_both_tabs.py, Tables D to G from the copies made by scripts/patch_setups_m1.py and scripts/patch_goal_tabs.py): a stock
+counts exactly when that table lists it with no filter, and every column reads as in that table, live prices included. Each stock takes
+five rows, one per group (side by side the five would run to over forty columns), with the status, signal strength, target price,
+change since the setup day, setup day, typical date, deadline and setups. Finished setups are not included. It replaced the
+"Setups: in both" tabs (two-month and one-month groups only), which were removed on 17 Dec 2026.
 
-Run it after scripts/patch_both_tabs.py and scripts/patch_goal_tabs.py (it goes right after the "Setups: in both" tabs).
+The tabs go last among the setup tabs: before "ETFs" on My holdings and before "Look up a stock" on Strategy.
 Running it again replaces its parts.
 """
 
 PAGE = "index.html"
 
-H_BTN_AFTER = '    <button type="button" role="tab" id="st-both" '
-S_BTN_AFTER = '    <button type="button" role="tab" id="st-strategy-both" '
+H_BTN_BEFORE = '    <button type="button" role="tab" id="st-etfs" '
+S_BTN_BEFORE = '    <button type="button" role="tab" id="st-strategy-lookup" '
 H_BTN = ('    <button type="button" role="tab" id="st-all" data-sub="all" aria-controls="sub-all" aria-selected="false" '
          'title="Holdings that are in all five setup groups: ±20% in 2 months, ±10% in 1 month, ±10% in 2 weeks, ±10% in 1 week and ±5% in 1 week" '
          'tabindex="-1">Setups: in all</button>\n')
 S_BTN = ('    <button type="button" role="tab" id="st-strategy-all" data-sub="all" aria-controls="sub-strategy-all" aria-selected="false" '
          'title="Stocks that are in all five tables: C (+20% in 2 months), D (+10% in 1 month), E (+10% in 2 weeks), F (+10% in 1 week) and G (+5% in 1 week)" '
          'tabindex="-1">Setups: in all</button>\n')
-H_PANE_AFTER = '\n  <div class="subpane" id="sub-both" '
-S_PANE_AFTER = '\n  <div class="subpane" id="sub-strategy-both" '
+H_PANE_BEFORE = '\n  <div class="subpane" id="sub-etfs" '
+S_PANE_BEFORE = '\n  <div class="subpane" id="sub-strategy-lookup" '
 H_PANE = """
   <div class="subpane" id="sub-all" role="tabpanel" aria-labelledby="st-all" hidden>
   <section class="hs-card" id="hall">
     <h2>Holdings in all five setup groups</h2>
     <p class="hs-note" id="hall-note">Loading&hellip;</p>
-    <div class="both-ctl"><label for="hall-show">Show</label><select id="hall-show"><option value="all">All holdings in all five</option><option value="rise">Rise in all five</option><option value="fall">Fall in all five</option><option value="mixed">Rise in some, fall in others</option></select>
+    <div class="all-ctl"><label for="hall-show">Show</label><select id="hall-show"><option value="all">All holdings in all five</option><option value="rise">Rise in all five</option><option value="fall">Fall in all five</option><option value="mixed">Rise in some, fall in others</option></select>
       <label for="hall-str">Signal strength</label><select id="hall-str"><option value="all">Any</option><option value="strong">Strong or Very strong in all five</option><option value="very_strong">Very strong in all five</option><option value="one">Strong or Very strong in at least one</option></select><span class="mut" id="hall-shown"></span></div>
-    <div class="tbl-wrap"><table class="hold both-t all-t" id="hall-t"><thead></thead><tbody></tbody></table></div>
+    <div class="tbl-wrap"><table class="hold all-t" id="hall-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="hall-how"></p>
   </section>
   </div>
@@ -46,26 +47,39 @@ S_PANE = """
   <section class="hs-card" id="sall">
     <h2>Stocks in all five tables: C, D, E, F and G</h2>
     <p class="hs-note" id="sall-note">Loading&hellip;</p>
-    <div class="both-ctl"><label for="sall-str">Signal strength</label><select id="sall-str"><option value="all">Any</option><option value="strong">Strong or Very strong in all five</option><option value="very_strong">Very strong in all five</option><option value="one">Strong or Very strong in at least one</option></select><span class="mut" id="sall-shown"></span></div>
-    <div class="tbl-wrap"><table class="hold both-t all-t" id="sall-t"><thead></thead><tbody></tbody></table></div>
+    <div class="all-ctl"><label for="sall-str">Signal strength</label><select id="sall-str"><option value="all">Any</option><option value="strong">Strong or Very strong in all five</option><option value="very_strong">Very strong in all five</option><option value="one">Strong or Very strong in at least one</option></select><span class="mut" id="sall-shown"></span></div>
+    <div class="tbl-wrap"><table class="hold all-t" id="sall-t"><thead></thead><tbody></tbody></table></div>
     <p class="hs-note" id="sall-how"></p>
   </section>
   </div>
 """
 
-CSS_AFTER = '  /* end "Setups: in both" */\n'
+CSS_AFTER = "  .pane[hidden] { display: none; }\n"
 CSS_MARK, CSS_END = '  /* "Setups: in all" (scripts/patch_all_tabs.py) */\n', '  /* end "Setups: in all" */\n'
-CSS = CSS_MARK + """  table.all-t tbody tr.all-start > td { border-top: 2px solid var(--color-border-line); }
+CSS = CSS_MARK + """  table.all-t th { padding: 8px; white-space: normal; vertical-align: bottom; }
+  table.all-t td { vertical-align: top; }
+  table.all-t td.all-stock p { margin: 0 0 3px; }
+  table.all-t td.all-click { cursor: pointer; }
+  table.all-t td.all-stock .chart-link { font-weight: 600; text-align: left; }
+  table.all-t td.all-st { min-width: 10rem; white-space: normal; }
+  table.all-t td.all-st .chip { margin: 0 4px 3px 0; display: inline-block; }
+  table.all-t td.all-sig, table.all-t td.all-set { white-space: normal; }
+  table.all-t td.all-stock, table.all-t thead tr:first-child th:first-child { position: sticky; left: 0; z-index: 1; background: var(--color-panel, var(--color-bg)); box-shadow: 1px 0 0 var(--color-border-line); }
+  table.all-t td.all-stock { min-width: 10rem; max-width: 14rem; white-space: normal; }
+  table.all-t tr.all-grp td { background: color-mix(in srgb, var(--color-fg) 5%, transparent); font-weight: 600; }
+  table.all-t tbody tr { cursor: default; }
+  table.all-t tbody tr.all-start > td { border-top: 2px solid var(--color-border-line); }
   table.all-t td.all-lead { vertical-align: top; }
   table.all-t td.all-lead .all-pin { position: sticky; top: calc(var(--all-head, 56px) + 8px); }
   table.all-t td.all-as { min-width: 7.5rem; white-space: normal; }
   table.all-t td.all-goal { min-width: 8.5rem; white-space: normal; }
   table.all-t td.all-goal b { display: block; font-weight: 600; }
-  table.all-t td.both-st .chip { margin: 0 4px 3px 0; }
-  /* fewer columns than "Setups: in both", so the two long ones get room to keep each row short; five rows a stock, so a taller box */
-  :is(#pane-holdings, #pane-strategy) table.all-t td.both-set { min-width: 26rem; }
-  :is(#pane-holdings, #pane-strategy) table.all-t td.both-sig { min-width: 12rem; }
+  /* the two long columns get room so each row stays short (five rows a stock), and the box is taller */
+  :is(#pane-holdings, #pane-strategy) table.all-t td.all-set { min-width: 26rem; }
+  :is(#pane-holdings, #pane-strategy) table.all-t td.all-sig { min-width: 12rem; }
   :is(#hall, #sall) .tbl-wrap { max-height: max(560px, calc(100vh - 140px)); }
+  .all-ctl { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: var(--cds-font-size-caption); margin: 4px 0 10px; }
+  .all-ctl select { font: inherit; padding: 4px 8px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-bg); color: var(--color-fg); }
 """ + CSS_END
 
 JS_BEFORE = "<script>\n  // ---------- parts of each page: the bar of tabs under the header (scripts/patch_page_tabs.py) ----------\n"
@@ -98,12 +112,12 @@ JS = J_BEGIN + r"""
     const N = HG.length;
     // the stock's name opens its chart (the same TradingView pop-up as the other tables); the whole cell can be clicked
     const stockCell = (name, sym, shown, extra) => {
-      const c = el('td', 'both-stock all-lead'), p = el('p');
+      const c = el('td', 'all-stock all-lead'), p = el('p');
       if (typeof openChart === 'function') {
         const b = el('button', 'chart-link', name); b.type = 'button'; b.title = 'Open the chart of ' + name;
         b.addEventListener('click', (e) => { e.stopPropagation(); openChart(sym, name); });
         p.append(b);
-        c.classList.add('both-click'); c.addEventListener('click', () => openChart(sym, name));
+        c.classList.add('all-click'); c.addEventListener('click', () => openChart(sym, name));
       } else p.append(el('b', null, name));
       c.append(p, el('p', 'mut', shown + (extra ? ' · ' + extra : '')));
       if (window.__halal) c.appendChild(window.__halal.slot(sym));   // the halal chip of Every holding (scripts/patch_halal_everywhere.py)
@@ -175,7 +189,7 @@ JS = J_BEGIN + r"""
         const rows = inAll.filter((x) => kind(x) === k && okStr(strf, tags(x))).sort((x, y) => score(y) - score(x) || x.m[0][1].name.localeCompare(y.m[0][1].name));
         shown += rows.length;
         if (!rows.length) return;
-        const g = el('tr', 'both-grp'); const gc = el('td', null, label + ' (' + rows.length + ')'); gc.colSpan = ncol; gc.title = tip; g.append(gc); tb.append(g);
+        const g = el('tr', 'all-grp'); const gc = el('td', null, label + ' (' + rows.length + ')'); gc.colSpan = ncol; gc.title = tip; g.append(gc); tb.append(g);
         rows.forEach((x) => {
           const r0 = x.m[0][1], nr = x.m.filter((v) => v[0] === 'rise').length;
           x.m.forEach(([side, r], i) => {
@@ -188,11 +202,11 @@ JS = J_BEGIN + r"""
             const gcell = el('td', 'all-goal'); gcell.append(el('b', null, G.short)); gcell.title = G.name; tr.append(gcell);
             const cols = A.cols()[side === 'rise' ? 'up' : 'fall'];
             const mv = Math.round(((side === 'rise' ? (M[i].d && M[i].d.move_up) : A.down()) || G.move) * 100);
-            const st = el('td', 'both-st');
+            const st = el('td', 'all-st');
             st.append(chip(side === 'rise' ? 'Rise +' + mv + '%' : 'Fall −' + mv + '%', side === 'rise' ? 'b1' : 'e1', side === 'rise' ? 'Listed in the rise table of this group' : 'Listed in the fall table of this group'));
             st.append(side === 'rise' ? A.upStatus(r) : A.fallStatus(r));
-            const sig = borrow(cols, 'edge', r); sig.classList.add('both-sig');
-            const set = borrow(cols, side === 'rise' ? 'setups' : 'rules', r); set.classList.add('both-set');
+            const sig = borrow(cols, 'edge', r); sig.classList.add('all-sig');
+            const set = borrow(cols, side === 'rise' ? 'setups' : 'rules', r); set.classList.add('all-set');
             [st, sig, borrow(cols, 'tgt', r), borrow(cols, 'since', r), borrow(cols, 'sd', r), borrow(cols, 'typ', r), borrow(cols, 'dl', r), set].forEach((c) => tr.append(c));
             tb.append(tr);
           });
@@ -236,9 +250,9 @@ JS = J_BEGIN + r"""
           }
           const tcell = el('td', 'all-goal'); tcell.append(el('b', null, G.tab), el('span', 'mut', G.short)); tr.append(tcell);
           const cols = A.cols();
-          const st = borrow(cols, 'cst', g); st.classList.add('both-st');
-          const sig = borrow(cols, 'sig', g); sig.classList.add('both-sig');
-          const set = borrow(cols, 'setups', g); set.classList.add('both-set');
+          const st = borrow(cols, 'cst', g); st.classList.add('all-st');
+          const sig = borrow(cols, 'sig', g); sig.classList.add('all-sig');
+          const set = borrow(cols, 'setups', g); set.classList.add('all-set');
           [st, sig, borrow(cols, 'tgt', g), borrow(cols, 'since', g), borrow(cols, 'sd', g), borrow(cols, 'typ', g), borrow(cols, 'dl', g), set].forEach((c) => tr.append(c));
           tb.append(tr);
         });
@@ -278,7 +292,7 @@ def next_part(s, i):
 
 def main():
     s = open(PAGE, encoding="utf-8").read()
-    for btn_after, btn, pane_after, pane in ((H_BTN_AFTER, H_BTN, H_PANE_AFTER, H_PANE), (S_BTN_AFTER, S_BTN, S_PANE_AFTER, S_PANE)):
+    for btn_before, btn, pane_before, pane in ((H_BTN_BEFORE, H_BTN, H_PANE_BEFORE, H_PANE), (S_BTN_BEFORE, S_BTN, S_PANE_BEFORE, S_PANE)):
         bid = btn.split('id="')[1].split('"')[0]
         if 'id="%s"' % bid in s:                                  # already there: take it out first
             i = s.index('    <button type="button" role="tab" id="%s"' % bid)
@@ -286,11 +300,11 @@ def main():
             pid = pane.split('id="')[1].split('"')[0]
             i = s.index('\n  <div class="subpane" id="%s"' % pid)
             s = s[:i] + s[next_part(s, i):]
-        assert s.count(btn_after) == 1, btn_after
-        i = s.index("\n", s.index(btn_after)) + 1
+        assert s.count(btn_before) == 1, btn_before
+        i = s.index(btn_before)
         s = s[:i] + btn + s[i:]
-        assert s.count(pane_after) == 1, pane_after
-        k = next_part(s, s.index(pane_after))
+        assert s.count(pane_before) == 1, pane_before
+        k = s.index(pane_before)
         s = s[:k] + pane + s[k:]
     if CSS_MARK in s:
         i = s.index(CSS_MARK)
