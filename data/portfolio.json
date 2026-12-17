@@ -1202,13 +1202,9 @@
   "exported": "2026-12-17 12:37",
   "read": 110,
   "added": [],
-  "sold": [
-   "Indutrade",
-   "Nibe Industrier B",
-   "Inwido"
-  ],
+  "sold": [],
   "back": [],
-  "changed": 2,
+  "changed": 0,
   "auto_matched": [],
   "unmatched": [
    "Emerson Electric (several possible matches: XETR:EMR, NYSE:EMR)",
@@ -1224,7 +1220,7 @@
    "Norsk Hydro (several possible matches: OSL:NHY, OMXSTO:NHYO)",
    "iShares STOXX Europe 600 Construction & Materials UCI… (no listed stock with that name has a matching price)",
    "Procter & Gamble (several possible matches: XETR:PRG, NYSE:PG)",
-   "Autostore (several possible matches: OSL:AUTO, OMXSTO:AUTOOO)"
+   "Autostore (several possible matches: OMXSTO:AUTOOO, OSL:AUTO)"
   ],
   "refused": null
  }
