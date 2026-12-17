@@ -89,7 +89,7 @@ def num(s):
 def norm(s):
     s = (s or "").lower().replace("&", " and ")
     s = re.sub(r"\(publ\)|\bab\b|\basa\b|\ba/s\b|\boyj\b|\bplc\b|\bse\b|\bag\b|\bltd\b|\blimited\b|\binc\b|\bcorp(oration)?\b|\bgroup\b|\bholding\b|\bser\.?\s*[a-d]\b"
-               r"|\baktiengesellschaft\b|\bkgaa\b|\band co\b", " ", s)
+               r"|\baktiengesellschaft\b|\bkgaa\b|\band\s+co\b", " ", s)
     return re.sub(r"[^a-z0-9]+", " ", s).strip()
 
 
