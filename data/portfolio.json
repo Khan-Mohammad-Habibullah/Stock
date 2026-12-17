@@ -1,6 +1,6 @@
 {
- "updated": "2026-12-17 01:41",
- "source": "Nordnet export of 2026-12-17 01:41",
+ "updated": "2026-12-17 12:37",
+ "source": "Nordnet export of 2026-12-17 12:37",
  "positions": [
   {
    "sym": "NYSE:BMNR",
@@ -269,13 +269,6 @@
    "cur": "SEK"
   },
   {
-   "sym": "OMXSTO:INDT",
-   "qty": 20,
-   "name": "Indutrade",
-   "market": "Sweden",
-   "cur": "SEK"
-  },
-  {
    "sym": "NASDAQ:SYM",
    "qty": 13,
    "name": "Symbotic",
@@ -326,7 +319,7 @@
   },
   {
    "sym": "NASDAQ:NVDA",
-   "qty": 17,
+   "qty": 23,
    "name": "NVIDIA",
    "market": "US",
    "cur": "USD"
@@ -395,13 +388,6 @@
    "cur": "EUR"
   },
   {
-   "sym": "OMXSTO:NIBE_B",
-   "qty": 77,
-   "name": "Nibe Industrier B",
-   "market": "Sweden",
-   "cur": "SEK"
-  },
-  {
    "sym": "NASDAQ:AVGO",
    "qty": 4,
    "name": "Broadcom",
@@ -454,13 +440,6 @@
    "sym": "OMXSTO:AQ",
    "qty": 13,
    "name": "AQ Group",
-   "market": "Sweden",
-   "cur": "SEK"
-  },
-  {
-   "sym": "OMXSTO:INWI",
-   "qty": 15,
-   "name": "Inwido",
    "market": "Sweden",
    "cur": "SEK"
   },
@@ -613,7 +592,7 @@
   },
   {
    "sym": "XETR:ZAL",
-   "qty": 8,
+   "qty": 38,
    "name": "Zalando SE",
    "market": "Germany",
    "cur": "EUR"
@@ -1053,6 +1032,30 @@
    "cur": "CAD",
    "gone_by": "2026-12-17",
    "last_qty": 2
+  },
+  {
+   "sym": "OMXSTO:INDT",
+   "name": "Indutrade",
+   "market": "Sweden",
+   "cur": "SEK",
+   "gone_by": "2026-12-17",
+   "last_qty": 20
+  },
+  {
+   "sym": "OMXSTO:NIBE_B",
+   "name": "Nibe Industrier B",
+   "market": "Sweden",
+   "cur": "SEK",
+   "gone_by": "2026-12-17",
+   "last_qty": 77
+  },
+  {
+   "sym": "OMXSTO:INWI",
+   "name": "Inwido",
+   "market": "Sweden",
+   "cur": "SEK",
+   "gone_by": "2026-12-17",
+   "last_qty": 15
   }
  ],
  "names": {
@@ -1195,49 +1198,33 @@
   "Waste Connections": "TSX:WCN"
  },
  "last_inbox": {
-  "file": "holdings-202612170141.json",
-  "exported": "2026-12-17 01:41",
-  "read": 113,
-  "added": [
-   "Sartorius AG",
-   "Waste Connections"
-  ],
+  "file": "holdings-202612171237.json",
+  "exported": "2026-12-17 12:37",
+  "read": 110,
+  "added": [],
   "sold": [
-   "iShares S&P 500 IT UCITS",
-   "iShares MSCI Europe IT UCITS",
-   "Procept BioRobotics",
-   "iShares STOXX Europe 600 Construction UCITS",
-   "HANetf Saturna Al-Kawthar UCITS",
-   "Modine Manufacturing",
-   "AppFolio A",
-   "Jacobs Engineering",
-   "AECOM",
-   "Getinge B",
-   "Franco-Nevada"
+   "Indutrade",
+   "Nibe Industrier B",
+   "Inwido"
   ],
-  "back": [
-   "Zscaler"
-  ],
-  "changed": 8,
-  "auto_matched": [
-   "Sartorius AG -> XETR:SRT",
-   "Waste Connections -> TSX:WCN"
-  ],
+  "back": [],
+  "changed": 2,
+  "auto_matched": [],
   "unmatched": [
-   "Borregaard (several possible matches: OSL:BRG, OMXSTO:BRGO)",
-   "Emerson Electric (several possible matches: NYSE:EMR, XETR:EMR)",
-   "Fortum (several possible matches: OMXHEX:FORTUM, XETR:FOT)",
-   "GE Vernova (several possible matches: NYSE:GEV, XETR:Y5C)",
-   "HANetf Saturna Al-Kawthar Global Focused Equity UCIT… (no listed stock with that name has a matching price)",
-   "iShares MSCI Europe Information Technology Sector UCI… (no listed stock with that name has a matching price)",
+   "Emerson Electric (several possible matches: XETR:EMR, NYSE:EMR)",
    "iShares S&P 500 Information Technology Sector UCITS E… (no listed stock with that name has a matching price)",
-   "iShares STOXX Europe 600 Construction & Materials UCI… (no listed stock with that name has a matching price)",
-   "Nordic Semiconductor (several possible matches: OSL:NOD, OMXSTO:NODO)",
-   "Norsk Hydro (several possible matches: OSL:NHY, OMXSTO:NHYO)",
-   "Procter & Gamble (several possible matches: NYSE:PG, XETR:PRG)",
-   "Revenio Group (several possible matches: OMXHEX:REG1V, XETR:R0V)",
+   "iShares MSCI Europe Information Technology Sector UCI… (no listed stock with that name has a matching price)",
+   "Revenio Group (several possible matches: XETR:R0V, OMXHEX:REG1V)",
+   "Fortum (several possible matches: OMXHEX:FORTUM, XETR:FOT)",
+   "HANetf Saturna Al-Kawthar Global Focused Equity UCIT… (no listed stock with that name has a matching price)",
+   "Borregaard (several possible matches: OSL:BRG, OMXSTO:BRGO)",
+   "Union Pacific (several possible matches: XETR:UNP, NYSE:UNP)",
+   "Atea (several possible matches: OSL:ATEA, OMXSTO:ATEAO)",
    "Röko B (no listed stock with that name has a matching price)",
-   "Union Pacific (several possible matches: NYSE:UNP, XETR:UNP)"
+   "Norsk Hydro (several possible matches: OSL:NHY, OMXSTO:NHYO)",
+   "iShares STOXX Europe 600 Construction & Materials UCI… (no listed stock with that name has a matching price)",
+   "Procter & Gamble (several possible matches: XETR:PRG, NYSE:PG)",
+   "Autostore (several possible matches: OSL:AUTO, OMXSTO:AUTOOO)"
   ],
   "refused": null
  }
