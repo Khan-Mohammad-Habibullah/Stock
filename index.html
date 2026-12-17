@@ -355,6 +355,18 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
   .sub-tabs button:hover { color: var(--color-fg); border-color: var(--color-fg-muted); }
   .sub-tabs button[aria-selected="true"] { color: var(--color-fg); background: color-mix(in srgb, var(--color-fg) 10%, transparent); border-color: var(--color-fg); font-weight: 600; }
   .sub-tabs button:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+  /* the setups dropdown (scripts/patch_setup_menu.py) */
+  .sub-tabs[data-page="holdings"] button[data-sub^="setups"], .sub-tabs[data-page="holdings"] button[data-sub="all"],
+  .sub-tabs[data-page="strategy"] button[data-sub^="setups"], .sub-tabs[data-page="strategy"] button[data-sub="all"] { display: none; }
+  .sub-pick { flex: none; position: relative; display: inline-flex; }
+  .sub-pick select { -webkit-appearance: none; appearance: none; margin: 0; font: inherit; font-size: var(--cds-font-size-caption); font-weight: 500; padding: 6px 30px 6px 14px; border: 1px solid var(--color-border-line); border-radius: 999px; background: var(--color-bg); color: var(--color-fg-muted); cursor: pointer; white-space: nowrap; }
+  .sub-pick::after { content: '▾'; position: absolute; right: 13px; top: 50%; transform: translateY(-50%); pointer-events: none; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .sub-pick select:hover { color: var(--color-fg); border-color: var(--color-fg-muted); }
+  .sub-pick.on select { color: var(--color-fg); background: color-mix(in srgb, var(--color-fg) 10%, var(--color-bg)); border-color: var(--color-fg); font-weight: 600; }
+  .sub-pick.on::after { color: var(--color-fg); }
+  .sub-pick select:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+  .sub-pick option { color: var(--color-fg); background: var(--color-bg); font-weight: 400; }
+  /* end the setups dropdown */
   .subpane { display: grid; gap: var(--cds-gap-xl); min-width: 0; }
   .subpane[hidden] { display: none; }
   .subpane > section { scroll-margin-top: calc(var(--hs-tabs-h, 56px) + 64px); }
@@ -450,6 +462,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     <button type="button" role="tab" id="st-table" data-sub="table" aria-controls="sub-table" aria-selected="false" title="Every holding with all of its readings, and the detail of the one you pick" tabindex="-1">Every holding</button>
     <button type="button" role="tab" id="st-breakdown" data-sub="breakdown" aria-controls="sub-breakdown" aria-selected="false" title="What the portfolio is made of, by sector, country, market and more" tabindex="-1">Breakdown</button>
     <button type="button" role="tab" id="st-monthly" data-sub="monthly" aria-controls="sub-monthly" aria-selected="false" title="Possible price of a holding at each month-end over the next year" tabindex="-1">Price by month</button>
+    <label class="sub-pick" data-page="holdings" title="Pick which setups table to show"><select aria-label="Setups: pick which table to show"><option value="" disabled hidden>Setups</option></select></label>
     <button type="button" role="tab" id="st-setups2" data-sub="setups2" aria-controls="sub-setups2" aria-selected="false" title="Rise setups (+20% within 42 trading days), fall patterns (−20% within two months) and finished setups" tabindex="-1">Setups: ±20% in 2 months</button>
     <button type="button" role="tab" id="st-setups1" data-sub="setups1" aria-controls="sub-setups1" aria-selected="false" title="Rise setups (+10% within one month), fall patterns (−10% within one month) and finished one-month setups" tabindex="-1">Setups: ±10% in 1 month</button>
 <!-- BEGIN goal tabs: holdings-buttons (scripts/patch_goal_tabs.py) -->
@@ -4894,6 +4907,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
 
   <nav class="sub-tabs" id="strategy-subtabs" data-page="strategy" data-hash="#strategy" role="tablist" aria-label="Parts of Strategy">
     <button type="button" role="tab" id="st-strategy-screen" data-sub="screen" aria-controls="sub-strategy-screen" aria-selected="true" title="Strongest bullish readings by market, read live from TradingView">Bullish readings</button>
+    <label class="sub-pick" data-page="strategy" title="Pick which setups table to show"><select aria-label="Setups: pick which table to show"><option value="" disabled hidden>Setups</option></select></label>
     <button type="button" role="tab" id="st-strategy-setups2" data-sub="setups2" aria-controls="sub-strategy-setups2" aria-selected="false" title="Setups before 20% rises: how each setup did (Tables A and B) and today’s candidates (Table C)" tabindex="-1">Setups: +20% in 2 months</button>
     <button type="button" role="tab" id="st-strategy-setups1" data-sub="setups1" aria-controls="sub-strategy-setups1" aria-selected="false" title="Setups before 10% rises within a month: how each setup did and today’s candidates (Table D)" tabindex="-1">Setups: +10% in 1 month</button>
 <!-- BEGIN goal tabs: strategy-buttons (scripts/patch_goal_tabs.py) -->
@@ -12411,10 +12425,12 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       btns.forEach((b, i) => {
         b.addEventListener('click', () => show(b.dataset.sub));
         b.addEventListener('keydown', (e) => {
-          const n = e.key === 'ArrowRight' ? (i + 1) % btns.length : e.key === 'ArrowLeft' ? (i + btns.length - 1) % btns.length : e.key === 'Home' ? 0 : e.key === 'End' ? btns.length - 1 : -1;
+          // tabs folded into a dropdown are not shown, so the arrows step over them (scripts/patch_setup_menu.py)
+          const vis = btns.filter((x) => x === b || x.offsetParent !== null), j = vis.indexOf(b);
+          const n = e.key === 'ArrowRight' ? (j + 1) % vis.length : e.key === 'ArrowLeft' ? (j + vis.length - 1) % vis.length : e.key === 'Home' ? 0 : e.key === 'End' ? vis.length - 1 : -1;
           if (n < 0) return;
           e.preventDefault();
-          btns[n].focus(); btns[n].scrollIntoView({ block: 'nearest', inline: 'nearest' }); show(btns[n].dataset.sub);
+          vis[n].focus(); vis[n].scrollIntoView({ block: 'nearest', inline: 'nearest' }); show(vis[n].dataset.sub);
         });
       });
       window.addEventListener('hashchange', () => { const k = fromHash(); if (k) show(k, { hash: false }); });
@@ -12422,6 +12438,33 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
     });
     window.__holdSub = window.__sub.holdings;
   })();
+</script>
+
+<script>
+  // BEGIN the setups dropdown (scripts/patch_setup_menu.py)
+  (function () {
+    'use strict';
+    const isSetup = (k) => /^setups/.test(k || '') || k === 'all';
+    document.querySelectorAll('.sub-pick[data-page]').forEach((wrap) => {
+      const S = window.__sub && window.__sub[wrap.dataset.page];
+      const nav = wrap.closest('.sub-tabs'), sel = wrap.querySelector('select');
+      if (!S || !nav || !sel) return;
+      // the list: the setup tabs of this bar, in their order, with their names and tooltips
+      const btns = [...nav.querySelectorAll('button[role="tab"]')].filter((b) => isSetup(b.dataset.sub));
+      btns.forEach((b) => { const o = document.createElement('option'); o.value = b.dataset.sub; o.textContent = b.textContent; if (b.title) o.title = b.title; sel.append(o); });
+      // follow the part shown, however it was chosen (this list, the address, the last visit)
+      const sync = () => {
+        const k = S.current(), on = isSetup(k), b = btns.find((x) => x.dataset.sub === k);
+        sel.value = on ? k : '';
+        wrap.classList.toggle('on', on);
+        wrap.title = on && b && b.title ? b.title : 'Pick which setups table to show';
+      };
+      sel.addEventListener('change', () => { if (sel.value) S.show(sel.value); sync(); });
+      new MutationObserver(sync).observe(nav, { subtree: true, attributes: true, attributeFilter: ['aria-selected'] });
+      sync();
+    });
+  })();
+  // END the setups dropdown
 </script>
 
 <script>
