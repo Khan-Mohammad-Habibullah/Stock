@@ -1,0 +1,48 @@
+name: Update insider trades (lookup stocks)
+
+# Rebuilds data/insiders_more.json with scripts/fetch_insiders.py --more: the insider trades of the last 12 months of the 70 largest
+# companies of each of the board's seven markets (the setup study's stock list), less the holdings (data/insiders.json has those), from
+# the same sources as the holdings' box. "Look up any stock" on the Strategy tab shows them. Writes ONLY that file. About 15 minutes.
+#   * weekdays at 06:17 UTC
+#   * when the fetch script changes, and on demand (Actions tab -> Update insider trades (lookup stocks) -> Run workflow)
+on:
+  schedule:
+    - cron: "17 6 * * 1-5"
+  push:
+    branches: [main]
+    paths: [scripts/fetch_insiders.py]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: insider-trades-more
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install numpy pandas
+      - name: Fetch the insider trades of the study stocks
+        run: python3 scripts/fetch_insiders.py --more
+      - name: Commit and push
+        run: |
+          git config user.name "insider-trades-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/insiders_more.json
+          if git diff --cached --quiet; then echo "Nothing changed."; exit 0; fi
+          git commit -q -m "Update insider trades of the lookup stocks ($(date -u +%F))"
+          for i in 1 2 3 4 5; do
+            git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0
+            sleep 10
+          done
+          exit 1

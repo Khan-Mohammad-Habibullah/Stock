@@ -12,6 +12,9 @@ ETFs have no insiders. Window: the last 365 days. A purchase or sale here is an 
 member or a closely associated person); awards, option exercises, gifts, programme-linked allotments and the like are "other".
 When a source fails for a stock, its previous entry is kept and marked with the day it was last fetched.
 
+  python3 scripts/fetch_insiders.py --more      # the same for the 70 largest companies of each of the board's seven markets (the setup
+                                                # study's stock list, scripts/setups_data.py), less the holdings -> data/insiders_more.json,
+                                                # for "Look up any stock" (18 Dec 2026)
   python3 scripts/fetch_insiders.py --history   # the study stocks' open-market purchases and sales since 2021 (US: OpenInsider / SEC Form 4;
                                                 # Sweden: Finansinspektionen's insider register) -> data/insider_history.json.gz, for tests of
                                                 # insider buying against the setups (each trade with its filing / publication date, so a test
@@ -83,10 +86,28 @@ def num(s):
         return None
 
 
+_LETTERS = str.maketrans({"ø": "o", "æ": "ae", "å": "a", "ä": "a", "ö": "o", "ü": "u", "ß": "ss"})
+
+
 def norm(s):
-    s = (s or "").lower().replace("&", " and ")
-    s = re.sub(r"\(publ\)|\bab\b|\basa\b|\ba/s\b|\boyj\b|\bplc\b|\bse\b|\bag\b|\bltd\b|\blimited\b|\binc\b|\bcorp(oration)?\b|\bgroup\b|\bholding\b|\bser\.?\s*[a-d]\b", " ", s)
+    # letters without accents, as TradingView writes Nordic names ('Orsted', 'Wartsila' for 'Ørsted', 'Wärtsilä'; 18 Dec 2026)
+    import unicodedata
+    s = unicodedata.normalize("NFKD", (s or "").lower().translate(_LETTERS)).encode("ascii", "ignore").decode()
+    s = s.replace("&", " and ")
+    s = re.sub(r"\(publ\)|\bab\b|\basa\b|\ba/s\b|\boyj\b|\bplc\b|\bse\b|\bag\b|\bltd\b|\blimited\b|\binc\b|\bcorp(oration)?\b|\bgroup\b|\bholding\b|\bser\.?\s*[a-d]\b"
+               r"|\baktiengesellschaft\b|\bkgaa\b|\band\s+co\b", " ", s)
     return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+def clean_name(name, market):
+    """A TradingView company name as the registers write it: 'Lifco AB Class B' -> 'Lifco AB', 'Siemens AG' -> 'Siemens' (BaFin's search
+    matches on part of the name, and its issuers are often 'Aktiengesellschaft'), 'Henkel AG & Co. KGaA' -> 'Henkel'."""
+    s = re.sub(r"\s*\(publ\)", "", (name or "").strip(), flags=re.I)
+    s = re.sub(r"\s+(Class|Series|Ser\.?|Serie)\s+[A-Z0-9]+$", "", s, flags=re.I)
+    if market == "Germany":
+        for _ in range(3):
+            s = re.sub(r"\s+(Aktiengesellschaft|AG|SE|KGaA|GmbH|N\.V\.|S\.A\.|plc|& Co\.?|AG & Co\.? KGaA|SE & Co\.? KGaA|AG & Co\.? OHG)$", "", s)
+    return s.strip() or name
 
 
 def base_name(name):
@@ -474,7 +495,7 @@ BAFIN_ROLE = {"Vorstand": "Management board", "Aufsichtsrat": "Supervisory board
               "Verwaltungsrat": "Board of directors", "Persönlich haftender Gesellschafter": "General partner"}
 
 
-def bafin_tx(name, since, today):
+def bafin_tx(name, since, today, _retry=True):
     q = {"meldepflichtigerName": "", "zeitraum": "0", "d-4000784-e": "1", "emittentButton": "Suche Emittent", "emittentName": name,
          "zeitraumVon": dt.date.fromisoformat(since).strftime("%d.%m.%Y"), "emittentIsin": "", "6578706f7274": "1", "zeitraumBis": today.strftime("%d.%m.%Y")}
     t = get(BAFIN_URL + "?" + urllib.parse.urlencode(q), timeout=90).decode("utf-8-sig", "replace")
@@ -485,6 +506,11 @@ def bafin_tx(name, since, today):
     nq = norm(name)
     cand = [e for e in iss if norm(e) == nq] or [e for e in iss if norm(e).startswith(nq)]
     if not cand:
+        # TradingView writes umlauts out ('Deutsche Boerse', 'Muenchener'); BaFin's search needs them ('Deutsche Börse')
+        uml = re.sub(r"(?<=[A-Za-z])ae", "ä", re.sub(r"(?<=[A-Za-z])oe", "ö", re.sub(r"(?<=[A-Za-z])ue", "ü", name)))
+        if _retry and uml != name:
+            time.sleep(0.5)
+            return bafin_tx(uml, since, today, _retry=False)
         return None, []
     issuer = min(cand, key=lambda e: (len(norm(e)), -iss[e]))
     out = []
@@ -591,6 +617,8 @@ def main():
     ap.add_argument("--only", default="", help="comma-separated symbols (testing)")
     ap.add_argument("--history", action="store_true", help="the study stocks' insider purchases and sales since 2021 (US, Sweden) -> --hist-out")
     ap.add_argument("--hist-out", default=HIST_OUT)
+    ap.add_argument("--more", action="store_true", help="the 70 largest companies of each market (the setup study's list) less the holdings -> --more-out")
+    ap.add_argument("--more-out", default="data/insiders_more.json")
     a = ap.parse_args()
     if a.history:
         return history(a)
@@ -598,6 +626,18 @@ def main():
     since = (today - dt.timedelta(days=WINDOW)).isoformat()
     P = json.load(open(a.portfolio, encoding="utf-8"))
     pos = [p for p in P["positions"] if "ETF" not in (p.get("market") or "")]
+    if a.more:      # the study's stock list instead, without the holdings (they are in data/insiders.json)
+        import setups_data as SD
+        own = {p["sym"] for p in P["positions"]}
+        pos = []
+        for mk, rows in SD.universe().items():
+            for d in rows:
+                if d["sym"] not in own:
+                    m_ = {"USA": "US"}.get(mk, mk)
+                    pos.append(dict(sym=d["sym"], name=clean_name(d.get("description") or d["name"], m_), market=m_, cur=d.get("currency"),
+                                    full=d.get("description") or d["name"]))
+        a.out = a.more_out
+        print("insiders --more: %d stocks of the study list (holdings left out)" % len(pos), flush=True)
     if a.only:
         keep = set(a.only.split(","))
         pos = [p for p in pos if p["sym"] in keep]
@@ -609,8 +649,12 @@ def main():
             prev = {}
     S, log = {}, []
 
+    MK = {p["sym"]: (p.get("market"), p.get("full") or p["name"]) for p in pos}
+
     def done(sym, entry):
         entry["fetched"] = today.isoformat()
+        if a.more:
+            entry["mk"], entry["name"] = MK.get(sym, (None, None))
         if entry.get("tx") is not None:
             entry["tx"] = sorted(entry["tx"], key=lambda t: t["d"], reverse=True)
             entry["sum"] = summary(entry["tx"], today)
@@ -688,6 +732,8 @@ def main():
         except Exception as e:
             failed(sym, "%s %s" % (type(e).__name__, str(e)[:160]))
         time.sleep(0.4)
+        if a.more and len(S) % 25 == 0:
+            print("  %d stocks done" % len(S), flush=True)
 
     if norway:
         try:
