@@ -1,6 +1,6 @@
 {
- "updated": "2026-12-17 12:37",
- "source": "Nordnet export of 2026-12-17 12:37",
+ "updated": "2026-12-21 18:03",
+ "source": "Nordnet export of 2026-12-21 18:03",
  "positions": [
   {
    "sym": "NYSE:BMNR",
@@ -74,7 +74,7 @@
   },
   {
    "sym": "NASDAQ:INTC",
-   "qty": 50,
+   "qty": 40,
    "name": "Intel",
    "market": "US",
    "cur": "USD"
@@ -88,7 +88,7 @@
   },
   {
    "sym": "NASDAQ:EVLV",
-   "qty": 260,
+   "qty": 200,
    "name": "Evolv Technologies A",
    "market": "US",
    "cur": "USD"
@@ -144,7 +144,7 @@
   },
   {
    "sym": "NASDAQ:AMKR",
-   "qty": 21,
+   "qty": 31,
    "name": "Amkor Technology",
    "market": "US",
    "cur": "USD"
@@ -179,7 +179,7 @@
   },
   {
    "sym": "OMXSTO:CLAS_B",
-   "qty": 7,
+   "qty": 10,
    "name": "Clas Ohlson B",
    "market": "Sweden",
    "cur": "SEK"
@@ -648,7 +648,7 @@
   },
   {
    "sym": "XETR:OHB",
-   "qty": 3,
+   "qty": 4,
    "name": "OHB SE",
    "market": "Germany",
    "cur": "EUR"
@@ -673,6 +673,20 @@
    "name": "Zscaler",
    "market": "US",
    "cur": "USD"
+  },
+  {
+   "sym": "XETR:ADS",
+   "qty": 2,
+   "name": "Adidas AG",
+   "market": "Germany",
+   "cur": "EUR"
+  },
+  {
+   "sym": "TSX:ATZ",
+   "qty": 3,
+   "name": "Aritzia Inc",
+   "market": "Canada",
+   "cur": "CAD"
   }
  ],
  "former": [
@@ -1195,32 +1209,43 @@
   "Advanced Micro Devices": "XETR:AMD",
   "OHB SE": "XETR:OHB",
   "Sartorius AG": "XETR:SRT",
-  "Waste Connections": "TSX:WCN"
+  "Waste Connections": "TSX:WCN",
+  "Adidas AG": "XETR:ADS",
+  "Aritzia Inc": "TSX:ATZ"
  },
  "last_inbox": {
-  "file": "holdings-202612171237.json",
-  "exported": "2026-12-17 12:37",
-  "read": 110,
-  "added": [],
+  "file": "holdings-202612211803.json",
+  "exported": "2026-12-21 18:03",
+  "read": 115,
+  "added": [
+   "Adidas AG",
+   "Aritzia Inc"
+  ],
   "sold": [],
   "back": [],
-  "changed": 0,
-  "auto_matched": [],
+  "changed": 5,
+  "auto_matched": [
+   "Adidas AG -> XETR:ADS",
+   "Aritzia Inc -> TSX:ATZ"
+  ],
   "unmatched": [
-   "Emerson Electric (several possible matches: XETR:EMR, NYSE:EMR)",
-   "iShares S&P 500 Information Technology Sector UCITS E… (no listed stock with that name has a matching price)",
-   "iShares MSCI Europe Information Technology Sector UCI… (no listed stock with that name has a matching price)",
-   "Revenio Group (several possible matches: XETR:R0V, OMXHEX:REG1V)",
+   "Autostore (several possible matches: OSL:AUTO, OMXSTO:AUTOOO)",
    "Fortum (several possible matches: OMXHEX:FORTUM, XETR:FOT)",
-   "HANetf Saturna Al-Kawthar Global Focused Equity UCIT… (no listed stock with that name has a matching price)",
-   "Borregaard (several possible matches: OSL:BRG, OMXSTO:BRGO)",
-   "Union Pacific (several possible matches: XETR:UNP, NYSE:UNP)",
-   "Atea (several possible matches: OSL:ATEA, OMXSTO:ATEAO)",
-   "Röko B (no listed stock with that name has a matching price)",
    "Norsk Hydro (several possible matches: OSL:NHY, OMXSTO:NHYO)",
+   "Revenio Group (several possible matches: OMXHEX:REG1V, XETR:R0V)",
+   "iShares S&P 500 Information Technology Sector UCITS E… (no listed stock with that name has a matching price)",
+   "Röko B (no listed stock with that name has a matching price)",
+   "AtkinsRéalis Group (no listed stock with that name has a matching price)",
+   "HANetf Saturna Al-Kawthar Global Focused Equity UCIT… (no listed stock with that name has a matching price)",
    "iShares STOXX Europe 600 Construction & Materials UCI… (no listed stock with that name has a matching price)",
+   "iShares MSCI Europe Information Technology Sector UCI… (no listed stock with that name has a matching price)",
+   "Borregaard (several possible matches: OSL:BRG, OMXSTO:BRGO)",
+   "Atea (several possible matches: OSL:ATEA, OMXSTO:ATEAO)",
+   "Emerson Electric (several possible matches: XETR:EMR, NYSE:EMR)",
+   "Union Pacific (several possible matches: NYSE:UNP, XETR:UNP)",
    "Procter & Gamble (several possible matches: XETR:PRG, NYSE:PG)",
-   "Autostore (several possible matches: OMXSTO:AUTOOO, OSL:AUTO)"
+   "Mowi (several possible matches: OSL:MOWI, OMXSTO:MOWIO)",
+   "Applied Materials (several possible matches: XETR:AP2, NASDAQ:AMAT)"
   ],
   "refused": null
  }
