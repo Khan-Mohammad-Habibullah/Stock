@@ -1,6 +1,6 @@
 {
- "updated": "2026-12-21 18:03",
- "source": "Nordnet export of 2026-12-21 18:03",
+ "updated": "2026-12-22 22:59",
+ "source": "Nordnet export of 2026-12-22 22:59",
  "positions": [
   {
    "sym": "NYSE:BMNR",
@@ -25,7 +25,7 @@
   },
   {
    "sym": "NYSE:V",
-   "qty": 2,
+   "qty": 1,
    "name": "Visa",
    "market": "US",
    "cur": "USD"
@@ -116,7 +116,7 @@
   },
   {
    "sym": "OMXSTO:AZN",
-   "qty": 6,
+   "qty": 7,
    "name": "AstraZeneca",
    "market": "Sweden",
    "cur": "SEK"
@@ -326,7 +326,7 @@
   },
   {
    "sym": "OMXSTO:BOOZT",
-   "qty": 26,
+   "qty": 13,
    "name": "Boozt",
    "market": "Sweden",
    "cur": "SEK"
@@ -500,13 +500,6 @@
    "cur": "DKK"
   },
   {
-   "sym": "NYSE:DT",
-   "qty": 7,
-   "name": "Dynatrace",
-   "market": "US",
-   "cur": "USD"
-  },
-  {
    "sym": "NYSE:XOM",
    "qty": 1,
    "name": "Exxon Mobil",
@@ -666,13 +659,6 @@
    "name": "Waste Connections",
    "market": "Canada",
    "cur": "CAD"
-  },
-  {
-   "sym": "NASDAQ:ZS",
-   "qty": 1,
-   "name": "Zscaler",
-   "market": "US",
-   "cur": "USD"
   },
   {
    "sym": "XETR:ADS",
@@ -1070,6 +1056,22 @@
    "cur": "SEK",
    "gone_by": "2026-12-17",
    "last_qty": 15
+  },
+  {
+   "sym": "NYSE:DT",
+   "name": "Dynatrace",
+   "market": "US",
+   "cur": "USD",
+   "gone_by": "2026-12-22",
+   "last_qty": 7
+  },
+  {
+   "sym": "NASDAQ:ZS",
+   "name": "Zscaler",
+   "market": "US",
+   "cur": "USD",
+   "gone_by": "2026-12-22",
+   "last_qty": 1
   }
  ],
  "names": {
@@ -1214,38 +1216,36 @@
   "Aritzia Inc": "TSX:ATZ"
  },
  "last_inbox": {
-  "file": "holdings-202612211803.json",
-  "exported": "2026-12-21 18:03",
-  "read": 115,
-  "added": [
-   "Adidas AG",
-   "Aritzia Inc"
+  "file": "holdings-202612222259.json",
+  "exported": "2026-12-22 22:59",
+  "read": 114,
+  "added": [],
+  "sold": [
+   "Dynatrace",
+   "Zscaler"
   ],
-  "sold": [],
   "back": [],
-  "changed": 5,
-  "auto_matched": [
-   "Adidas AG -> XETR:ADS",
-   "Aritzia Inc -> TSX:ATZ"
-  ],
+  "changed": 3,
+  "auto_matched": [],
   "unmatched": [
-   "Autostore (several possible matches: OSL:AUTO, OMXSTO:AUTOOO)",
-   "Fortum (several possible matches: OMXHEX:FORTUM, XETR:FOT)",
-   "Norsk Hydro (several possible matches: OSL:NHY, OMXSTO:NHYO)",
-   "Revenio Group (several possible matches: OMXHEX:REG1V, XETR:R0V)",
+   "Applied Materials (several possible matches: NASDAQ:AMAT, XETR:AP2)",
+   "iShares MSCI Europe Information Technology Sector UCI… (no listed stock with that name has a matching price)",
    "iShares S&P 500 Information Technology Sector UCITS E… (no listed stock with that name has a matching price)",
    "Röko B (no listed stock with that name has a matching price)",
    "AtkinsRéalis Group (no listed stock with that name has a matching price)",
    "HANetf Saturna Al-Kawthar Global Focused Equity UCIT… (no listed stock with that name has a matching price)",
+   "Emerson Electric (several possible matches: NYSE:EMR, XETR:EMR)",
+   "Autostore (several possible matches: OSL:AUTO, OMXSTO:AUTOOO)",
+   "Fortum (several possible matches: OMXHEX:FORTUM, XETR:FOT)",
+   "Procter & Gamble (several possible matches: NYSE:PG, XETR:PRG)",
+   "Norsk Hydro (several possible matches: OSL:NHY, OMXSTO:NHYO)",
    "iShares STOXX Europe 600 Construction & Materials UCI… (no listed stock with that name has a matching price)",
-   "iShares MSCI Europe Information Technology Sector UCI… (no listed stock with that name has a matching price)",
-   "Borregaard (several possible matches: OSL:BRG, OMXSTO:BRGO)",
-   "Atea (several possible matches: OSL:ATEA, OMXSTO:ATEAO)",
-   "Emerson Electric (several possible matches: XETR:EMR, NYSE:EMR)",
    "Union Pacific (several possible matches: NYSE:UNP, XETR:UNP)",
-   "Procter & Gamble (several possible matches: XETR:PRG, NYSE:PG)",
+   "Home Depot (several possible matches: NYSE:HD, XETR:HDI)",
+   "Atea (several possible matches: OSL:ATEA, OMXSTO:ATEAO)",
+   "Borregaard (several possible matches: OSL:BRG, OMXSTO:BRGO)",
    "Mowi (several possible matches: OSL:MOWI, OMXSTO:MOWIO)",
-   "Applied Materials (several possible matches: XETR:AP2, NASDAQ:AMAT)"
+   "Revenio Group (several possible matches: OMXHEX:REG1V, XETR:R0V)"
   ],
   "refused": null
  }
