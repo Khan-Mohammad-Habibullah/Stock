@@ -10,6 +10,8 @@
   3. Estimated rates for a fall (logistic regression fitted on the build years only, kept only if it beats the plain rule rate on the check years).
 
   python3 scripts/holdings_study.py [--dump FILE] [--out data/holdings_study.json]
+  python3 scripts/holdings_study.py --goal w2 --careful-only   # only add the Careful picks check and the holding rates (scripts/careful.py) to
+                                                # the existing study file: no refit, the models and the edge model file are left as they are
   python3 scripts/holdings_study.py --goal m1   # the one-month tables: the same rules judged on 10% within 21 trading days
                                                 # -> data/holdings_study_m1.json and data/edge_model_m1.json (the forecast model is the
                                                 # original goal's, it does not depend on the goal, so it is not refitted here)
@@ -27,6 +29,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 import goals as G
 import holdings_falls as HF
 import holdings_forecast as FC
+import careful as CP
 import edge_model as EM
 import learn_list as LL
 import setups_data as SD
@@ -209,6 +212,63 @@ def variants_only(a, bars, market_of):
     print("fall variants and no-edge marks written to", a.out)
 
 
+def careful_blocks(SALL, paths):
+    """The Careful picks check (the list's rules on the walk-forward check) and the holding rates of the status column (scripts/careful.py),
+    from the champion's walk-forward chances of study_setups (the same check as the tags). Never stops the study."""
+    try:
+        f = G.path("data/setups_study.json")
+        SU = json.load(open(f)) if os.path.exists(f) else {}
+        ne = {k: bool(v.get("no_edge")) for k, v in (SU.get("setups") or {}).items()}
+        OA = EM.LAST_OA_ALL.get("rise")
+        if OA is None:
+            return {}
+        return CP.study_blocks(OA, SALL, paths, ne, SL.SPLIT, SL.HORIZON, SL.RISE, HF.FALL, SL.REV, HF.FREV, no_edge_built=SU.get("built"))
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        print("careful picks check failed: %s" % e)
+        return {}
+
+
+def setup_frame(F, market_of):
+    """Every setup day of the study stocks with the model inputs and the run starts (as main() builds SALL for group a), and the daily closes."""
+    e_cs, e_setup, paths = [], [], {}
+    ECOLS = list(dict.fromkeys(["sym", "date", "market", "rv20", "atr", "y_rise", "y_fall"] + [c for c in EM.EF.FEATURES if c not in ("mkt_r21", "mkt_r63", "rs63")] + SL.ORDER + HF.FALL_ORDER
+                               + [k for k in SL.LIST if k not in SL.ORDER]))
+    for s in list(F):
+        df = HF.apply_fall_rules(F[s])
+        df = HF.outcomes(df)
+        df = FC.add_inputs(df)
+        paths[s] = (df.date.values.astype("datetime64[ns]"), df.c.values.astype(float))
+        de, cs = EM.prepare(df, market_of[s])
+        e_cs.append(cs)
+        ks_ = [k for k in SL.ORDER + HF.FALL_ORDER if k in de]
+        anyset = de[ks_].fillna(False).any(axis=1)
+        stc = {k + "_st": (de[k].fillna(False).astype(bool) & ~de[k].fillna(False).astype(bool).shift(1, fill_value=False)) for k in ks_}
+        de2 = de[[c for c in ECOLS if c in de]].assign(**stc, grp="a")
+        e_setup.append(de2[(de.date >= SL.STUDY_FROM).values & anyset.values].copy())
+        F[s] = None
+    M = pd.concat(e_cs, ignore_index=True).groupby(["market", "date"])[["r21", "r63"]].median()
+    return EM.add_market(pd.concat(e_setup, ignore_index=True), M), paths
+
+
+def careful_only(a, bars, market_of):
+    """--careful-only: add the Careful picks check and the holding rates to the existing study file without rerunning the study: the
+    walk-forward check is recomputed (each quarter's model fitted only on data known before it, as the monthly study does), its chances
+    are used only for these two blocks, and nothing else in the study file or the edge model file changes."""
+    out = json.load(open(a.out))
+    F = SS.build_frames(bars, market_of)
+    SALL, paths = setup_frame(F, market_of)
+    del F
+    EM.study_setups(SALL, SL.SPLIT, {}, paths=None)        # fills EM.LAST_OA_ALL; its models are not kept
+    CB = careful_blocks(SALL, paths)
+    if not CB:
+        raise SystemExit("careful picks check failed; the study file is left as it is")
+    out.update(CB, careful_built=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="minutes"))
+    json.dump(rnd(out), open(a.out, "w"), separators=(",", ":"))
+    print("careful picks check and holding rates written to", a.out)
+
+
 def fifths_actual(score, y, seed=0):
     """Actual rate of the bottom and the top fifth by score (ties broken at random with a fixed seed, so rule averages split fairly)."""
     sc = np.asarray(score, float) + np.random.default_rng(seed).uniform(0, 1e-9, len(score))
@@ -269,6 +329,7 @@ def main():
     ap.add_argument("--rank-to", type=int, default=LL.RANK_TO, help="the wider learning list's last rank per market (71-200)")
     ap.add_argument("--no-learn", action="store_true", help="the champion only (no wider learning list, no challenger)")
     ap.add_argument("--variants-only", action="store_true", help="only add this month's check of the fall variants to the existing study file (no rerun of the study or the models)")
+    ap.add_argument("--careful-only", action="store_true", help="only add the Careful picks check and the holding rates to the existing study file (no rerun of the study or the models)")
     a = ap.parse_args()
     GL = G.use(a.goal)
     a.out, a.edge = a.out or G.path(OUT), a.edge or G.path("data/edge_model.json")
@@ -286,6 +347,8 @@ def main():
     bars = {s_: b_ for s_, b_ in bars.items() if s_ in market_of}
     if a.variants_only:
         return variants_only(a, bars, market_of)
+    if a.careful_only:
+        return careful_only(a, bars, market_of)
     # the wider learning list (learn_list.py): the holdings outside the study list and the companies ranked 71-200 in each market, for the
     # challenger only; the champion, the fall study, the paths and the forecast keep the study's 490 stocks
     WL = None
@@ -301,7 +364,8 @@ def main():
     FCK = ["sym", "date", "c", "atr", "from52h", "rsi", "vs50", "vs200", "slope50", "vr", "breadth", "r21", "r63", "r126", "sigma", "rv20", "rv60", "tv_ma", "tv_osc"] + \
           ["y%d" % h for h in FC.H] + ["end%d" % h for h in FC.H]
     fc_parts, tv_last, e_parts, e_cs, e_setup, paths = [], {}, [], [], [], {}
-    ECOLS = list(dict.fromkeys(["sym", "date", "market", "rv20", "atr", "y_rise", "y_fall"] + [c for c in EM.EF.FEATURES if c not in ("mkt_r21", "mkt_r63", "rs63")] + SL.ORDER + HF.FALL_ORDER))
+    ECOLS = list(dict.fromkeys(["sym", "date", "market", "rv20", "atr", "y_rise", "y_fall"] + [c for c in EM.EF.FEATURES if c not in ("mkt_r21", "mkt_r63", "rs63")] + SL.ORDER + HF.FALL_ORDER
+                               + [k for k in SL.LIST if k not in SL.ORDER]))     # the variants' flags too: only for the Careful picks check (the models use fixed columns)
     for s in list(F):
         df = HF.apply_fall_rules(F[s])
         df = HF.outcomes(df)
@@ -353,6 +417,7 @@ def main():
     SALL = EM.add_market(pd.concat(e_setup, ignore_index=True), M)       # every setup day (rise setups and fall rules) with the model inputs
     del e_setup
     edge = EM.study_setups(SALL, SL.SPLIT, edge, paths=paths)            # the champion: the study stocks only (column grp == "a")
+    CB = careful_blocks(SALL, paths)                                     # the Careful picks check and the holding rates (scripts/careful.py)
     if WL and (n_extra["b"] or n_extra["c"]):
         edge = EM.study_challenger(SALL, SL.SPLIT, edge, paths=paths)    # the challenger: every stock, compared group by group
         edge["learn"] = dict(LL.summary(WL), used=n_extra, study=int(SALL[SALL.grp == "a"].sym.nunique()),
@@ -481,7 +546,8 @@ def main():
                   bar=dict(edge_min=HF.EDGE_MIN, max_share=HF.MAX_SHARE, min_cases=SL.MIN_CASES, horizon=HF.M2, fall=HF.FALL, gap=HF.FALL_GAP)),
         stock_days=int(len(P)), stocks=int(P.sym.nunique()), forecast=fcast, goal=a.goal, horizon=HF.M2, move=HF.FALL,
         estimate={sd_: (edge.get("setup_" + sd_) or {}).get("estimate") for sd_ in ("rise", "fall")},
-        challenger=(dict(learn=edge.get("learn"), **{sd_: (edge.get("setup_" + sd_) or {}).get("groups") for sd_ in ("rise", "fall")}) if edge.get("learn") else None))
+        challenger=(dict(learn=edge.get("learn"), **{sd_: (edge.get("setup_" + sd_) or {}).get("groups") for sd_ in ("rise", "fall")}) if edge.get("learn") else None),
+        **CB)
     apply_no_edge(out["fall"], fne)
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     json.dump(rnd(out), open(a.out, "w"), separators=(",", ":"))

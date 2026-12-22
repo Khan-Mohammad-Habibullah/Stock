@@ -16,6 +16,8 @@ name: Update holdings setup tables
 # The one-month tables ("Rise setups in your holdings (+10% within one month)", "Fall patterns in your holdings (−10% within one month)" and
 # their finished rows) and Table D's forecast columns and finished setups come from the same scripts with --goal m1: every file with _m1 in its name. A failure
 # there never holds back the original tables.
+# Careful picks (22 Dec 2026, scripts/careful.py): the monthly study adds the walk-forward check of the list's rules and the holding rates
+# (holdings_study*.json "careful" and "holding"); the daily rebuild logs each listed pick and judges it at its deadline (data/careful_picks*.json).
 # The short goals (added 15 Dec 2026): ±10% within 10 trading days (w2), ±10% within 5 (w1) and ±5% within 5 (w1s), with Tables E, F and G,
 # run in the second job ("short"), one step per goal, after the first job: files with _w2, _w1 and _w1s in their names.
 on:
@@ -36,7 +38,7 @@ on:
   # when the model code changes, so the tables use it at once (the study reruns if the model file lacks the daily re-check)
   push:
     branches: [main]
-    paths: [scripts/edge_model.py, scripts/holdings_study.py, scripts/holdings_setups.py, scripts/goals.py, scripts/setups_live.py, scripts/learn_list.py]
+    paths: [scripts/edge_model.py, scripts/holdings_study.py, scripts/holdings_setups.py, scripts/goals.py, scripts/setups_live.py, scripts/learn_list.py, scripts/careful.py]
   workflow_dispatch:
     inputs:
       study:
@@ -131,6 +133,19 @@ jobs:
             [ -f "$f" ] || continue
             python3 -c "import json,sys; sys.exit(0 if {'variants', 'no_edge'} <= set(json.load(open('$f')).get('fall', {})) else 1)" || python3 scripts/holdings_study.py --goal $g --variants-only || echo "::warning::the fall variant check ($g) failed"
           done
+      # a study file written before the Careful picks check and the holding rates existed (22 Dec 2026, scripts/careful.py): add them once
+      # (the walk-forward check is recomputed; nothing else in the study file or the model file changes)
+      - name: Careful picks check and holding rates for a study file without them
+        if: steps.mode.outputs.skip == 'no'
+        run: |
+          goals="${{ steps.mode.outputs.goals }}"
+          for g in m2 m1; do
+            case " $goals " in *" $g "*) ;; *) continue ;; esac
+            f=data/holdings_study.json; [ "$g" = m1 ] && f=data/holdings_study_m1.json
+            [ -f "$f" ] || continue
+            s=$(date +%s)
+            python3 -c "import json,sys; sys.exit(0 if {'careful', 'holding'} <= set(json.load(open('$f'))) else 1)" || { python3 scripts/holdings_study.py --goal $g --careful-only || echo "::warning::the careful picks check ($g) failed"; echo "careful check $g: $(( $(date +%s) - s )) s"; }
+          done
       - name: Daily rebuild of the two tables
         if: steps.mode.outputs.skip == 'no'
         run: |
@@ -145,8 +160,8 @@ jobs:
         run: |
           git config user.name "holdings-setups-bot"
           git config user.email "actions@users.noreply.github.com"
-          for f in data/holdings_setups.json data/holdings_log.json data/holdings_setups_done.json data/holdings_study.json data/setups_forecast.json data/edge_model.json data/setups_live.json data/setups_done.json \
-                   data/holdings_setups_m1.json data/holdings_log_m1.json data/holdings_setups_done_m1.json data/holdings_study_m1.json data/setups_forecast_m1.json data/edge_model_m1.json data/setups_done_m1.json; do
+          for f in data/holdings_setups.json data/holdings_log.json data/holdings_setups_done.json data/holdings_study.json data/setups_forecast.json data/edge_model.json data/setups_live.json data/setups_done.json data/careful_picks.json \
+                   data/holdings_setups_m1.json data/holdings_log_m1.json data/holdings_setups_done_m1.json data/holdings_study_m1.json data/setups_forecast_m1.json data/edge_model_m1.json data/setups_done_m1.json data/careful_picks_m1.json; do
             [ -f "$f" ] && git add "$f"
           done
           if git diff --cached --quiet; then
@@ -191,6 +206,7 @@ jobs:
           python3 -c "import json,sys; m=json.load(open('data/edge_model_w2.json')); sys.exit(0 if m.get('cc_version') and all({'estimate', 'direction'} <= set(m.get('setup_' + s) or {}) for s in ('rise', 'fall')) else 1)" 2>/dev/null || st=yes
           if [ "$st" = yes ]; then python3 scripts/holdings_study.py --goal w2; f="--force"; echo "study w2: $(( $(date +%s) - s )) s"; fi
           python3 -c "import json,sys; sys.exit(0 if {'variants', 'no_edge'} <= set(json.load(open('data/holdings_study_w2.json')).get('fall', {})) else 1)" || python3 scripts/holdings_study.py --goal w2 --variants-only
+          python3 -c "import json,sys; sys.exit(0 if {'careful', 'holding'} <= set(json.load(open('data/holdings_study_w2.json'))) else 1)" || python3 scripts/holdings_study.py --goal w2 --careful-only || echo "::warning::the careful picks check (w2) failed"
           [ "${{ needs.rebuild.outputs.force }}" = yes ] && f="--force"
           python3 scripts/holdings_setups.py --goal w2 $f
           echo "goal w2 in all: $(( $(date +%s) - s )) s"
@@ -206,6 +222,7 @@ jobs:
           python3 -c "import json,sys; m=json.load(open('data/edge_model_w1.json')); sys.exit(0 if m.get('cc_version') and all({'estimate', 'direction'} <= set(m.get('setup_' + s) or {}) for s in ('rise', 'fall')) else 1)" 2>/dev/null || st=yes
           if [ "$st" = yes ]; then python3 scripts/holdings_study.py --goal w1; f="--force"; echo "study w1: $(( $(date +%s) - s )) s"; fi
           python3 -c "import json,sys; sys.exit(0 if {'variants', 'no_edge'} <= set(json.load(open('data/holdings_study_w1.json')).get('fall', {})) else 1)" || python3 scripts/holdings_study.py --goal w1 --variants-only
+          python3 -c "import json,sys; sys.exit(0 if {'careful', 'holding'} <= set(json.load(open('data/holdings_study_w1.json'))) else 1)" || python3 scripts/holdings_study.py --goal w1 --careful-only || echo "::warning::the careful picks check (w1) failed"
           [ "${{ needs.rebuild.outputs.force }}" = yes ] && f="--force"
           python3 scripts/holdings_setups.py --goal w1 $f
           echo "goal w1 in all: $(( $(date +%s) - s )) s"
@@ -221,6 +238,7 @@ jobs:
           python3 -c "import json,sys; m=json.load(open('data/edge_model_w1s.json')); sys.exit(0 if m.get('cc_version') and all({'estimate', 'direction'} <= set(m.get('setup_' + s) or {}) for s in ('rise', 'fall')) else 1)" 2>/dev/null || st=yes
           if [ "$st" = yes ]; then python3 scripts/holdings_study.py --goal w1s; f="--force"; echo "study w1s: $(( $(date +%s) - s )) s"; fi
           python3 -c "import json,sys; sys.exit(0 if {'variants', 'no_edge'} <= set(json.load(open('data/holdings_study_w1s.json')).get('fall', {})) else 1)" || python3 scripts/holdings_study.py --goal w1s --variants-only
+          python3 -c "import json,sys; sys.exit(0 if {'careful', 'holding'} <= set(json.load(open('data/holdings_study_w1s.json'))) else 1)" || python3 scripts/holdings_study.py --goal w1s --careful-only || echo "::warning::the careful picks check (w1s) failed"
           [ "${{ needs.rebuild.outputs.force }}" = yes ] && f="--force"
           python3 scripts/holdings_setups.py --goal w1s $f
           echo "goal w1s in all: $(( $(date +%s) - s )) s"
@@ -229,7 +247,7 @@ jobs:
           git config user.name "holdings-setups-bot"
           git config user.email "actions@users.noreply.github.com"
           for g in w2 w1 w1s; do
-            for f in data/holdings_setups_$g.json data/holdings_log_$g.json data/holdings_setups_done_$g.json data/holdings_study_$g.json data/setups_forecast_$g.json data/edge_model_$g.json data/setups_done_$g.json; do
+            for f in data/holdings_setups_$g.json data/holdings_log_$g.json data/holdings_setups_done_$g.json data/holdings_study_$g.json data/setups_forecast_$g.json data/edge_model_$g.json data/setups_done_$g.json data/careful_picks_$g.json; do
               [ -f "$f" ] && git add "$f"
             done
           done

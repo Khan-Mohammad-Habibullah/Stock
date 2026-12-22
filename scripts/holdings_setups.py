@@ -30,6 +30,7 @@ import pandas as pd
 
 sys.path.insert(0, os.path.dirname(__file__))
 import board_lib as L
+import careful as CP                # Careful picks and the price-based status (22 Dec 2026)
 import exchange_calendar as XC
 import holdings_falls as HF
 import holdings_forecast as FC
@@ -48,6 +49,7 @@ LIVE_OUT = "data/setups_live.json"   # written by the m2 run only: the inputs of
 SETUPS_CUR, CFC_OUT = "data/setups.json", "data/setups_forecast.json"
 DONE = "data/holdings_setups_done.json"   # finished rows (deadline passed, no longer matching) and the last snapshot of every listed row
 CDONE = "data/setups_done.json"   # finished rows of Table C on the Strategy tab (data/setups_done_m1.json: Table D): see table_done()
+CAREFUL = "data/careful_picks.json"   # Careful picks: every rise row (holdings) and Table C candidate that passed all six checks, judged at its deadline (scripts/careful.py)
 EDGE_FILE = "data/edge_model.json"   # the stronger rise/fall model (edge_model.py, written by holdings_study.py)   # Table C's candidates (read only) and their forecast (written)
 SCHEMA = 3
 TV_COLS = ["name", "description", "type", "exchange", "country", "currency", "close", "open", "high", "low", "volume", "RSI", "MACD.macd", "MACD.signal",
@@ -260,7 +262,8 @@ def cc_summary(EDGE, CCX):
 def table_status(ms, n, target):
     """Where a listed Table C (D) stock stands on the rebuild's latest close, as the page's Status column shows it without a live price:
     reached (a close at the target since the setup day), below (a close under a listed setup's invalidation level), still (a listed setup fully
-    met, or kept by its chance now: still_by_chance), gone (no longer matching)."""
+    met, or kept by its chance now: still_by_chance), otherwise holding (the latest close at or above the setup-day close) or below_sd (scripts/careful.py;
+    "gone", no longer matching, until 22 Dec 2026)."""
     tgt = target
     n = n or {}
     lc = n.get("close")
@@ -280,7 +283,10 @@ def table_status(ms, n, target):
         return "still"
     if n and n.get("still_by_chance"):
         return "still"
-    return "gone"
+    c0 = ms[0].get("stock_entry_close")
+    if lc is None or c0 is None:
+        return "gone"
+    return CP.holding_status("rise", float(lc), float(c0))
 
 
 def table_done(CD, SCUR, cfc, frame_of, last_bar, local):
@@ -353,11 +359,12 @@ def main():
     ap.add_argument("--edge", help="the setup-day model and its daily re-check (written monthly by holdings_study.py)")
     ap.add_argument("--setups", help="Table C's current candidates (read only)")
     ap.add_argument("--study", help="the setups study (success rates, estimate model)")
+    ap.add_argument("--careful", help="Careful picks: the log of every pick, judged at its deadline (scripts/careful.py)")
     ap.add_argument("--goal", default="m2", help="m2: the tables for 20%% within 42 trading days (files as named above); m1: the one-month "
                     "tables, 10%% within 21 trading days (every file with _m1: holdings_setups_m1.json, ..., setups_forecast_m1.json for Table D)")
     a = ap.parse_args()
     G.use(a.goal)
-    for k_, v_ in (("out", OUT), ("log", LOG), ("done", DONE), ("hstudy", HSTUDY), ("cfc", CFC_OUT), ("cdone", CDONE), ("edge", EDGE_FILE), ("setups", SETUPS_CUR), ("study", STUDY)):
+    for k_, v_ in (("out", OUT), ("log", LOG), ("done", DONE), ("hstudy", HSTUDY), ("cfc", CFC_OUT), ("cdone", CDONE), ("edge", EDGE_FILE), ("setups", SETUPS_CUR), ("study", STUDY), ("careful", CAREFUL)):
         if getattr(a, k_) is None:
             setattr(a, k_, G.path(v_))
     now = datetime.datetime.fromisoformat(a.now) if a.now else datetime.datetime.now(datetime.timezone.utc)
@@ -390,7 +397,9 @@ def main():
                     h = pf.get(r["sym"])
                     DS["pending"][side_ + "|" + r["sym"] + "|" + r["setup_day"]] = dict(r, side=side_, seen=prev.get("built_local", "")[:10],
                         fc_snap=(dict(last_close=h["last_close"], last_date=h["last_date"], fc=h["fc"]) if h and h.get("fc") else None))
-    log_syms = sorted(({e["sym"] for e in LOGD if e.get("status") == "open" and e.get("src") != "table"} | {v["sym"] for v in DS["pending"].values()}) - set(pos))
+    CPD = json.load(open(a.careful)) if os.path.exists(a.careful) else dict(picks=[])
+    log_syms = sorted(({e["sym"] for e in LOGD if e.get("status") == "open" and e.get("src") != "table"} | {v["sym"] for v in DS["pending"].values()}
+                       | {e["sym"] for e in CPD["picks"] if e.get("status") == "open" and e.get("src") == "holdings"}) - set(pos))
 
     # ---- TradingView readings
     if a.dump:
@@ -681,7 +690,9 @@ def main():
             sbc = still_pick([(k, int(r_now[k + "_met"]), v[1]) for k, v in msd.items() if k in SL.ORDER and v[1] > 0 and v[0] == v[1]], (el_ or {}).get("p")) if status == "gone" else None
             if sbc:
                 status = "still"
-            return dict(common, setup_day=dates[sd], setup_close=fmt(rsd.c), days_since=int(n - 1 - sd), best=best, setups=setups, met_sd=msd,
+            if status == "gone":      # the price-based status instead of "No longer matching" (scripts/careful.py)
+                status = CP.holding_status("rise", float(r_now.c), float(rsd.c))
+            return dict(common, setup_day=dates[sd], setup_close=fmt(rsd.c), days_since=int(n - 1 - sd), best=best, setups=setups, met_sd=msd, rv20=fmt(rsd.rv20),
                         **(dict(still_by_chance=True, still_chance=sbc) if sbc else {}),
                         est=(dict(est, n=(stats.get((best, "All")) or {}).get("n"), setup=best) if est else None),
                         target=fmt(target), typ=([XC.trading_days_after(mk, sd_date, max(1, int(round(q)))).isoformat() for q in dq] if dq else None),
@@ -714,7 +725,9 @@ def main():
             sbc = still_pick([(k, int(r_now[k + "_met"]), v[1]) for k, v in msd.items() if k in HF.FALL_ORDER and v[1] > 0 and v[0] == v[1]], (el_ or {}).get("p")) if status == "gone" else None
             if sbc:
                 status = "still"
-            return dict(common, setup_day=dates[sd], setup_close=fmt(rsd.c), days_since=int(n - 1 - sd), best=best, any_passed=any(k in passed_l for k in ks),
+            if status == "gone":      # the price-based status instead of "No longer matching" (scripts/careful.py)
+                status = CP.holding_status("fall", float(r_now.c), float(rsd.c))
+            return dict(common, setup_day=dates[sd], setup_close=fmt(rsd.c), days_since=int(n - 1 - sd), best=best, any_passed=any(k in passed_l for k in ks), rv20=fmt(rsd.rv20),
                         met_sd=msd, **(dict(still_by_chance=True, still_chance=sbc) if sbc else {}),
                         rules=[dict(rule=k, passed=k in passed_l, rate=rf(k), n=fres(k).get("n"),
                                     run_start=dates[Wf[k]["run_start"]], days=[dates[i] for i in Wf[k]["days"]], today=Wf[k]["today"],
@@ -860,7 +873,8 @@ def main():
                 sd_c = int(np.where(dfe.date.values == np.datetime64(pd.Timestamp(eb)))[0][0])
                 e0 = edge_at(dfe, sd_c, "rise", sym=s, holding=False, top=True)
                 tgt_c = float(dfe.c.iloc[sd_c]) * (1 + SL.RISE)
-                ce = dict(e0 or {}, setup_day=eb, live=edge_live(dfe, sd_c, "rise", bool(len(after) and after.c.max() >= tgt_c), sym=s, holding=False, top=True))
+                ce = dict(e0 or {}, setup_day=eb, live=edge_live(dfe, sd_c, "rise", bool(len(after) and after.c.max() >= tgt_c), sym=s, holding=False, top=True),
+                          rv20=fmt(dfe.rv20.iloc[sd_c]))
                 if (e0 or {}).get("cc") and rs[0].get("deadline"):
                     cc_cand.append(dict(sym=s, name=rs[0].get("name"), market=mk, setup_day=eb, entry_close=float(dfe.c.iloc[sd_c]), deadline=rs[0]["deadline"], cc=e0["cc"],
                                         lag=int(len(dfe) - 1 - sd_c)))
@@ -922,6 +936,51 @@ def main():
             r["edge"]["linked"] = [name_of[x] for x in syms if x != r["sym"] and root(x) == root(r["sym"])]
     link_groups(rows_up)
     link_groups(rows_fall_all)
+
+    # ---- Careful picks (scripts/careful.py): the rise rows of the holdings table and Table C's candidates that pass all six checks on the
+    # latest close; each is logged once per stock, table and setup day and judged at its deadline (its own live record). "shown": the
+    # monthly check (holdings_study careful) showed the list for this goal when it was logged.
+    ne_up = {k: bool(v.get("no_edge")) for k, v in (study.get("setups") or {}).items()}
+    cchk = (hstudy or {}).get("careful") or {}
+    cshown = bool(cchk.get("shown"))
+    picks = []
+    for r in rows_up:
+        ck = CP.checks(r.get("edge"), r.get("rv20"), [x["setup"] for x in r["setups"]], ne_up, r["status"], r["deadline"], r["last_date"])
+        if all(ck.values()):
+            picks.append(dict(src="holdings", sym=r["sym"], name=r["name"], market=r["market"], setup_day=r["setup_day"], setup_close=r["setup_close"], target=r["target"],
+                              deadline=r["deadline"], tier=CP.tier_of(r.get("edge")), tag_now=cur_tag(r), p=((r.get("edge_live") or {}).get("p") if r.get("edge_live") else (r.get("edge") or {}).get("p")),
+                              status_at=r["status"], date=r["last_date"], setups=[x["setup"] for x in r["setups"]]))
+    if SCUR.get("candidates"):
+        for k_, snap in CD["pending"].items():
+            if snap.get("seen") != local.date().isoformat() or snap.get("list_built") != SCUR.get("built_local"):
+                continue       # not in today's list
+            e_ = snap.get("edge") or {}
+            ck = CP.checks(e_, e_.get("rv20"), [x["setup"] for x in snap["setups"]], ne_up, snap["status"], snap.get("deadline"), snap.get("last_date") or "")
+            if all(ck.values()) and snap.get("target") is not None:
+                lv_ = e_.get("live") or {}
+                picks.append(dict(src="table", sym=snap["sym"], name=snap["name"], market=snap["market"], setup_day=snap["setup_day"], setup_close=snap["setup_close"],
+                                  target=snap["target"], deadline=snap["deadline"], tier=CP.tier_of(e_), tag_now=(lv_.get("tag") if e_.get("live") is not None else e_.get("tag")),
+                                  p=(lv_.get("p") if lv_.get("p") is not None else e_.get("p")), status_at=snap["status"], date=snap.get("last_date"), setups=[x["setup"] for x in snap["setups"]]))
+    have_cp = {(e["src"], e["sym"], e["setup_day"]): e for e in CPD["picks"]}
+    for x in picks:
+        e = have_cp.get((x["src"], x["sym"], x["setup_day"]))
+        if e is None:
+            e = dict(x, first_listed=local.date().isoformat(), last_listed=local.date().isoformat(), days_listed=1, shown=cshown, status="open",
+                     rev_level=fmt(x["setup_close"] * (1 - SL.REV)))
+            CPD["picks"].append(e)
+            have_cp[(x["src"], x["sym"], x["setup_day"])] = e
+        elif e.get("last_listed") != local.date().isoformat():
+            e.update(last_listed=local.date().isoformat(), days_listed=int(e.get("days_listed", 1)) + 1, shown=bool(e.get("shown") or cshown))
+    for e in CPD["picks"]:
+        CP.judge(e, frames.get(e["sym"]) if e["sym"] in frames else Fu.get(e["sym"]), pd.Timestamp(local.date()))
+    CPD.update(built=now.isoformat(timespec="minutes"), built_local=local.isoformat(timespec="minutes"), goal=a.goal, move=SL.RISE, horizon=SL.HORIZON, reversal=SL.REV,
+               shown=cshown, check=cchk or None, today=dict(date=local.date().isoformat(), holdings=[x["sym"] for x in picks if x["src"] == "holdings"],
+                                                          table=[x["sym"] for x in picks if x["src"] == "table"]),
+               record=CP.record(CPD["picks"]))
+    CPD["picks"].sort(key=lambda e: (e["first_listed"], e["sym"]), reverse=True)
+    json.dump(CPD, open(a.careful, "w"), separators=(",", ":"))
+    print("careful picks today: holdings %s; table %s (list %s for this goal)" % (", ".join(x["name"] for x in picks if x["src"] == "holdings") or "none",
+          ", ".join(x["name"] for x in picks if x["src"] == "table") or "none", "shown" if cshown else "not shown"))
 
     # ---- finished rows kept before the setup-day condition counts were stored: from the daily bars, where the stock still has them
     for e in DS["done"]:
