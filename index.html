@@ -12841,7 +12841,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
         return A.data().up.map((r) => {
           const e = r.edge, k = A.statusKey(r), dl = A.daysLeft(r);
           const ck = { a: !A.neRow(r, 'up'), b: !!tierOf(e), c: dirOk(e), d: r.rv20 != null && r.rv20 < VOL_CUT, e: k === 'still' || k === 'holding',
-                       f: k !== 'reached' && (dl == null ? r.deadline > r.last_date : dl > 0) };
+                       f: k !== 'reached' && !!r.deadline && r.deadline > r.last_date && r.deadline >= today() };
           return { r, ck, tier: tierOf(e), tag: A.tag(r), p: A.chance(r), name: r.name, sub: r.sym + ' · ' + r.market, setups: r.setups.map((m) => A.setupName(m.setup)),
                    status: () => A.upStatus(r), target: r.target, cur: r.cur, px: A.px(r), deadline: r.deadline, left: dl, A };
         });
@@ -12850,7 +12850,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
       return A.rows().map((g_) => {
         const e = A.sig(g_), k = A.statusKey(g_);
         const ck = { a: g_.ms.some((m) => !A.noEdge(m.setup)), b: !!tierOf(e), c: dirOk(e), d: !!e && e.rv20 != null && e.rv20 < VOL_CUT, e: k === 'still' || k === 'holding',
-                     f: k !== 'reached' && !!g_.deadline && g_.deadline > today() };
+                     f: k !== 'reached' && !!g_.deadline && (!g_.bar_date || g_.deadline > g_.bar_date) && g_.deadline >= today() };
         return { r: g_, ck, tier: tierOf(e), tag: A.tag(g_), p: A.chance(g_), name: g_.name, sub: g_.sym.replace(/^[A-Z_]+:/, '') + ' · ' + g_.market,
                  setups: g_.ms.map((m) => A.setupName(m.setup)), status: () => { const x = A.status(g_); return chip(x.t, x.cls, x.tip); }, target: g_.target, cur: g_.cur,
                  px: A.px(g_), deadline: g_.deadline, left: null, A };
@@ -12891,7 +12891,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:
             s3.textContent = pc(x.p, 0);
             s4.append(x.status());
             s5.append(el('span', null, x.A.pxTxt(x.target, x.cur)), el('span', 'hsx-sub', x.px && x.target ? 'needs ' + (x.target / x.px - 1 >= 0 ? '+' : '−') + Math.abs((x.target / x.px - 1) * 100).toFixed(1) + '% from now' : ''));
-            s6.append(el('span', null, dTxt(x.deadline)), el('span', 'hsx-sub', x.left == null ? '' : x.left + ' trading day' + (x.left === 1 ? '' : 's') + ' left'));
+            s6.append(el('span', null, dTxt(x.deadline)), el('span', 'hsx-sub', x.left == null ? '' : x.left === 0 ? 'today is the last trading day' : x.left + ' more trading day' + (x.left === 1 ? '' : 's')));
             tr.append(s0, s1, s2, s3, s4, s5, s6);
             tb.append(tr);
           });

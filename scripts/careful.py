@@ -46,11 +46,12 @@ def dir_ok(edge):
     return e.get("share") is not None and e.get("dir_cut") is not None and float(e["share"]) >= float(e["dir_cut"])
 
 
-def checks(edge, rv20, setups, no_edge, status, deadline, last_date):
-    """dict of the six checks (True / False) for a rise row; setups: its setup keys; no_edge: key -> bool."""
+def checks(edge, rv20, setups, no_edge, status, deadline, last_date, today=None):
+    """dict of the six checks (True / False) for a rise row; setups: its setup keys; no_edge: key -> bool. f): the deadline's close is not yet in
+    (deadline after the latest bar) and the deadline is today or later (the page uses the same two tests)."""
     return dict(a=any(not no_edge.get(k) for k in setups), b=tier_of(edge) is not None, c=dir_ok(edge),
                 d=rv20 is not None and not (isinstance(rv20, float) and np.isnan(rv20)) and float(rv20) < VOL_CUT,
-                e=status in ("still", "holding"), f=status != "reached" and bool(deadline) and deadline > last_date)
+                e=status in ("still", "holding"), f=status != "reached" and bool(deadline) and deadline > last_date and (today is None or deadline >= today))
 
 
 def holding_status(side, last_close, setup_close):

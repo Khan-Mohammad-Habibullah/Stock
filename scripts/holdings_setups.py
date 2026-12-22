@@ -945,7 +945,7 @@ def main():
     cshown = bool(cchk.get("shown"))
     picks = []
     for r in rows_up:
-        ck = CP.checks(r.get("edge"), r.get("rv20"), [x["setup"] for x in r["setups"]], ne_up, r["status"], r["deadline"], r["last_date"])
+        ck = CP.checks(r.get("edge"), r.get("rv20"), [x["setup"] for x in r["setups"]], ne_up, r["status"], r["deadline"], r["last_date"], local.date().isoformat())
         if all(ck.values()):
             picks.append(dict(src="holdings", sym=r["sym"], name=r["name"], market=r["market"], setup_day=r["setup_day"], setup_close=r["setup_close"], target=r["target"],
                               deadline=r["deadline"], tier=CP.tier_of(r.get("edge")), tag_now=cur_tag(r), p=((r.get("edge_live") or {}).get("p") if r.get("edge_live") else (r.get("edge") or {}).get("p")),
@@ -955,12 +955,15 @@ def main():
             if snap.get("seen") != local.date().isoformat() or snap.get("list_built") != SCUR.get("built_local"):
                 continue       # not in today's list
             e_ = snap.get("edge") or {}
-            ck = CP.checks(e_, e_.get("rv20"), [x["setup"] for x in snap["setups"]], ne_up, snap["status"], snap.get("deadline"), snap.get("last_date") or "")
+            ck = CP.checks(e_, e_.get("rv20"), [x["setup"] for x in snap["setups"]], ne_up, snap["status"], snap.get("deadline"), snap.get("last_date") or "", local.date().isoformat())
             if all(ck.values()) and snap.get("target") is not None:
                 lv_ = e_.get("live") or {}
                 picks.append(dict(src="table", sym=snap["sym"], name=snap["name"], market=snap["market"], setup_day=snap["setup_day"], setup_close=snap["setup_close"],
                                   target=snap["target"], deadline=snap["deadline"], tier=CP.tier_of(e_), tag_now=(lv_.get("tag") if e_.get("live") is not None else e_.get("tag")),
                                   p=(lv_.get("p") if lv_.get("p") is not None else e_.get("p")), status_at=snap["status"], date=snap.get("last_date"), setups=[x["setup"] for x in snap["setups"]]))
+    # a pick logged after its deadline had passed never showed on the page (the first version of check f, 22 Dec 2026, compared the deadline
+    # with the latest bar only): dropped from the record
+    CPD["picks"] = [e for e in CPD["picks"] if not (e.get("status") == "open" and e["first_listed"] > e["deadline"])]
     have_cp = {(e["src"], e["sym"], e["setup_day"]): e for e in CPD["picks"]}
     for x in picks:
         e = have_cp.get((x["src"], x["sym"], x["setup_day"]))
