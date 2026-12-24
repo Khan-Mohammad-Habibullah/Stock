@@ -1,0 +1,61 @@
+name: Update earnings history (study stocks)
+
+# Rebuilds data/earnings_history.json.gz with scripts/fetch_earnings.py: the earnings reports (EPS estimate, reported EPS, surprise) and the
+# analyst rating changes (upgrade / downgrade / other actions and price-target changes, no grade names) of the setup study's 490 stocks since
+# Nov 2021, from Yahoo Finance through yfinance. Used only by the offline test of earnings and analyst changes against the setups
+# (scripts/test_earnings_setups.py); the page does not read it. Writes ONLY that file. A full fetch takes about 25 minutes (about one request
+# a second); later runs refetch and merge, keeping the stored records older than 120 days.
+#   * the first Saturday of each month at 04:40 UTC, before the monthly setups study
+#   * on demand (Actions tab -> Update earnings history (study stocks) -> Run workflow)
+# Alpha Vantage is used for the US reports only when Yahoo has too few of them AND the repository has the secret ALPHAVANTAGE_KEY.
+on:
+  schedule:
+    - cron: "40 4 * * 6"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: earnings-history
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - name: Is it the first Saturday of the month?
+        id: gate
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$(date -u +%-d)" -le 7 ]; then echo "run=yes" >> "$GITHUB_OUTPUT"; else echo "Not the first Saturday; skipping."; echo "run=no" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'yes'
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.run == 'yes'
+        with:
+          python-version: "3.12"
+      - run: pip install numpy pandas yfinance lxml
+        if: steps.gate.outputs.run == 'yes'
+      - name: Fetch the earnings and analyst history of the study stocks
+        if: steps.gate.outputs.run == 'yes'
+        env:
+          ALPHAVANTAGE_KEY: ${{ secrets.ALPHAVANTAGE_KEY }}
+        run: |
+          if [ -n "$ALPHAVANTAGE_KEY" ]; then echo "ALPHAVANTAGE_KEY is set"; else echo "ALPHAVANTAGE_KEY is not set"; fi
+          python3 scripts/fetch_earnings.py
+      - name: Commit and push
+        if: steps.gate.outputs.run == 'yes'
+        run: |
+          git config user.name "earnings-history-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/earnings_history.json.gz
+          if git diff --cached --quiet; then echo "Nothing changed."; exit 0; fi
+          git commit -q -m "Update earnings history ($(date -u +%F))"
+          for i in 1 2 3 4 5; do
+            git pull --rebase -q origin main && git push -q origin HEAD:main && exit 0
+            sleep 10
+          done
+          exit 1
